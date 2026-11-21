@@ -1,0 +1,65 @@
+{
+  "name": "bighub",
+  "version": "0.1.0",
+  "description": "Bighub — git transfer relay over OneDrive and GitHub Actions",
+  "main": "./out/main/index.js",
+  "author": "Bighub",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test:build": "tsc -p tsconfig.test.json",
+    "test": "npm run test:build && node --test out-test/",
+    "test:relay": "node --test ../relay/test/",
+    "test:all": "npm run test && npm run test:relay",
+    "dist": "electron-vite build && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  },
+  "build": {
+    "appId": "app.bighub.desktop",
+    "productName": "Bighub",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "resources/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../relay",
+        "to": "relay-template",
+        "filter": [
+          "**/*",
+          "!test/**"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "resources/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  }
+}

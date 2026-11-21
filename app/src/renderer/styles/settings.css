@@ -1,0 +1,257 @@
+/* Screen 5 — settings. */
+
+.settings-section .card-head {
+  align-items: flex-start;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.settings-meta--stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* ---- permission table --------------------------------------------------- */
+
+.permission-table td {
+  vertical-align: top;
+}
+
+.permission-table th:first-child,
+.permission-table td:first-child {
+  width: 168px;
+  white-space: nowrap;
+}
+
+.permission-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.permission-optional {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text-3);
+  font-size: 10px;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
+.permission-hint {
+  max-width: 250px;
+  font-size: 11.5px;
+}
+
+/* ---- collapsible permission details ------------------------------------- */
+
+.permission-collapse {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.permission-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.permission-toggle:hover {
+  background: var(--surface-3);
+}
+
+.permission-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.permission-toggle-icon {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.permission-toggle-icon.is-open {
+  transform: rotate(90deg);
+}
+
+.permission-toggle-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.permission-toggle-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.permission-toggle-hint {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.permission-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.permission-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ---- relay self check --------------------------------------------------- */
+
+.self-check {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.self-check--ok {
+  border-color: #c9e6d2;
+  background: var(--green-weak);
+}
+
+.self-check--bad {
+  border-color: #f1cbc6;
+  background: var(--red-weak);
+}
+
+.self-check-head {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.self-check--ok .self-check-head {
+  color: var(--green);
+}
+
+.self-check--bad .self-check-head {
+  color: var(--red);
+}
+
+.self-check-msg {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* ---- diagnostics -------------------------------------------------------- */
+
+.doctor-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doctor-item {
+  display: grid;
+  grid-template-columns: 46px 120px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--surface-2);
+  font-size: 12.5px;
+}
+
+.doctor-item:last-child {
+  border-bottom: 0;
+}
+
+.doctor-name {
+  font-weight: 600;
+}
+
+.doctor-detail {
+  word-break: break-word;
+}
+
+/* ---- danger zone -------------------------------------------------------- */
+
+.danger-zone {
+  border-color: #f0c9c3;
+  background: linear-gradient(180deg, #fdf6f4, var(--surface) 90px);
+}
+
+.danger-zone .card-head h2 {
+  color: var(--red);
+}
+
+.danger-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 15px 0;
+  border-top: 1px solid var(--surface-2);
+}
+
+.danger-item:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.danger-item h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.danger-item p {
+  margin-top: 4px;
+  max-width: 560px;
+}
+
+.danger-warning {
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.danger-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  width: 300px;
+}
+
+.danger-form .input {
+  flex: 1;
+}

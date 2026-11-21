@@ -1,0 +1,229 @@
+/* Screens 2 & 3 — object detail. */
+
+.detail-title-block {
+  min-width: 0;
+}
+
+.detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.detail-kind-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.detail-kind-icon--repo {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+
+.detail-kind-icon--dir {
+  background: var(--amber-weak);
+  color: var(--amber);
+}
+
+.detail-path {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.detail-footnote {
+  margin: 10px 0 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+/* ---- branch table ------------------------------------------------------- */
+
+.branch-table td {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.branch-table tr.is-current td {
+  background: rgba(37, 99, 235, 0.035);
+}
+
+.branch-name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.branch-current-tag,
+.branch-other-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.branch-current-tag {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+
+.branch-other-tag {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.row-actions {
+  display: inline-flex;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.branch-explain-row td {
+  padding: 0 8px 12px;
+  background: rgba(37, 99, 235, 0.035);
+}
+
+.branch-explain {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.branch-explain-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.branch-explain ul {
+  margin: 8px 0 6px;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.branch-explain li + li {
+  margin-top: 4px;
+}
+
+.branch-explain strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+/* ---- task timeline ------------------------------------------------------ */
+
+.timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline-item {
+  display: grid;
+  grid-template-columns: 84px 1fr auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--surface-2);
+  font-size: 12.5px;
+}
+
+.timeline-item:last-child {
+  border-bottom: 0;
+}
+
+.timeline-time {
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.timeline-action {
+  color: var(--text);
+}
+
+.timeline-result {
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.timeline-result--ok {
+  color: var(--green);
+}
+
+.timeline-result--bad {
+  color: var(--red);
+}
+
+/* ---- publish dialog modes (screen 3) ------------------------------------ */
+
+.publish-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.publish-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.publish-mode:hover {
+  border-color: var(--accent);
+}
+
+.publish-mode.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+.publish-mode-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.publish-mode-radio {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.publish-mode.is-selected .publish-mode-radio {
+  border: 4px solid var(--accent);
+}
+
+.publish-mode-title {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.publish-mode-desc {
+  padding-left: 22px;
+  color: var(--text-2);
+  font-size: 12px;
+}

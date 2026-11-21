@@ -1,0 +1,11 @@
+node_modules/
+out/
+out-test/
+out-e2e/
+release/
+dist/
+*.log
+.DS_Store
+app/.vite/
+coverage/
+.tmp/

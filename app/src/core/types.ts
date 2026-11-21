@@ -1,0 +1,670 @@
+/**
+ * Domain types shared by every layer.
+ *
+ * This module is intentionally **pure**: no `node:` imports, no Electron, no
+ * runtime side effects. It is imported by the main process, the service core
+ * and (type-only) the renderer, so that "what a task is" cannot drift between
+ * the three.
+ *
+ * Vocabulary follows the design documents:
+ *  - TASK_STATES  → DESIGN.md §5.1 (状态是派生的)
+ *  - SyncBadge    → GUI.md §8 状态词汇表 (six words, no new ones)
+ *  - ErrorClass   → RELAY.md §7 + APP-only additions (below)
+ */
+
+export const APP_VERSION = '0.1.0'
+
+/** On-disk schemas. Bump + add a migration when a persisted shape changes. */
+export const CONFIG_SCHEMA = 1
+export const INDEX_SCHEMA = 1
+export const TASKS_SCHEMA = 1
+export const LOG_SCHEMA = 1
+export const SERVICE_SCHEMA = 1
+
+// ---------------------------------------------------------------------------
+// Objects (local index) — DESIGN.md §4.5, DECISIONS D27–D29/D34
+// ---------------------------------------------------------------------------
+
+export type ObjectKind = 'repo' | 'dir'
+
+export type CredentialMode = 'account' | 'anonymous'
+
+/** `owner/repo` plus the canonical HTTPS url derived from it (D37). */
+export interface RemoteInfo {
+  owner: string
+  repo: string
+  url: string
+}
+
+/** Publish target for a plain directory object (D18 second usage). */
+export interface PublishTarget extends RemoteInfo {
+  ref: string
+}
+
+/**
+ * Result of one "probe" (D41 / D46). Probes never transfer objects; they only
+ * read refs and (when local objects allow it) count commits.
+ */
+export type SyncRelation = 'equal' | 'ahead' | 'behind' | 'diverged' | 'unknown'
+
+/** GUI.md §8 — exactly six badge words. `syncing` is derived from live tasks. */
+export type SyncBadge = 'equal' | 'ahead' | 'remote_update' | 'diverged' | 'unknown' | 'syncing'
+
+export interface BranchStatus {
+  /** Full ref, e.g. `refs/heads/main`. */
+  ref: string
+  name: string
+  /** Local tip, when the object is a git repo and the branch exists. */
+  localSha: string | null
+  /** Remote tip, when the probe succeeded. */
+  remoteSha: string | null
+  relation: SyncRelation
+  /** Number of commits the local branch is ahead, when computable. */
+  ahead: number | null
+  /** True when the remote has commits the local side has never fetched. */
+  hasRemoteUpdate: boolean
+  isCurrent: boolean
+  /** Remote branch exists but no local branch does (probe still reports it). */
+  remoteOnly: boolean
+  /** Local branch exists but the remote branch does not. */
+  localOnly: boolean
+}
+
+export interface ProbeResult {
+  at: number
+  ok: boolean
+  error: string | null
+  /** Every branch the probe saw; `unknown` when the probe failed. */
+  branches: BranchStatus[]
+}
+
+export interface ObjectRecord {
+  id: string
+  kind: ObjectKind
+  /** Display name, user-renameable (GUI.md §2.1). */
+  name: string
+  /** Absolute local path. */
+  path: string
+  /** Origin remote of a git repo; for a publish dir, its target repo. */
+  remote: RemoteInfo | null
+  /** Only for `dir` objects: publish destination + branch. */
+  target: PublishTarget | null
+  /**
+   * Last known remote SHA per full ref (`refs/heads/main` → sha).
+   * This is the "基点" of DESIGN.md §4.5 and D49: bighub's own memory of the
+   * remote, updated by probe / fetch / successful push. It is NOT the git
+   * remote-tracking refs (those are written by `git fetch <bundle>`).
+   */
+  bases: Record<string, string>
+  /** Current branch name at last inspection (git repos only). */
+  currentBranch: string | null
+  addedAt: number
+  lastActivityAt: number
+  lastProbe: ProbeResult | null
+  credentialMode: CredentialMode
+  /** Dedupe key, e.g. the normalized remote url. */
+  remoteKey: string | null
+}
+
+export interface ScanCandidate {
+  path: string
+  name: string
+  currentBranch: string | null
+  remote: RemoteInfo | null
+  /** True when the path is nested inside an already-known object. */
+  alreadyKnown: boolean
+  /** Reason the candidate was skipped (nested repo, linked worktree, …). */
+  skippedReason: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Tasks — DESIGN.md §4.1/§4.3, §5.1; GUI.md §5
+// ---------------------------------------------------------------------------
+
+/** Relay kinds (RELAY.md §4) plus `doctor`, the self-check kind. */
+export const RELAY_KINDS = ['push', 'fetch', 'snapshot', 'export', 'doctor'] as const
+export type RelayKind = (typeof RELAY_KINDS)[number]
+
+export type TaskDirection = 'uplink' | 'downlink'
+
+/**
+ * Derived task state. DESIGN.md §5.1:
+ * 草稿 → 打包 → 上传 → 已派发 → 在飞 → 已结束 → 已应用 → 完成
+ *                                    ↘ 跑败   ↘ 失效
+ * `finished` means the run is over; uplink ends there and is reconciled
+ * against the remote ref (D32/D60).
+ */
+export const TASK_STATES = [
+  'draft',
+  'packing',
+  'uploading',
+  'uploaded',
+  'dispatching',
+  'dispatched',
+  'in_flight',
+  'finished',
+  'applying',
+  'done',
+  'failed',
+  'invalid'
+] as const
+export type TaskState = (typeof TASK_STATES)[number]
+
+/** Coarse phase shown by every long-running operation (GUI.md §0). */
+export const TASK_PHASES = ['prepare', 'upload', 'dispatch', 'queued', 'running', 'download', 'apply', 'cleanup'] as const
+export type TaskPhase = (typeof TASK_PHASES)[number]
+
+/**
+ * Error taxonomy. The first nine are RELAY.md §7 and may arrive in a result
+ * package. The rest are APP-side classes (probe, local git, configuration).
+ */
+export const ERROR_CLASSES = [
+  // relay-reported (RELAY.md §7)
+  'auth',
+  'target_not_found',
+  'non_fast_forward',
+  'package_corrupt',
+  'od_error',
+  'unsupported_schema',
+  'unsupported_kind',
+  'timeout',
+  'internal',
+  // app-only
+  'network',
+  'not_configured',
+  'invalid_request',
+  'quota_exceeded',
+  'ref_not_found',
+  'diverged',
+  'merge_conflict',
+  'local_git',
+  'unsupported'
+] as const
+export type ErrorClass = (typeof ERROR_CLASSES)[number]
+
+/** What the user can do about it (FUNCTIONS.md "失败时" column). */
+export const ERROR_ACTIONS = [
+  'none',
+  'retry',
+  'pull_first',
+  'reauthorize',
+  'check_target',
+  'open_settings',
+  'upgrade_relay',
+  'clear_quota',
+  'export_logs',
+  'fix_workspace',
+  'fix_local_repo'
+] as const
+export type ErrorAction = (typeof ERROR_ACTIONS)[number]
+
+export interface TaskError {
+  class: ErrorClass
+  message: string
+  action: ErrorAction
+  /** Extra, non-secret diagnostic text (never credentials). */
+  detail?: string
+}
+
+export interface TaskTarget extends RemoteInfo {
+  /** Full ref, e.g. `refs/heads/main`. */
+  ref: string
+}
+
+export interface TaskPackageInfo {
+  /** Absolute local path of the packed file. */
+  path: string
+  size: number
+  sha256: string
+}
+
+export interface TaskOptions {
+  force?: boolean
+  /** For snapshot tasks. */
+  mode?: 'mirror' | 'overlay'
+  message?: string
+  createdAt?: string
+  /** Extra branches for multi-ref orchestration. */
+  refs?: string[]
+}
+
+export interface TaskProgress {
+  uploadedBytes?: number
+  totalBytes?: number
+  downloadedBytes?: number
+  /** e.g. "run #1234 排队中", set by the reconciler for display. */
+  note?: string
+}
+
+export interface TaskRecord {
+  /** Task identity: sortable, human readable, globally unique (D30/D31). */
+  id: string
+  kind: RelayKind
+  direction: TaskDirection
+  objectId: string | null
+  objectName: string
+  target: TaskTarget | null
+  base: string | null
+  /** Expected resulting remote SHA for uplink tasks (the locally known HEAD). */
+  targetSha: string | null
+  state: TaskState
+  phase: TaskPhase
+  createdAt: number
+  updatedAt: number
+  dispatchedAt: number | null
+  finishedAt: number | null
+  /** Only for uplink tasks: everything else is derived from run + remote ref. */
+  runId: number | null
+  runUrl: string | null
+  runStatus: string | null
+  runConclusion: string | null
+  /** Package written by the APP (uplink only). */
+  package: TaskPackageInfo | null
+  od: { in: string | null; out: string | null }
+  options: TaskOptions
+  author: { name: string; email: string } | null
+  progress: TaskProgress
+  error: TaskError | null
+  attempts: number
+  lastCheckedAt: number | null
+  applied: { branch: string | null; merge: 'fast_forward' | 'merge' | 'none'; conflict: boolean } | null
+}
+
+/** A task creation request (as sent by GUI / HTTP). */
+export interface CreateTaskRequest {
+  kind: RelayKind
+  objectId?: string
+  /** Explicit target instead of an indexed object (e.g. clone / publish). */
+  target?: { url: string; ref: string }
+  ref?: string
+  /** Extra refs for `--all` style orchestration (D40/D47). */
+  refs?: string[]
+  mode?: 'mirror' | 'overlay'
+  message?: string
+  force?: boolean
+  /** Display name when no object is involved (clone). */
+  label?: string
+  /** F15: absolute destination directory for a fetch task that creates a repo. */
+  destination?: string
+}
+
+// ---------------------------------------------------------------------------
+// GitHub — DECISIONS D11/D35/D37/D43/D45/D53
+// ---------------------------------------------------------------------------
+
+export interface GithubUser {
+  login: string
+  id: number
+  name: string | null
+  avatarUrl: string | null
+}
+
+export interface GithubRepo {
+  owner: string
+  name: string
+  fullName: string
+  private: boolean
+  defaultBranch: string | null
+  htmlUrl: string
+  cloneUrl: string
+  /** Present when the API returns `permissions`. */
+  permissions: { push: boolean; pull: boolean; admin: boolean } | null
+}
+
+export interface GitRef {
+  ref: string
+  sha: string
+  type: 'branch' | 'tag'
+}
+
+export type RunStatus = 'queued' | 'in_progress' | 'completed' | 'requested' | 'waiting' | 'pending' | 'unknown'
+export type RunConclusion = 'success' | 'failure' | 'cancelled' | 'timed_out' | 'skipped' | 'action_required' | 'neutral' | 'startup_failure' | null
+
+export interface WorkflowRun {
+  id: number
+  status: RunStatus
+  conclusion: RunConclusion
+  htmlUrl: string
+  createdAt: number
+  updatedAt: number | null
+  runStartedAt: number | null
+  event: string | null
+  name: string | null
+  displayTitle: string | null
+}
+
+export interface WorkflowJob {
+  id: number
+  name: string
+  status: RunStatus
+  conclusion: RunConclusion
+  steps: Array<{ name: string; status: string; conclusion: string | null }>
+}
+
+/** Product-level permission items (D43). Stored per item, may share one PAT. */
+export const PERMISSION_ITEMS = [
+  'github.read',
+  'repo.push',
+  'repo.pull',
+  'repo.create',
+  'repo.delete',
+  'branch.delete',
+  'repo.dispatch',
+  'relay.secret',
+  'relay.manage'
+] as const
+export type PermissionItem = (typeof PERMISSION_ITEMS)[number]
+
+export interface PermissionMeta {
+  item: PermissionItem
+  /** Human label shown in settings. */
+  label: string
+  /** What this item is needed for. */
+  purpose: string
+  /** GitHub fine-grained / classic permission hint. */
+  githubHint: string
+  /** True when bighub can work without it (public pull only). */
+  optional: boolean
+}
+
+/**
+ * Every product action maps to one GitHub permission probe (D43). The GUI shows
+ * these rows in 设置 → 账号, and F01 reports a per-row 已覆盖/缺失/失效 state.
+ */
+export const PERMISSION_META: readonly PermissionMeta[] = [
+  {
+    item: 'github.read',
+    label: '读取仓库与分支',
+    purpose: '列出账号仓库、读取远端 ref、探测与对账',
+    githubHint: 'Metadata: read；Private repositories 需选中目标仓库',
+    optional: false
+  },
+  {
+    item: 'repo.push',
+    label: '推送到目标仓库',
+    purpose: 'push 任务的目标仓库写凭据（也是私有库拉取的读凭据）',
+    githubHint: 'Contents: write；目标仓库的读权限同样需要',
+    optional: false
+  },
+  {
+    item: 'repo.pull',
+    label: '拉取私有仓库',
+    purpose: '仅私有库拉取/克隆时需要；公开库匿名访问（D3）',
+    githubHint: 'Contents: read',
+    optional: true
+  },
+  {
+    item: 'repo.create',
+    label: '创建仓库',
+    purpose: '替身部署、发布任务新建远端库',
+    githubHint: 'Administration: write（或 classic PAT 的 repo scope）',
+    optional: false
+  },
+  {
+    item: 'repo.delete',
+    label: '删除仓库',
+    purpose: 'F31 删除远端仓库（危险区域）',
+    githubHint: 'Administration: write（或 classic PAT 的 delete_repo scope）',
+    optional: true
+  },
+  {
+    item: 'branch.delete',
+    label: '删除远端分支',
+    purpose: 'F32 删除远端分支',
+    githubHint: 'Contents: write',
+    optional: true
+  },
+  {
+    item: 'repo.dispatch',
+    label: '派发任务',
+    purpose: 'workflow_dispatch 与 run 状态查询',
+    githubHint: 'Actions: write；run 日志需要 Actions: read',
+    optional: false
+  },
+  {
+    item: 'relay.secret',
+    label: '写入替身密钥',
+    purpose: '部署/升级替身时写 KG_KEY secret',
+    githubHint: 'Secrets: write（Actions secrets）',
+    optional: false
+  },
+  {
+    item: 'relay.manage',
+    label: '管理替身仓库',
+    purpose: '部署替身时推入 workflow 与 runner 代码',
+    githubHint: 'Contents: write（替身仓库）',
+    optional: false
+  }
+] as const
+
+export function permissionMeta(item: PermissionItem): PermissionMeta {
+  const found = PERMISSION_META.find((entry) => entry.item === item)
+  if (!found) throw new Error(`unknown permission item: ${item}`)
+  return found
+}
+
+export interface PermissionState {
+  item: PermissionItem
+  covered: boolean
+  checkedAt: number | null
+  detail: string | null
+}
+
+/**
+ * Detail marker for rows the probe cannot verify without side effects
+ * (fine-grained write scopes). The row is still backed by the default PAT; the
+ * settings UI shows it as 未验证 instead of 缺失.
+ */
+export const PERMISSION_UNVERIFIED_DETAIL = '无法在不产生副作用的情况下验证，使用时确认权限'
+
+/** Detail marker for a stored PAT that no longer authenticates. */
+export const PERMISSION_INVALID_DETAIL = 'PAT 无效或已过期，请重新生成并录入。'
+
+export interface PermissionReport {
+  checkedAt: number
+  states: PermissionState[]
+  user: GithubUser | null
+}
+
+// ---------------------------------------------------------------------------
+// Config — persisted at %APPDATA%/Bighub/config.json (BUILD.md §1/M1)
+// ---------------------------------------------------------------------------
+
+export interface GithubConfig {
+  /** Override only for tests / GitHub Enterprise style proxies. */
+  apiBase: string
+  user: GithubUser | null
+  /** Last permission probe result (D43). */
+  permissions: PermissionState[]
+}
+
+export interface OnedriveConfig {
+  /**
+   * OAuth client id of the shared Azure app (D15). Empty until the developer
+   * builds the app with one; a user-set value is honoured for self-hosting.
+   */
+  clientId: string
+  tenant: string
+  graphBase: string
+  loginBase: string
+  account: { id: string; displayName: string; email: string | null } | null
+  authorizedAt: number | null
+  scope: string | null
+  /** Cached quota, refreshed opportunistically. */
+  quota: { used: number; total: number; remaining: number; at: number } | null
+}
+
+export interface SelfCheckResult {
+  at: number
+  ok: boolean
+  version: string | null
+  schema: number | null
+  message: string | null
+  durationMs: number
+}
+
+export interface RelayConfig {
+  owner: string | null
+  repo: string | null
+  branch: string
+  visibility: 'public' | 'private'
+  /** Injected template version (RELAY version, an integer). */
+  version: number | null
+  /** Highest manifest schema the deployed relay reports. */
+  schema: number | null
+  deployedAt: number | null
+  deployedCommit: string | null
+  lastSelfCheck: SelfCheckResult | null
+}
+
+export interface WorkspaceConfig {
+  root: string | null
+}
+
+export interface NotificationConfig {
+  enabled: boolean
+}
+
+export interface AdvancedConfig {
+  /** Reconciliation tick, ms. */
+  pollIntervalMs: number
+  /** Graph upload session chunk size, bytes. */
+  uploadChunkSize: number
+  /** Download chunk size, bytes. */
+  downloadChunkSize: number
+  /** Refuse to send packages above this size (GitHub 100MB file limit, OD 5GB). */
+  maxPackageBytes: number
+  /** How long to wait for an uploaded item to become visible before dispatch. */
+  uploadVisibilityTimeoutMs: number
+  /** Grace period before declaring "no run found" (D32). */
+  runLookupGraceMs: number
+  /** Local HTTP service port; 0 = pick a free one. */
+  httpPort: number
+}
+
+export interface AppConfig {
+  schema: number
+  github: GithubConfig
+  onedrive: OnedriveConfig
+  relay: RelayConfig
+  workspace: WorkspaceConfig
+  notifications: NotificationConfig
+  advanced: AdvancedConfig
+}
+
+// ---------------------------------------------------------------------------
+// Credentials (D15–D17/D37/D43) — never serialized into config
+// ---------------------------------------------------------------------------
+
+export interface CredentialStatusReport {
+  github: PermissionState[]
+  onedrive: { authorized: boolean; account: string | null; expiresAt: number | null }
+  relayKey: boolean
+}
+
+/** Keys used in the secret store. */
+export const SECRET_KEYS = {
+  patPrefix: 'github.pat.',
+  patFor: (item: PermissionItem): string => `github.pat.${item}`,
+  onedriveTokens: 'onedrive.tokens',
+  relayKey: 'relay.kgKey'
+} as const
+
+// ---------------------------------------------------------------------------
+// Relay status (F06) & diagnostics (F29)
+// ---------------------------------------------------------------------------
+
+export interface RelaySummary {
+  configured: boolean
+  owner: string | null
+  repo: string | null
+  visibility: 'public' | 'private' | null
+  version: number | null
+  schema: number | null
+  deployedAt: number | null
+  deployedCommit: string | null
+  lastSelfCheck: SelfCheckResult | null
+  repoUrl: string | null
+}
+
+export interface DoctorSection {
+  name: string
+  ok: boolean
+  detail: string
+  action: ErrorAction
+}
+
+export interface DoctorReport {
+  at: number
+  ok: boolean
+  sections: DoctorSection[]
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot handed to the renderer (read-only, no secret material)
+// ---------------------------------------------------------------------------
+
+export interface AppIdentity {
+  version: string
+  startedAt: number
+  dataDir: string
+  httpUrl: string | null
+}
+
+export interface ObjectView extends ObjectRecord {
+  badge: SyncBadge
+  activeTaskIds: string[]
+}
+
+export interface AppSnapshot {
+  app: AppIdentity
+  configured: {
+    github: boolean
+    onedrive: boolean
+    relay: boolean
+    workspace: boolean
+  }
+  github: { user: GithubUser | null }
+  onedrive: { account: { id: string; displayName: string; email: string | null } | null; authorizedAt: number | null }
+  relay: RelaySummary
+  workspace: { root: string | null }
+  notifications: { enabled: boolean }
+  objects: ObjectView[]
+  tasks: TaskRecord[]
+  quota: { used: number; total: number; remaining: number } | null
+  credentials: CredentialStatusReport
+  /** Last successful global refresh (any kind), for "上次检查 X 前" (GUI.md §0). */
+  lastRefreshAt: number | null
+  /** Labels of operations in flight ("发布", "探测…"). */
+  busy: string[]
+}
+
+// ---------------------------------------------------------------------------
+// Service events pushed to the renderer / HTTP subscribers
+// ---------------------------------------------------------------------------
+
+export type ServiceEvent =
+  | { type: 'snapshot-changed'; reason: string }
+  | { type: 'object-updated'; object: ObjectRecord }
+  | { type: 'task-updated'; task: TaskRecord }
+  | { type: 'notice'; level: 'info' | 'warn' | 'error'; message: string; taskId?: string }
+
+// ---------------------------------------------------------------------------
+// Misc
+// ---------------------------------------------------------------------------
+
+export interface ODQuotaView {
+  used: number
+  total: number
+  remaining: number
+}
+
+/** Settings that are safe to edit from the GUI (no secret material). */
+export interface SettingsPatch {
+  workspace?: { root: string | null }
+  notifications?: { enabled: boolean }
+  onedrive?: { clientId?: string }
+  advanced?: Partial<AdvancedConfig>
+  relay?: { owner?: string; repo?: string; branch?: string; visibility?: 'public' | 'private' }
+  github?: { apiBase?: string }
+}

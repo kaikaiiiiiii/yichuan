@@ -1,0 +1,184 @@
+# Bighub 实现说明 v0.1（P1）
+
+> 本文是实现阶段的事实记录：代码由哪些模块组成、共享契约在哪、文档里留白或互斥的地方我们**怎么裁决**。
+> 文档优先级：`DECISIONS.md` > `RELAY.md` / `DESIGN.md` / `FUNCTIONS.md` / `GUI.md` > `BUILD.md` 的实现细节 > 本文。
+> 本文只记录**实现选择**，不重复设计文档。
+
+---
+
+## 1. 代码结构
+
+```
+Bighub/
+├── *.md                     设计文档（只读，不改）
+├── IMPLEMENTATION.md        本文
+├── app/                     Electron 应用
+│   ├── package.json         依赖、脚本、electron-builder 配置
+│   ├── electron.vite.config.ts
+│   ├── index.html           渲染层入口（CSP 已开）
+│   ├── resources/           图标等打包资源
+│   └── src/
+│       ├── main/            主进程：窗口 / 托盘 / 生命周期 / IPC 注册 / safeStorage 适配
+│       ├── preload/         contextBridge 暴露 `window.bighub`
+│       ├── shared/          main ↔ preload ↔ renderer 的 IPC 契约（只放类型）
+│       ├── core/            服务内核（不 import electron，可在 node 里直接跑）
+│       │   ├── types.ts        领域类型 + 常量 + 状态词汇（纯类型，渲染层也 import）
+│       │   ├── protocol.ts     APP ↔ relay 线协议（manifest / status / 包布局 / OD 路径）
+│       │   ├── ports.ts        外部能力接口（GitHub / Graph / OAuth / 命令执行 / 密钥库…）
+│       │   ├── errors.ts       错误分类学与 BighubError
+│       │   ├── api.ts          BighubService 门面接口（唯一状态源的方法集）
+│       │   ├── util/           纯工具：ids、json 原子读写、logger、sha256、路径、exec、archive、git
+│       │   ├── crypto/         KG_KEY 生成 / ChaCha20-Poly1305 封装
+│       │   ├── config/         config.json 读写、默认值、迁移
+│       │   ├── credentials/    凭据库（按权限项）、safeStorage 后端适配在 main
+│       │   ├── github/         GitHub API 客户端（含 dispatch / run / secret / Git Data API / sealed box）
+│       │   ├── onedrive/       Graph 客户端（上传会话 / 区间下载 / 列目录）+ OAuth 回环
+│       │   ├── relaydeploy/    替身模板装载、四步部署、自检
+│       │   ├── objects/        本地索引、工作目录扫描、本地 git 检查、探测
+│       │   ├── tasks/          任务引擎：打包 → 上传 → dispatch → 轮询 → 对账 → 应用 → 清理
+│       │   │   └── kinds/      四种任务在 APP 侧的处理器（push / fetch / snapshot / export）
+│       │   ├── services/       BighubService 实现（唯一状态源）+ 本地 HTTP server
+│       │   ├── testing/        测试替身：假 GitHub / 假 Graph / 内存密钥库 / 临时目录 / e2e harness
+│       │   └── __tests__/      node:test 单测 + 端到端测试
+│       └── renderer/        React 界面（只读快照 + 事件）
+└── relay/                   替身模板（整目录注入替身库）
+    ├── .github/workflows/kg.yml
+    ├── relay/
+    │   ├── version.mjs         RELAY_VERSION / MANIFEST_SCHEMA 声明
+    │   ├── main.mjs            入口：解析 KG_TASK、校验、分发、日志纪律
+    │   ├── crypto.mjs          KG_KEY 解封（ChaCha20-Poly1305）
+    │   ├── od.mjs              Graph 读写：上传会话、区间下载、幂等删除
+    │   ├── git.mjs             git 薄封装（clone/fetch/bundle/push/archive）
+    │   ├── archive.mjs         tar 解包/打包（系统 tar）
+    │   ├── log.mjs             受限日志（只允许 txn/kind/bytes/耗时/错误类别）
+    │   └── kinds/              doctor / push / fetch / snapshot / export
+    └── test/                   node:test（零依赖，node --test 直接跑）
+```
+
+**内核不依赖 Electron**：`core/**` 只 import `node:*` 与自身；所有外部能力走 `ports.ts`。
+测试用 `tsconfig.test.json` 编译成 CommonJS 到 `out-test/`，`node --test out-test/` 运行。
+
+---
+
+## 2. 数据落盘（%APPDATA%/Bighub/）
+
+| 文件 | 内容 | 备注 |
+|---|---|---|
+| `config.json` | `AppConfig`（**无凭据**） | 原子写（tmp + rename），带 `schema` |
+| `index.json` | 本地对象索引（仓库 / 发布目录） | 原子写 |
+| `tasks.json` | 任务记录（输入 + 派生状态快照） | 已完成保留 999 条（D59） |
+| `secrets.json` | 经 `safeStorage` 加密后的密文 | 密钥库后端在 main；内核只认 `SecretBackend` |
+| `service.json` | 本地 HTTP 端口 + 令牌 | 0600；令牌不回传渲染层 |
+| `runtime/` | Electron 的 userData（Chromium 缓存 / Local Storage） | `app.setPath('userData', %APPDATA%/Bighub/runtime)`，与配置文件隔离 |
+| `logs/app.jsonl` | 结构化日志 | 环形保留（默认 2000 行） |
+| `packages/<txn>/` | 任务包 / bundle 临时文件 | 任务结束后删除 |
+
+`safeStorage` 不可用时（例如 Linux 无 keyring）：`SecretBackend.available === false`，
+凭据功能直接报 `not_configured`，**不降级成明文**。
+
+---
+
+## 3. 任务引擎
+
+**唯一状态源**：`services/BighubServiceImpl`。渲染层只拿 `AppSnapshot` + `ServiceEvent`。
+**状态是派生的**（DESIGN §5.1）：`tasks.json` 只持久化「任务被创建」及输入；每次对账从三个源重推：
+
+1. **OD 上的文件**：`in/<txn>.tar` 是否还在、`out/<txn>.tar` 是否出现；结果包里的 `status.json`。
+2. **远端 ref**：GitHub API 读目标分支，与 `base` / `targetSha` 比对。
+3. **run 状态**：dispatch 返回的 run id（D53）或回到 `GET /actions/runs` 的时间窗兜底匹配；`status` + `conclusion`。
+
+对账结局映射（DECISIONS §4）：
+
+| 结局 | 判据 | 引擎动作 |
+|---|---|---|
+| 未发出 | 上行：包在 OD、无 run；下行：无 run 且无结果包、超过宽限期 | `failed`（可重发）或等待 |
+| 在飞 | run queued / in_progress | `in_flight` |
+| 跑败 | run completed 且 conclusion 非成功 | 上行按 D60 推断：远端变了→`non_fast_forward`，没变→`auth`/`internal`；下行读结果包 `status.json` |
+| 待应用 | 远端已是目标值，下行结果包存在 | 下载并应用（fetch / export / clone） |
+| 已完成 | 远端已是目标值 / 结果已应用 | 更新 `bases`、清 OD 自己的包（D50）、`done` |
+| 失效 | 基点漂移 / 包损坏 / run 结束但远端未变 / 超宽限期无 run | `invalid` |
+
+**触发时机**：`init()` 一次、后台每 `advanced.pollIntervalMs`（默认 5s，只处理未完成任务）、
+用户手动 `refresh()`、任何任务完成视作一次刷新（D46）。
+
+**上行不写 OD**（D60/RELAY §6）：push / snapshot 的结果只体现在远端 ref 与 run 日志里。
+**下行只有一次 OD 传输**：结果包同时携带 `status.json` + `log.txt`（成功或失败都一样），不再单独写 status 文件。
+
+**任务标识**：`YYYYMMDDTHHMMSS-<6 hex>`（UTC，可排序、跨机唯一，D30/D31）。
+
+**并发**：v1 单任务串行（D19）。引擎内部仍以「多条任务记录 + 每条独立对账」建模，串行由
+`TaskEngine.enqueue` 的互斥队列保证——以后打开并发不需要改数据模型。
+
+---
+
+## 4. 协议落地（与文档的差异及裁决）
+
+| # | 文档留白 / 冲突 | 本实现 |
+|---|---|---|
+| P1 | RELAY.md 用 zip；BUILD 说系统工具不一致时改 tar | **统一用 tar**（成员路径见 `protocol.ts`）。Windows 10+ 自带 `bsdtar`，runner 有 GNU tar；两侧行为一致，无需额外压缩库。 |
+| P2 | DESIGN §4.3「先写状态、后写结果包」+ §4.4 `status/` 目录；RELAY §6「下行只写一个小包」 | 以 **RELAY §6 + D36** 为准：**下行一次写一个结果包**，`status.json` 在包内；不设 `status/` 目录。上行不写 OD。 |
+| P3 | D53 说 dispatch 返回 run id；现实中 `workflow_dispatch` 常返回 204 | 客户端优先读响应体 `workflow_run_id`/`run_url`；没有则按 `dispatch 时间窗 + event=workflow_dispatch + 未被认领` 兜底匹配（BUILD 风险 #2 的处置）。匹配结果回写任务记录，**不靠 run 名字**。 |
+| P4 | DESIGN §4.2「上行 manifest 在包里」；RELAY §3 `KG_TASK` 就是 manifest | `KG_TASK` **始终是完整 manifest**（自包含，D33），上行包内再放一份 `manifest.json` 供包自证；没有额外 OD 传输。 |
+| P5 | D13 短期 OD 凭据 | APP 每次任务前用 refresh token 换 access token，**封装后**放进 manifest；过期/失效由对账重发（重新封装）。 |
+| P6 | D49 标准远端跟踪 ref | 应用结果时 `git fetch <bundle> +refs/heads/*:refs/remotes/origin/*`；`bighub` 自己另记 `bases`（索引里的基点），remote 配置不改写。 |
+| P7 | RELAY §4.1 depth 浅取未验证（BUILD 风险 #4） | relay 先 `fetch --depth`，基点对象仍缺失则**降级全量取该 ref**，日志记一行 `depth_fallback`。 |
+| P8 | D34 扫描遇 `.git` 剪枝 | 扫描器遇到 `.git` 目录/文件即视为仓库并停止下钻；linked worktree（`.git` 是文件且指向 worktrees）跳过。 |
+| P9 | GitHub secret 写入需要 libsodium sealed box | 主进程/内核不引 npm 运行时依赖的约束下，**内置一份最小 NaCl sealed-box 实现**（`core/github/sodium.ts`，X25519 用 node:crypto，XSalsa20-Poly1305 纯 TS），用 libsodium 生成的向量做单测。见 §7。 |
+| P10 | F01「按权限项分别保存 PAT」 | 密钥库键为 `github.pat.<item>`。**默认只有一份 PAT**：录入时写入全部权限项，设置页的权限项默认折叠，展开后可为单项「补录」另一份 PAT（只覆盖该项）。探测：classic token 读 `x-oauth-scopes`，fine-grained token 用能力端点探测；无法无副作用验证的写权限显示「未验证」，但仍由默认 PAT 支撑。 |
+| P11 | GUI.md 六个状态词 | `SyncBadge` 枚举 + 渲染层文案表；`syncing` 由未完成任务的 `objectId` 派生。 |
+| P12 | 本地 HTTP 令牌（DESIGN §2.1） | `service.json` 生成随机 32 字节令牌；仅监听 `127.0.0.1`；除健康检查 `GET /api/ping`（只返回版本/端口/path 无关信息）外，所有路由要求 `x-bighub-token`；HTTP 服务由 **核心服务**（`core/services/httpServer.ts`）在 `init()` 时启动、`dispose()` 时停止——它属于 APP 服务的一部分（D20），主进程只负责生命周期与展示。 |
+| P13 | BUILD §2 把 `http.ts` 放在 main/ | 实现放在 `core/services/httpServer.ts`（可在 node 里直接测）；`main/` 只保留生命周期与 IPC。属于同一职责，位置按"内核可单测"原则调整。 |
+| P14 | OD OAuth 回环地址 | 浏览器侧 redirect URI 用 **`http://localhost:<随机端口>/callback`**，服务器仍只绑 `127.0.0.1`。原因：Entra 只对 `localhost` 回环忽略端口（RFC 8252），且门户不允许添加 `http://127.0.0.1` 形式的重定向 URI。应用注册需登记 `http://localhost/callback`。 |
+| P15 | OD 授权 scope | 默认 `Files.ReadWrite.AppFolder User.Read offline_access`。`User.Read` 供设置页显示账号（Graph `/me`）；`Files.ReadWrite.AppFolder` 仅个人 Microsoft 账号可用——工作/学校账号的 OneDrive 不在 v1 范围（见 ONEDRIVE_SETUP.md §0）。 |
+| P16 | OD client id 的分发形态（D15） | 采用与 Joplin/rclone 相同的共享应用模式：开发者的多租户+个人账号应用 client id **内置**在 `core/config/builtin.ts`，随安装包分发；每个用户授权自己的 OneDrive，token 只存本机。client id 是公开标识、无 secret（PKCE 公开客户端）。设置面板/`BIGHUB_OD_CLIENT_ID` 可覆盖，空值自动回落到内置值。 |
+
+---
+
+## 5. 关键模块接口
+
+见 `src/core/api.ts`（门面）、`src/core/ports.ts`（外部能力）、`src/core/protocol.ts`（线协议）。
+实现方按文件认领：
+
+| 域 | 目录 | 关键导出 |
+|---|---|---|
+| 平台基础 | `core/util/`, `core/config/`, `core/credentials/`, `core/crypto/` | `createPaths`, `createLogger`, `createJsonStore`, `createConfigStore`, `createSecretStore`, `seal/open`, `generateRelayKey` |
+| 客户端 | `core/github/`, `core/onedrive/` | `createGithubClient`, `createOAuthClient`, `createGraphClient`, `createLoopbackAuthFlow` |
+| 替身部署 | `core/relaydeploy/` | `createTemplateLoader`, `createRelayDeployer` |
+| 索引 | `core/objects/` | `createObjectIndex`, `scanWorkspace`, `inspectRepo`, `probeObject` |
+| 任务引擎 | `core/tasks/` | `createTaskEngine`, `createTaskStore`, kinds 处理器 |
+| 门面 | `core/services/` | `createBighubService` |
+| 主进程 | `main/` | `createWindow`, `createTray`, `createLocalServer`, IPC 注册 |
+| 渲染层 | `renderer/` | 屏 1–5 |
+| 替身 | `relay/` | 见 RELAY.md |
+
+---
+
+## 6. 测试策略
+
+1. **单测**（`core/__tests__/unit.*.test.ts`）：纯函数、状态推导、错误映射、配置迁移、sealed box 向量、tar、git 检查。
+2. **假服务**（`core/testing/fakeGithub.ts` / `fakeGraph.ts`）：本地 `node:http` 模拟 GitHub API 与 Graph。
+   - 假 GitHub 的 ref 读取**直接查本地裸库**，因此"远端 ref 是否变了"是真值，不是打桩。
+   - 假 Graph 实现上传会话、Range 下载、列目录、删除、配额。
+3. **端到端**（`core/__tests__/e2e.push.test.ts` 等）：主进程内核不经 Electron 跑完整链路——
+   打包 → 上传（假 Graph）→ dispatch（假 GitHub 本地执行 `node relay/relay/main.mjs`）→ 轮询 run →
+   比对裸库 ref → 标记 done。**M4 的验收在无真实凭据下可重复验证。**
+4. **构建验收**：`npm run typecheck`、`npm run build`；M0 另跑 `npm run dev` 后用 `/api/ping` 实测。
+5. **relay 测试**：`relay/test/*.test.mjs`，用本地裸库 + 假 Graph 跑通四种 kind 与拒绝策略。
+
+---
+
+## 7. 安全清单
+
+- 长期凭据只在 APP：`safeStorage` 加密落盘；渲染层拿不到任何明文（IPC 白名单只回状态）。
+- 替身只拿一次性凭据：manifest 里的目标凭据与 OD access token 都是 ChaCha20-Poly1305 密文（D4/D13/D14）。
+- KG_KEY：32 字节，由 APP 生成；写入替身库 secret（libsodium sealed box，P9）；**永不打印**。
+- 日志：只记 txn / kind / 字节 / 耗时 / 错误类别（RELAY §8）；路径、提交信息、密文都不进 Actions 日志。
+- 本地 HTTP：仅回环 + 令牌；无 CORS 放行；写操作要 POST。
+- 渲染层：`contextIsolation: true`、`nodeIntegration: false`、CSP 禁止内联脚本。
+
+---
+
+## 8. P1 范围之外（但已留好接缝）
+
+`kg` CLI（P2：消费本机 HTTP API 即可）、并发（引擎已按多任务建模）、多账号（凭据键可加前缀）、
+LFS/submodule/partial clone（明确不支持并报错）、通知进阶、深色模式等（GUI.md §10 已明确不做）。

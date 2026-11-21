@@ -1,0 +1,242 @@
+/* App shell + screen frame + screen 1 layout. */
+
+.app-shell {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.main-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 30px 36px;
+}
+
+.error-banner {
+  margin: 14px 30px 0;
+}
+
+.screen {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-top: 26px;
+}
+
+.screen--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 60px);
+  padding-top: 0;
+}
+
+.screen-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+  margin-bottom: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.detail-header {
+  align-items: flex-start;
+}
+
+.screen-title {
+  font-size: 20px;
+  font-weight: 680;
+  letter-spacing: -0.2px;
+  line-height: 1.3;
+}
+
+.screen-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 5px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-top: 2px;
+}
+
+.header-meta {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* ---- empty state (screen 1) -------------------------------------------- */
+
+.empty-hero {
+  max-width: 780px;
+  text-align: center;
+}
+
+.empty-title {
+  font-size: 24px;
+  font-weight: 680;
+  letter-spacing: -0.3px;
+}
+
+.empty-subtitle {
+  margin: 12px auto 0;
+  max-width: 560px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.entry-row {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  margin-top: 30px;
+}
+
+.entry-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 236px;
+  min-height: 92px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.13s ease, box-shadow 0.13s ease, transform 0.13s ease;
+}
+
+.entry-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.12);
+  transform: translateY(-1px);
+}
+
+.entry-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+.entry-card-icon--scan {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+
+.entry-card-icon--clone {
+  background: var(--green-weak);
+  color: var(--green);
+}
+
+.entry-card-icon--add {
+  background: var(--amber-weak);
+  color: var(--amber);
+}
+
+.entry-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.entry-card-title {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.entry-card-desc {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---- object overview ---------------------------------------------------- */
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.overview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+}
+
+.overview-card--button {
+  cursor: pointer;
+}
+
+.overview-card--button:hover {
+  border-color: var(--accent);
+}
+
+.overview-card-label {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.overview-card-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 20px;
+  font-weight: 680;
+  letter-spacing: -0.3px;
+}
+
+.placeholder-panel {
+  margin-top: 18px;
+  padding: 26px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.placeholder-panel h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.placeholder-panel p {
+  margin-top: 7px;
+  max-width: 620px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+@media (max-width: 1120px) {
+  .overview-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

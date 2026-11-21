@@ -1,0 +1,20 @@
+{
+  "name": "bighub-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bighub — git transfer relay over OneDrive and GitHub Actions",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "npm --prefix app run dev",
+    "preview": "npm --prefix app run preview",
+    "build": "npm --prefix app run build",
+    "typecheck": "npm --prefix app run typecheck",
+    "test": "npm --prefix app test",
+    "test:relay": "npm --prefix app run test:relay",
+    "test:all": "npm --prefix app run test:all",
+    "dist": "npm --prefix app run dist",
+    "gui": "bighub.bat"
+  }
+}

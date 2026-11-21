@@ -1,0 +1,132 @@
+# 验收记录与操作手册（P1）
+
+> 对应 `BUILD.md` §3 的里程碑。每个里程碑都给出**可重复执行的验证方式**；凡是需要真实凭据的步骤单独标注。
+> 无凭据环境下可验证到 M4 的**逻辑闭环**（本地假 GitHub/假 Graph + 真 git + 真 relay），见 §3。
+
+---
+
+## 0. 一键验证
+
+```powershell
+cd app
+npm run typecheck          # 主进程 + 内核 + 渲染层类型检查
+npm run test               # 内核单测 + 端到端（node --test）
+npm run test:relay         # 替身（零依赖）测试
+npm run build              # electron-vite 三份构建（main/preload/renderer）
+```
+
+构建产物：`app/out/main/index.js`、`app/out/preload/index.js`、`app/out/renderer/index.html`。
+安装包：`cd app && npm run dist`（electron-builder NSIS，输出 `app/release/`）。
+
+---
+
+## 1. 里程碑验收
+
+### M0 · 骨架
+
+| 验收项 | 验证方式 | 状态 |
+|---|---|---|
+| electron-vite 工程，`npm run dev` 开窗 | 运行 `npm run dev`；看到侧栏 + 主区布局 | 已验证（dev 实机运行；生产构建与打包产物另测） |
+| 托盘 + 关闭到托盘 + 单实例锁 | 关窗后进程仍在；托盘菜单可唤回；二次启动不产生第二个实例 | 已验证（实机：关闭到托盘后进程常驻；第二实例 exit 0 且首实例存活） |
+| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取 `%APPDATA%\Bighub\service.json` 的 port/token：<br>`curl -H "x-bighub-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"bighub","version":"0.1.0",...}` | 已验证（打包产物：ping 200 返回 version；`/api/status` 带令牌 ok；无令牌 401） |
+| 渲染层侧栏 + 主区空布局 | 界面骨架可见 | 已验证（gui-dev 逐屏截图核验；`npm run build` 渲染层产物 55 modules / 771kB JS / 39kB CSS） |
+
+### M1 · 设置与凭据
+
+| 验收项 | 验证方式 | 状态 |
+|---|---|---|
+| 配置读写（`%APPDATA%/Bighub/config.json`） | 改设置 → 重启 APP → 设置仍在；`unit.platform.config` 覆盖原子写/损坏回退 | 自动 |
+| 凭据加解密（safeStorage） | `secrets.json` 里只有 base64 密文，无明文 PAT；`unit.platform.secretStore` | 自动 + 人工检查文件 |
+| PAT 录入 + 逐项权限检查 | 设置 → 账号 → 输入一份默认 PAT → 权限项明细（默认折叠，可展开）逐项显示 已覆盖 / 未验证 / 缺失；`unit.platform.patManager` | 自动（假 GitHub，9 项逐项判断；默认单 PAT 写入全部项，单项补录只覆盖该项）+ 界面已截图核验；真实 PAT 待人工 |
+| OD OAuth（回环）+ 保存 refresh token | 设置 → OneDrive → 授权（内置开发者共享 client id；普通用户无需 Azure）→ 浏览器回环 → 显示账号；`unit.platform.oauth/loopback` | 自动（假 token 端点 + 回环流程）；真实授权按 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md) 人工验收 |
+
+> 真 OAuth 需要一个 **Azure 应用 client_id**：构建时设置环境变量 `BIGHUB_OD_CLIENT_ID`，或在设置里填写（仅自托管/开发用）。重定向 URI 必须为 `http://127.0.0.1:<随机端口>/callback`，Azure 应用需允许 localhost 回环。
+
+### M2 · 替身部署
+
+| 验收项 | 验证方式 | 状态 |
+|---|---|---|
+| relay 模板（workflow + main + kinds/doctor） | `npm run test:relay` | 已验证（60/60） |
+| 四步部署：建库 → 上传 → 写 secret → 自检 | `unit.platform.relaydeploy`（假 GitHub）+ `e2e.doctor.test`（本机真 relay）| 已验证（自动）；真实账号部署待人工 |
+| 自检结果显示在设置里 | 设置 → 替身 → 最近自检（时间/版本/结论） | 已验证（e2e.doctor 写回 `lastSelfCheck={ok:true,version:'1',schema:1}`；界面读取 config） |
+
+> 真部署需要：PAT 具备建库/写替身库/写 secret/Actions 权限（设置页逐项提示）；OD 已授权。部署完成后 APP 自动发一次 `doctor` 自检。
+
+### M3 · 索引与首屏
+
+| 验收项 | 验证方式 | 状态 |
+|---|---|---|
+| 对象索引读写（`index.json`） | 添加对象 → 重启 → 列表仍在；`unit.engine.objectStore` | 已验证（单测；索引原子写 + 损坏回退） |
+| 添加本地仓库 | 侧栏「+ 添加」→ git 仓库 → 选择目录 → 列表出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addRepo 后出现在侧栏；e2e 覆盖） |
+| 工作目录扫描（遇 `.git` 剪枝） | 设置工作目录 → 空状态「扫描工作目录」→ 候选列表；`unit.engine.scanner` | 已验证（单测 D34 剪枝/嵌套/linked worktree；gui-dev 实机对话框） |
+| 探测 + 状态徽标 | 对象详情 →「探测」→ 分支表出现 一致/领先 N/远端有更新/未知；`unit.engine.badge/probe` | 已验证（e2e.push probe ahead=1；e2e.fetch behind/remoteUpdate；单测六词映射） |
+
+### M4 · 端到端 push ★
+
+| 验收项 | 验证方式 | 状态 |
+|---|---|---|
+| 生成区间 bundle（base..HEAD） | `e2e.push.test`：任务目录内出现 `payload/bundle.bundle`，可被 `git bundle verify` | 已验证（自动） |
+| 打包 zip（实现为 tar）+ 上传（Graph 上传会话） | `e2e.push.test`：假 Graph 收到 `in/<txn>.tar`，分块上传 + sha256 一致（`unit.platform.graph`） | 已验证（自动） |
+| `workflow_dispatch` + 拿 run id | `e2e.push.test`：假 GitHub 收到 dispatch，任务记录 runId/runUrl 落库 | 已验证（自动） |
+| 替身取包 → 浅取基点 → 应用 → `--force-with-lease` 推送 | `e2e.push.test`：真 relay 子进程把裸库 main 推到本地 HEAD；`test:relay` 单独覆盖 push kind | 已验证（自动，60/60 relay tests） |
+| APP 轮询 run + 比对远端 ref → 判定完成 | `e2e.push.test`：任务 state=done、object.bases 更新、OD 包清理 | 已验证（自动） |
+| 远端基点更新 | 二次 push 预检命中 equal → 任务直接 done，不发 dispatch | 已验证（自动） |
+
+**真实凭据下的最终验收（人工）**：新建一个真实 GitHub 仓库（可公开），在本地 `git commit` 后：
+1. 设置里填 PAT（推送/派发/配密/建库） → 全部已覆盖；
+2. OneDrive 授权；
+3. 设置 → 替身 → 部署 → 最近自检 正常；
+4. 添加本地仓库 → 探测（显示 领先 1）→ 推；
+5. 任务中心出现 → 上传 → 排队 → 执行 → 已推送；
+6. 打开 GitHub 仓库确认提交存在；APP 中对象状态变为 一致。
+> 这一步依赖真实网络与凭据，交付环境无法自动执行；其余链路已由 e2e 覆盖。
+
+---
+
+## 2. 与文档的偏离（实现说明，详见 IMPLEMENTATION.md §4）
+
+- 包格式统一 `tar`（文档允许 zip 不一致时改 tar；两侧系统 tar 行为一致）。
+- 下行一次只写一个结果包（status.json 在包内），不设 `status/` 目录；上行不写 OD（D60）。
+- 本地 HTTP 归核心服务所有（`core/services/httpServer.ts`），main 只做生命周期。
+- `GET /api/ping` 作为健康检查不要求令牌；其余需要令牌。
+- 目标凭据/Task 包哈希等协议细节以实现说明为准。
+
+---
+
+## 3. e2e 覆盖矩阵
+
+| 场景 | 测试文件 | 断言 |
+|---|---|---|
+| push 全链路 | `e2e.push.test.ts` | bare ref 前进、run success、OD in 包删除、bases 更新 |
+| push 预检（已一致/分叉） | `e2e.push.test.ts` | 不产生 run/包；分叉报 `diverged` 且提示先拉取 |
+| fetch/pull | `e2e.fetch.test.ts` | tracking ref 更新、当前分支 merge、out 包清理 |
+| snapshot 发布（mirror/overlay、确定性提交） | `e2e.publish.test.ts` | 目标树一致；同内容两次同 SHA |
+| doctor 自检 | `e2e.doctor.test.ts` | 结果包 status ok、relay 版本/schema 写回、selfcheck ok |
+
+---
+
+## 4. 已知限制（P1 不移交）
+
+- 真实 GitHub `workflow_dispatch` 的 run id 返回依赖 API/服务端行为；无返回时 APP 用「时间窗 + 未认领 run」兜底匹配（BUILD 风险 #2）。
+- 真实 OD 吞吐/配额、Actions 排队延迟未做实测（D61：先做 APP）。
+- 首次全量 clone 未做体积预警（U11）。
+- `kg` CLI 属 P2（本地 HTTP 契约已就绪）。
+- 安装包体积未优化；仅 Windows 目标。
+
+---
+
+## 5. 交付验证记录（2026-11-20 本机实测）
+
+| 验证 | 命令 | 结果 |
+|---|---|---|
+| 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
+| 内核单测 + 端到端 | `cd app && npm test` | **112 tests / 112 pass / 0 fail**（约 10s，含 6 个 e2e：真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 替身测试 | `cd app && npm run test:relay` | **60 tests / 60 pass / 0 fail**（约 20s，零依赖 node:test） |
+| 构建 | `cd app && npm run build` | main 275.13 kB / preload 1.26 kB / renderer 771.72 kB JS + 39.41 kB CSS，全部成功 |
+| 安装包 | `cd app && npm run dist` | `app/release/Bighub Setup 0.1.0.exe`（115.8 MB，NSIS，x64，未签名）+ `win-unpacked/` |
+| 打包产物运行 | `app/release/win-unpacked/Bighub.exe --minimized` | 进程常驻；`/api/ping` → `{"name":"bighub","version":"0.1.0","pid":...}`；`/api/status` 带令牌 ok、无令牌 401；数据目录 `%APPDATA%\Bighub`（config.json/service.json/logs/packages/runtime 分离） |
+| 单实例锁 | 启动第二个 `Bighub.exe --minimized` | 第二实例 0 退出，首实例存活 |
+| 稳定性复跑 | e2e 全套 ×3、publish×10 | 全绿（曾修复的 Windows 并发原子写 EPERM 已回归测试覆盖） |
+| 清理 | 验证后删除临时 `%APPDATA%\Bighub` 与 `.tmp/` | 无残留进程/端口/临时目录 |
+
+> 仍属**人工/真实凭据**才能完成的最后一步：按 §1 M4 的「真实凭据下的最终验收」把某个真实仓库推上去（需 GitHub PAT、OneDrive OAuth、替身库部署）。自动化已覆盖同一条链路的全部逻辑分支。

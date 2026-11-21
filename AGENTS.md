@@ -1,0 +1,123 @@
+# AGENTS.md
+
+> 给 AI 编码代理 / 新协作者的入口说明。**规格文档在 [`docs/`](docs/)，不在根目录。**
+> 你的改动必须同时满足本文的工程约束与 `docs/DECISIONS.md` 的决策；两者冲突时以 `docs/DECISIONS.md` 为准。
+
+## 1. 项目是什么
+
+Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传输单元换成可续传、可校验的文件（tar 任务包），经 OneDrive AppFolder 中转，由 GitHub Actions 上的「替身」（用户自己的仓库）代为执行 `git push` / `fetch` / `snapshot` / `export`。
+
+- 当前版本：P1（GUI 端到端 push + 设置 + 索引/探测 + 对账），并已实现 fetch/pull/snapshot/export 的应用侧链路。
+- 形态：Electron APP（GUI + 服务内核 + 本地回环 HTTP）+ 替身模板（`relay/`）。`kg` CLI 属 P2。
+
+## 2. 目录结构（根目录只保留必要文件）
+
+```
+.
+├── AGENTS.md            本文（根目录唯一文档）
+├── package.json         工作区脚本（委托到 app/）
+├── .gitignore
+├── bighub.bat           Windows 启动器：构建未打包 GUI / dev / debug
+├── docs/                全部规格与说明文档
+├── app/                 Electron 应用（见下）
+└── relay/               替身模板（零依赖 ESM，整目录注入用户仓库）
+```
+
+`app/src/` 分层：
+
+| 目录 | 职责 |
+|---|---|
+| `core/` | 服务内核：**不 import electron**，只依赖 `node:*` 与自身；可被 `node --test` 直接测试 |
+| `core/types.ts` / `protocol.ts` / `ports.ts` | 领域类型、APP↔relay 线协议、外部能力接口（**契约唯一来源**） |
+| `core/util/` `config/` `credentials/` `crypto/` | 基础设施：原子 JSON、配置、密钥库、KG_KEY 密封 |
+| `core/github/` `onedrive/` `relaydeploy/` | 外部客户端与替身部署 |
+| `core/objects/` `tasks/` `services/` | 索引/探测、任务引擎、`BighubService` 门面与本地 HTTP |
+| `core/testing/` `core/__tests__/` | 假 GitHub / 假 Graph / e2e harness 与测试 |
+| `main/` `preload/` `shared/` `renderer/` | Electron 外壳、IPC 契约、React 五屏界面 |
+
+`relay/`：`.github/workflows/kg.yml` + `relay/{main,crypto,od,git,archive,log}.mjs` + `relay/kinds/*` + `relay/test/*`。
+
+## 3. 文档入口
+
+| 文档 | 用途 |
+|---|---|
+| [`docs/README.md`](docs/README.md) | 项目介绍、快速开始、目录 |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | **决策登记册，最高优先级**（D1–D61） |
+| [`docs/DESIGN.md`](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
+| [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F32）与失败时用户动作 |
+| [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
+| [`docs/RELAY.md`](docs/RELAY.md) | 替身契约、manifest/status、四种 kind、错误分类 |
+| [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
+| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P16）、模块地图、数据落盘、安全清单 |
+| [`docs/ONEDRIVE_SETUP.md`](docs/ONEDRIVE_SETUP.md) | OneDrive 共享应用与授权（普通用户无需注册 Azure） |
+| [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | 验收记录、e2e 矩阵、已知限制 |
+
+**不要**在根目录新增 `.md`；新文档放 `docs/` 并在 `docs/README.md` / 本文补链接。
+
+## 4. 常用命令
+
+在**仓库根目录**（推荐）：
+
+```powershell
+npm run dev          # = app 的 electron-vite dev
+npm run typecheck
+npm test             # 内核单测 + e2e（113 项）
+npm run test:relay   # 替身测试（60 项）
+npm run build        # 三份构建（out/）
+npm run dist         # Windows NSIS 安装包（app/release/）
+```
+
+直接进 app 亦可：`cd app && npm test` 等。首次 `npm install` 在 `app/` 下执行（根目录没有依赖）。
+
+Windows 启动器：
+
+```powershell
+.\bighub.bat              # 构建未打包 GUI 并启动
+.\bighub.bat --minimized  # 托盘启动
+.\bighub.bat debug        # 前台运行（控制台日志）
+.\bighub.bat dev          # 开发模式（Vite HMR）
+```
+
+**环境坑**：某些工具（含 DSH）会导出 `ELECTRON_RUN_AS_NODE=1`，此时 Electron 变成纯 Node，GUI 报 `electron.app is undefined`。`bighub.bat` 已清除；手动跑 `npm run dev` 前确认 `$env:ELECTRON_RUN_AS_NODE = $null`。
+
+## 5. 不可破坏的约束
+
+1. **内核无 Electron**：`app/src/core/**` 不得 import `electron`；外部能力通过 `ports.ts` 注入（safeStorage、openExternal、fetch 客户端等）。这样 `tsconfig.test.json` 才能把内核编译成 CJS 给 `node --test`。
+2. **依赖政策**：main/core **不引入运行时 npm 依赖**（Node 内置 + Electron 足够）；renderer 只允许 React 生态；`relay/` 必须**零依赖**（只用 `node:*` + 全局 `fetch`）。
+3. **协议单一来源**：manifest/status/包布局/OD 路径在 `core/protocol.ts`；改协议必须同时改 `relay/relay/**` 与两侧测试，并保持端到端 e2e 通过。
+4. **凭据只在 APP**：长期凭据仅存 `safeStorage`（密钥库）；manifest 里的目标凭据/OD token 必须是 `KG_KEY` 的 ChaCha20-Poly1305 密文；**绝不**把明文、token、密文写进日志或渲染层。
+5. **日志纪律**：Actions 日志只允许 txn/kind/字节/耗时/错误类别；路径、提交信息、凭据都不进日志。
+6. **状态派生**：任务状态不是手写状态机，而是每次从 OD 文件、远端 ref、run 状态重新推导；持久化只存输入与最后快照。所有任务入口立即返回任务标识（不阻塞）。
+7. **界面词汇**：六个状态词（一致 / 领先 N / 远端有更新 / 分叉 / 未知 / 同步中），**没有“取消”**（只有重发/忽略）；不设引导流程（D57），未配置就直接报错并指向设置分区。
+8. **文档优先级**：`docs/DECISIONS.md` > `docs/DESIGN.md` / `FUNCTIONS` / `GUI` / `RELAY` > `docs/BUILD.md` 实现细节 > `docs/IMPLEMENTATION.md`（实现裁决）。发现文档互斥时先在 `IMPLEMENTATION.md` 记录裁决，再改代码。
+9. **持久化**：JSON 写入必须原子（`util/json.ts` 已按路径串行 + rename 重试）；schema 变更走迁移钩子，不能静默重写未来版本。
+10. **安全**：本地 HTTP 只监听 `127.0.0.1`，除 `/api/ping` 外必须校验 `x-bighub-token`；preload 只暴露白名单方法；`contextIsolation: true`、`nodeIntegration: false`。
+
+## 6. 改动流程（提交前门禁）
+
+```powershell
+npm run typecheck
+npm test
+npm run test:relay
+npm run build
+```
+
+- 触及 `core/types.ts` / `protocol.ts` / `ports.ts` 的改动，先确认 `core/__tests__/` 与 e2e 全部通过，并同步 `docs/IMPLEMENTATION.md`。
+- 新增功能：更新 `docs/FUNCTIONS.md` 编号、`docs/GUI.md`（若涉及界面）、`docs/ACCEPTANCE.md` 验证矩阵。
+- 用户可见文案用中文；代码注释用英文；不要引入新依赖（`relay/` 尤其禁止）。
+- 不要改写 `docs/DECISIONS.md` 的历史决策；新决策追加编号并说明理由。
+
+## 7. 数据位置（运行期）
+
+`%APPDATA%\Bighub\`：`config.json`、`index.json`、`tasks.json`、`secrets.json`（密文）、`service.json`（本地端口/令牌）、`logs/app.jsonl`、`packages/<txn>/`；Chromium 的 userData 隔离在 `runtime/`。测试使用 `os.tmpdir()`，结束后必须清理。
+
+## 8. 代码风格
+
+- TypeScript strict（含 `noUncheckedIndexedAccess`）；相对 import 不带扩展名；main/preload/shared/core 用 `tsconfig.node.json`，renderer 用 `tsconfig.web.json`。
+- 错误统一 `BighubError(class, message, { action, detail })`；用户动作取自错误分类表；不要吞错或返回裸字符串。
+- 不要绕过 `BighubService` 直接让渲染层访问文件/网络：主进程是唯一状态源，渲染层只读快照 + 事件。
+- 新增测试优先放进 `core/__tests__/`（命名 `unit.<域>.*.test.ts` / `e2e.<场景>.test.ts`），测试替身在 `core/testing/`。
+
+---
+
+有疑问优先读 `docs/IMPLEMENTATION.md` 与相关源码的顶部注释；仍未覆盖时，**先记录裁决再实现**。

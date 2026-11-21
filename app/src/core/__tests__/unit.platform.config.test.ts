@@ -1,0 +1,193 @@
+/**
+ * Platform unit tests: config defaults + atomic store / migration / validation.
+ */
+
+import assert from 'node:assert/strict'
+import { promises as fs } from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { test } from 'node:test'
+import { ADVANCED_DEFAULTS, defaultConfig, ONEDRIVE_DEFAULTS } from '../config/defaults'
+import { BUILTIN_OD_CLIENT_ID } from '../config/builtin'
+import { createConfigStore, validateConfig } from '../config/store'
+import { BighubError } from '../errors'
+import { fixedClock } from '../util/clock'
+
+async function tempDir(prefix: string): Promise<string> {
+  return fs.mkdtemp(path.join(os.tmpdir(), `${prefix}-`))
+}
+
+test('config defaults: API/OneDrive/relay/advanced values', () => {
+  const config = defaultConfig()
+  assert.equal(config.schema, 1)
+  assert.equal(config.github.apiBase, 'https://api.github.com')
+  assert.equal(config.github.user, null)
+  assert.deepEqual(config.github.permissions, [])
+  assert.equal(config.onedrive.tenant, ONEDRIVE_DEFAULTS.tenant)
+  assert.equal(config.onedrive.graphBase, 'https://graph.microsoft.com/v1.0')
+  assert.equal(config.onedrive.loginBase, 'https://login.microsoftonline.com')
+  assert.equal(config.relay.branch, 'main')
+  assert.equal(config.relay.visibility, 'public')
+  assert.deepEqual(config.advanced, { ...ADVANCED_DEFAULTS })
+  assert.equal(config.notifications.enabled, true)
+
+  const overridden = defaultConfig({ apiBase: 'http://127.0.0.1:1234' })
+  assert.equal(overridden.github.apiBase, 'http://127.0.0.1:1234')
+})
+
+test('config defaults: OneDrive client id from BIGHUB_OD_CLIENT_ID', () => {
+  const previous = process.env.BIGHUB_OD_CLIENT_ID
+  process.env.BIGHUB_OD_CLIENT_ID = 'client-abc'
+  try {
+    assert.equal(defaultConfig().onedrive.clientId, 'client-abc')
+  } finally {
+    if (previous === undefined) delete process.env.BIGHUB_OD_CLIENT_ID
+    else process.env.BIGHUB_OD_CLIENT_ID = previous
+  }
+  process.env.BIGHUB_OD_CLIENT_ID = ''
+  try {
+    assert.equal(defaultConfig().onedrive.clientId, BUILTIN_OD_CLIENT_ID)
+  } finally {
+    if (previous === undefined) delete process.env.BIGHUB_OD_CLIENT_ID
+    else process.env.BIGHUB_OD_CLIENT_ID = previous
+  }
+})
+
+test('config store: an empty clientId upgrades to the built-in shared app id', async () => {
+  const dir = await tempDir('bighub-cfg-builtin')
+  const file = path.join(dir, 'config.json')
+  await fs.writeFile(file, JSON.stringify({ schema: 1, onedrive: { clientId: '' } }), 'utf8')
+  try {
+    const store = createConfigStore({ configFile: file }, fixedClock(1))
+    const config = await store.load()
+    assert.equal(config.onedrive.clientId, BUILTIN_OD_CLIENT_ID)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('config store: load creates defaults, save is atomic, update deep-merges', async () => {
+  const dir = await tempDir('bh-config')
+  const file = path.join(dir, 'config.json')
+  const store = createConfigStore({ configFile: file }, fixedClock(1_700_000_000_000))
+
+  const loaded = await store.load()
+  assert.equal(loaded.schema, 1)
+  assert.equal(store.get().relay.branch, 'main')
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), loaded)
+
+  const updated = await store.update({ advanced: { pollIntervalMs: 1234 }, workspace: { root: 'C:\\work' } })
+  assert.equal(updated.advanced.pollIntervalMs, 1234)
+  // Untouched siblings survive the deep merge.
+  assert.equal(updated.advanced.uploadChunkSize, ADVANCED_DEFAULTS.uploadChunkSize)
+  assert.equal(updated.workspace.root, 'C:\\work')
+  assert.equal(store.get().advanced.pollIntervalMs, 1234)
+  const onDisk = JSON.parse(await fs.readFile(file, 'utf8')) as { advanced: { pollIntervalMs: number } }
+  assert.equal(onDisk.advanced.pollIntervalMs, 1234)
+
+  // Arrays are replaced wholesale.
+  const withPermissions = await store.update({
+    github: { permissions: [{ item: 'github.read', covered: true, checkedAt: 5, detail: 'ok' }] }
+  })
+  assert.equal(withPermissions.github.permissions.length, 1)
+  assert.equal(withPermissions.github.permissions[0]?.covered, true)
+
+  // No temp files left behind.
+  const leftovers = (await fs.readdir(dir)).filter((name) => name.endsWith('.tmp'))
+  assert.deepEqual(leftovers, [])
+})
+
+test('config store: rejects invalid values with invalid_request', async () => {
+  const dir = await tempDir('bh-config-invalid')
+  const store = createConfigStore({ configFile: path.join(dir, 'config.json') }, fixedClock(1))
+  await store.load()
+
+  await assert.rejects(() => store.update({ advanced: { pollIntervalMs: 0 } }), (err: unknown) => {
+    assert.ok(err instanceof BighubError)
+    assert.equal(err.errorClass, 'invalid_request')
+    return true
+  })
+  await assert.rejects(() => store.update({ relay: { branch: '  ' } }), (err: unknown) => {
+    assert.ok(err instanceof BighubError)
+    assert.equal(err.errorClass, 'invalid_request')
+    return true
+  })
+  await assert.rejects(() => store.update({ advanced: { uploadChunkSize: 1000 } }), (err: unknown) => {
+    assert.ok(err instanceof BighubError)
+    assert.equal(err.errorClass, 'invalid_request')
+    return true
+  })
+
+  const broken = defaultConfig()
+  broken.advanced.httpPort = 70000
+  assert.throws(() => validateConfig(broken), (err: unknown) => {
+    assert.ok(err instanceof BighubError)
+    assert.equal(err.errorClass, 'invalid_request')
+    return true
+  })
+})
+
+test('config store: corrupt file falls back to defaults and backs up', async () => {
+  const dir = await tempDir('bh-config-corrupt')
+  const file = path.join(dir, 'config.json')
+  await fs.writeFile(file, '{broken json', 'utf8')
+  const store = createConfigStore({ configFile: file }, fixedClock(1))
+  const config = await store.load()
+  assert.equal(config.relay.branch, 'main')
+  const backup = await fs.readFile(`${file}.bad`, 'utf8')
+  assert.equal(backup, '{broken json')
+})
+
+test('config store: merges a partial/older file onto defaults', async () => {
+  const dir = await tempDir('bh-config-partial')
+  const file = path.join(dir, 'config.json')
+  await fs.writeFile(file, JSON.stringify({ schema: 1, relay: { branch: 'trunk' } }), 'utf8')
+  const store = createConfigStore({ configFile: file }, fixedClock(1))
+  const config = await store.load()
+  assert.equal(config.relay.branch, 'trunk')
+  assert.equal(config.relay.visibility, 'public')
+  assert.equal(config.advanced.pollIntervalMs, ADVANCED_DEFAULTS.pollIntervalMs)
+  assert.equal(config.github.permissions.length, 9, 'permission rows normalised to every item')
+})
+
+test('config store: concurrent updates are serialised (no lost updates)', async () => {
+  const dir = await tempDir('bh-config-concurrent')
+  const file = path.join(dir, 'config.json')
+  const store = createConfigStore({ configFile: file }, fixedClock(1))
+  await store.load()
+
+  // Alternate between two independent keys: without a serialised
+  // read-merge-write cycle one of the two last values can be lost.
+  await Promise.all(
+    Array.from({ length: 40 }, async (_, index) => {
+      if (index % 2 === 0) {
+        await store.update({ github: { apiBase: `http://api-${index}` } })
+      } else {
+        await store.update({ workspace: { root: `C:\\work-${index}` } })
+      }
+    })
+  )
+  const config = store.get()
+  assert.equal(config.github.apiBase, 'http://api-38')
+  assert.equal(config.workspace.root, 'C:\\work-39')
+  const onDisk = JSON.parse(await fs.readFile(file, 'utf8')) as {
+    github: { apiBase: string }
+    workspace: { root: string | null }
+  }
+  assert.equal(onDisk.github.apiBase, 'http://api-38')
+  assert.equal(onDisk.workspace.root, 'C:\\work-39')
+  const leftovers = (await fs.readdir(dir)).filter((name) => name.endsWith('.tmp') || name.endsWith('.bad'))
+  assert.deepEqual(leftovers, [])
+})
+
+test('config store: future schema is refused instead of rewritten', async () => {
+  const dir = await tempDir('bh-config-schema')
+  const file = path.join(dir, 'config.json')
+  await fs.writeFile(file, JSON.stringify({ schema: 99 }), 'utf8')
+  const store = createConfigStore({ configFile: file }, fixedClock(1))
+  await assert.rejects(() => store.load(), (err: unknown) => {
+    assert.ok(err instanceof BighubError)
+    assert.equal(err.errorClass, 'unsupported')
+    return true
+  })
+})

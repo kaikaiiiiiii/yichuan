@@ -1,0 +1,234 @@
+/**
+ * Electron main entry (BUILD.md §2 / M0–M1, IMPLEMENTATION.md §5).
+ *
+ * Startup order:
+ *   single-instance lock → paths/logger/clock/runner/safeStorage →
+ *   createBighubService + init (config/index/tasks + loopback HTTP) →
+ *   IPC handlers → window → tray → notifier → event wiring.
+ *
+ * Lifecycle rules:
+ *  - closing the window hides it (D25); the service keeps running,
+ *  - `--minimized` starts hidden without stealing focus (D26, for `kg`),
+ *  - quitting with unfinished tasks asks for confirmation (GUI.md §9) — the
+ *    wording makes clear the task keeps running on GitHub and will be
+ *    reconciled on the next start (D22),
+ *  - `window-all-closed` does not quit: the app lives in the tray.
+ */
+
+import { app, dialog, shell, BrowserWindow } from 'electron'
+import * as path from 'node:path'
+import type { BighubService } from '../core/api'
+import type { ServiceEvent, TaskRecord, TaskState } from '../core/types'
+import { createBighubService } from '../core/services/bighubService'
+import { createClock } from '../core/util/clock'
+import { createCommandRunner } from '../core/util/exec'
+import { createLogger } from '../core/util/logger'
+import { registerIpc, type IpcRegistration } from './ipc'
+import { createNotifier, type AppNotifier } from './notifier'
+import { createAppPaths, ensureAppDirs, type MainAppPaths } from './paths'
+import { createSafeStorageBackend } from './safeStorageBackend'
+import { createTray, type AppTray } from './tray'
+import { createMainWindow, showMainWindow } from './window'
+
+const TERMINAL_STATES: readonly TaskState[] = ['done', 'failed', 'invalid']
+const MINIMIZED_FLAG = '--minimized'
+
+// Chromium's cache/local-storage must not live next to config.json/tasks.json.
+// Our data directory is %APPDATA%/Bighub (BUILD.md §1); give Electron its own
+// runtime subdirectory so the two never mix (Windows paths are case-insensitive
+// and the default userData would otherwise be the very same folder).
+app.setPath('userData', path.join(app.getPath('appData'), 'Bighub', 'runtime'))
+
+let mainWindow: BrowserWindow | null = null
+let appTray: AppTray | null = null
+let ipcRegistration: IpcRegistration | null = null
+let notifier: AppNotifier | null = null
+let service: BighubService | null = null
+let quitting = false
+let trayCountTimer: NodeJS.Timeout | null = null
+
+function activeTasks(tasks: TaskRecord[]): TaskRecord[] {
+  return tasks.filter((task) => !TERMINAL_STATES.includes(task.state))
+}
+
+/** Refresh the tray "任务中心（N）" label; debounced because events are chatty. */
+function scheduleTrayCountRefresh(): void {
+  if (!service) return
+  if (trayCountTimer !== null) clearTimeout(trayCountTimer)
+  trayCountTimer = setTimeout(() => {
+    trayCountTimer = null
+    if (!service) return
+    void service
+      .snapshot()
+      .then((snapshot) => appTray?.updateTaskCount(activeTasks(snapshot.tasks).length))
+      .catch(() => undefined)
+  }, 250)
+}
+
+/** Quit path shared by the tray menu and `before-quit` (GUI.md §9). */
+async function requestQuit(): Promise<void> {
+  if (quitting) return
+  const currentService = service
+  const window = mainWindow
+
+  if (currentService) {
+    const snapshot = await currentService.snapshot().catch(() => null)
+    const running = snapshot ? activeTasks(snapshot.tasks) : []
+    if (running.length > 0) {
+      const options = {
+        type: 'warning' as const,
+        buttons: ['仍然退出', '返回'],
+        defaultId: 1,
+        cancelId: 1,
+        title: '退出 Bighub',
+        message: `还有 ${running.length} 个任务在进行中`,
+        detail:
+          '任务会继续在 GitHub 上执行，但本机将不再跟踪它，下次启动时会自动对账。'
+      }
+      const result = window && !window.isDestroyed()
+        ? await dialog.showMessageBox(window, options)
+        : await dialog.showMessageBox(options)
+      if (result.response !== 0) return
+    }
+  }
+
+  quitting = true
+  try {
+    if (trayCountTimer !== null) {
+      clearTimeout(trayCountTimer)
+      trayCountTimer = null
+    }
+    ipcRegistration?.dispose()
+    ipcRegistration = null
+    notifier?.dispose()
+    notifier = null
+    if (currentService) await currentService.dispose()
+    service = null
+  } catch {
+    // A failed dispose must not trap the user in a zombie process.
+  } finally {
+    appTray?.destroy()
+    appTray = null
+    app.quit()
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  app.setAppUserModelId('app.bighub.desktop')
+
+  const paths: MainAppPaths = createAppPaths(app)
+  ensureAppDirs(paths)
+
+  const clock = createClock()
+  const logger = createLogger({
+    file: paths.logFile,
+    clock,
+    mirrorToConsole: !app.isPackaged
+  })
+  logger.info('app', 'Bighub 启动', { version: app.getVersion(), packaged: app.isPackaged, dataDir: paths.dataDir })
+
+  const runner = createCommandRunner()
+  const secretBackend = createSafeStorageBackend()
+
+  const currentService = await createBighubService({
+    paths,
+    clock,
+    logger,
+    runner,
+    secretBackend,
+    openExternal: { open: (url: string) => shell.openExternal(url) },
+    appVersion: app.getVersion()
+  })
+  service = currentService
+  const identity = await currentService.init()
+  logger.info('app', '服务已就绪', { httpUrl: identity.httpUrl })
+
+  ipcRegistration = registerIpc({
+    service: currentService,
+    getWindow: () => mainWindow,
+    onProtocolError: (message) => logger.warn('ipc', message)
+  })
+
+  const preloadPath = path.join(__dirname, '../preload/index.js')
+  mainWindow = createMainWindow({
+    preloadPath,
+    devServerUrl: process.env.ELECTRON_RENDERER_URL,
+    isQuitting: () => quitting,
+    startHidden: process.argv.includes(MINIMIZED_FLAG),
+    iconPath: path.join(app.getAppPath(), 'resources', 'icon.png')
+  })
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  appTray = createTray({
+    iconPath: path.join(app.getAppPath(), 'resources', 'tray.png'),
+    onShow: () => showMainWindow(mainWindow),
+    onTaskCenter: () => {
+      showMainWindow(mainWindow)
+      ipcRegistration?.navigate('task-center')
+    },
+    onQuit: () => {
+      void requestQuit()
+    }
+  })
+
+  notifier = createNotifier({
+    subscribe: (listener: (event: ServiceEvent) => void) => currentService.subscribe(listener),
+    isEnabled: async () => {
+      const snapshot = await currentService.snapshot().catch(() => null)
+      return snapshot?.notifications.enabled ?? true
+    },
+    onClick: () => {
+      showMainWindow(mainWindow)
+      ipcRegistration?.navigate('task-center')
+    }
+  })
+
+  // Keep the tray count honest without one snapshot per event.
+  currentService.subscribe(() => scheduleTrayCountRefresh())
+  scheduleTrayCountRefresh()
+
+  // Show the window once everything is wired (unless `--minimized`).
+  if (!process.argv.includes(MINIMIZED_FLAG)) showMainWindow(mainWindow)
+}
+
+// ---------------------------------------------------------------------------
+// App lifecycle
+// ---------------------------------------------------------------------------
+
+if (!app.requestSingleInstanceLock()) {
+  // Another Bighub already owns the port / credentials (DESIGN §2.1).
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    showMainWindow(mainWindow)
+  })
+
+  app.on('window-all-closed', () => {
+    // Stay resident in the tray: the service must keep reconciling (D25).
+  })
+
+  app.on('before-quit', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    void requestQuit()
+  })
+
+  app.on('activate', () => {
+    showMainWindow(mainWindow)
+  })
+
+  void app
+    .whenReady()
+    .then(bootstrap)
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error)
+      try {
+        dialog.showErrorBox('Bighub 启动失败', message)
+      } finally {
+        quitting = true
+        app.quit()
+      }
+    })
+}
