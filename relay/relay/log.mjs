@@ -171,6 +171,9 @@ export function createLogger({ txn, kind, secrets = [] } = {}) {
       const cls = RELAY_ERROR_CLASSES.includes(fields.error_class) ? fields.error_class : 'internal'
       line += ` error_class=${cls}`
     }
+    // HTTP status is safe (no URL/path/token) and is the only practical way to
+    // diagnose an od_error whose result package could not be uploaded.
+    if (Number.isInteger(fields.status)) line += ` status=${Math.trunc(fields.status)}`
     process.stdout.write(`${line}\n`)
     lines.push(`${new Date().toISOString()} ${line}`)
     return line

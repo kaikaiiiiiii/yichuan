@@ -28,7 +28,7 @@ import type {
 /** Full editable settings (no secrets; values only). */
 export interface SettingsView {
   github: { apiBase: string; user: string | null }
-  onedrive: { clientId: string; tenant: string; account: string | null; authorizedAt: number | null }
+  onedrive: { tenant: string; account: string | null; authorizedAt: number | null }
   relay: {
     owner: string | null
     repo: string | null

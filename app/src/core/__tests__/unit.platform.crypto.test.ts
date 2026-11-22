@@ -11,8 +11,14 @@
  */
 
 import assert from 'node:assert/strict'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { BighubError } from '../errors'
+import {
+  chacha20Block,
+  chacha20Poly1305Open,
+  chacha20Poly1305Seal
+} from '../crypto/chacha20poly1305'
 import {
   blake2b,
   openBox,
@@ -37,6 +43,43 @@ const SEALED_SK = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
 const SEALED_MESSAGE = SECRETBOX_MESSAGE
 const SEALED_VECTOR =
   '1ZSizNSwwPqNkc86dIBNmPdS8433y90kxySGw9kKPGz8vmtCFUdQ9pwJJwOrhcREYhFJYlLxEAu0WytFJgiaLoDQmDpPjvmASIeDMii1/bMJ7pr0N8+OF9XyWGtPHnpPNZuIy7p1x4tWqKTXgubUug=='
+
+test('crypto: pure ChaCha20-Poly1305 matches RFC 8439 and node:crypto', () => {
+  const key = Buffer.from('808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f', 'hex')
+  const nonce = Buffer.from('070000004041424344454647', 'hex')
+  const aad = Buffer.from('50515253c0c1c2c3c4c5c6c7', 'hex')
+  const plaintext = Buffer.from(
+    "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+  )
+  const sealed = chacha20Poly1305Seal(key, nonce, plaintext, aad)
+  assert.equal(
+    sealed.subarray(0, sealed.length - 16).toString('hex'),
+    'd31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116'
+  )
+  assert.equal(sealed.subarray(-16).toString('hex'), '1ae10b594f09e26a7e902ecbd0600691')
+  assert.equal(chacha20Poly1305Open(key, nonce, sealed, aad).toString('utf8'), plaintext.toString('utf8'))
+
+  // Interop with OpenSSL's implementation (available in plain Node; Electron's
+  // BoringSSL lacks it, which is why the pure implementation exists).
+  for (const length of [0, 1, 15, 16, 17, 64, 65, 1000]) {
+    const randomKey = randomBytes(32)
+    const randomNonce = randomBytes(12)
+    const message = randomBytes(length)
+    const cipher = createCipheriv('chacha20-poly1305', randomKey, randomNonce, { authTagLength: 16 })
+    const expected = Buffer.concat([cipher.update(message), cipher.final(), cipher.getAuthTag()])
+    assert.deepEqual(chacha20Poly1305Seal(randomKey, randomNonce, message), expected, `length ${length}`)
+    assert.deepEqual(chacha20Poly1305Open(randomKey, randomNonce, expected), message)
+  }
+})
+
+test('crypto: ChaCha20 block function matches the RFC 8439 §2.3.2 vector', () => {
+  const key = Buffer.from('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f', 'hex')
+  const nonce = Buffer.from('000000090000004a00000000', 'hex')
+  assert.equal(
+    chacha20Block(key, 1, nonce).toString('hex'),
+    '10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4ed2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e'
+  )
+})
 
 test('crypto: CSPRNG relay key is 32 bytes base64', () => {
   const key = generateRelayKey()

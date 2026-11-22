@@ -18,6 +18,7 @@
 import { app, dialog, shell, BrowserWindow } from 'electron'
 import * as path from 'node:path'
 import type { BighubService } from '../core/api'
+import type { Logger } from '../core/ports'
 import type { ServiceEvent, TaskRecord, TaskState } from '../core/types'
 import { createBighubService } from '../core/services/bighubService'
 import { createClock } from '../core/util/clock'
@@ -44,12 +45,50 @@ let appTray: AppTray | null = null
 let ipcRegistration: IpcRegistration | null = null
 let notifier: AppNotifier | null = null
 let service: BighubService | null = null
+let appLogger: Logger | null = null
+let fatalDialogShown = false
 let quitting = false
 let trayCountTimer: NodeJS.Timeout | null = null
 
 function activeTasks(tasks: TaskRecord[]): TaskRecord[] {
   return tasks.filter((task) => !TERMINAL_STATES.includes(task.state))
 }
+
+/**
+ * Last-resort diagnostics. A JS error must never take the window down silently:
+ * log it (exportable via 设置 → 诊断 → 导出日志) and, for uncaught exceptions,
+ * show one dialog. Native browser-process crashes cannot be caught here; those
+ * are surfaced by `child-process-gone` when the OS lets us see them.
+ */
+function logFatal(kind: 'uncaughtException' | 'unhandledRejection', error: unknown): void {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  const stack = error instanceof Error ? error.stack?.slice(0, 4000) : undefined
+  appLogger?.error('app', kind, { message, stack })
+  if (appLogger === null) console.error(`[bighub] ${kind}: ${message}`)
+}
+
+process.on('unhandledRejection', (reason: unknown) => {
+  logFatal('unhandledRejection', reason)
+})
+
+process.on('uncaughtException', (error: Error) => {
+  logFatal('uncaughtException', error)
+  if (app.isReady() && !fatalDialogShown && !quitting) {
+    fatalDialogShown = true
+    dialog.showErrorBox(
+      'Bighub 内部错误',
+      `${error.message}\n\n已写入日志。可在 设置 → 诊断 → 导出日志 中获取详细信息。`
+    )
+  }
+})
+
+app.on('child-process-gone', (_event, details) => {
+  appLogger?.error('app', 'child-process-gone', {
+    type: details.type,
+    reason: details.reason,
+    exitCode: details.exitCode
+  })
+})
 
 /** Refresh the tray "任务中心（N）" label; debounced because events are chatty. */
 function scheduleTrayCountRefresh(): void {
@@ -125,6 +164,7 @@ async function bootstrap(): Promise<void> {
     clock,
     mirrorToConsole: !app.isPackaged
   })
+  appLogger = logger
   logger.info('app', 'Bighub 启动', { version: app.getVersion(), packaged: app.isPackaged, dataDir: paths.dataDir })
 
   const runner = createCommandRunner()
@@ -146,7 +186,8 @@ async function bootstrap(): Promise<void> {
   ipcRegistration = registerIpc({
     service: currentService,
     getWindow: () => mainWindow,
-    onProtocolError: (message) => logger.warn('ipc', message)
+    onProtocolError: (message) => logger.warn('ipc', message),
+    onDialogEvent: (phase, detail) => logger.info('dialog', phase, { detail: detail ?? null })
   })
 
   const preloadPath = path.join(__dirname, '../preload/index.js')
@@ -159,6 +200,12 @@ async function bootstrap(): Promise<void> {
   })
   mainWindow.on('closed', () => {
     mainWindow = null
+  })
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    logger.error('app', 'render-process-gone', { reason: details.reason, exitCode: details.exitCode })
+  })
+  mainWindow.on('unresponsive', () => {
+    logger.warn('app', 'main window unresponsive')
   })
 
   appTray = createTray({

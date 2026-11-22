@@ -151,14 +151,17 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
     const files = toRepoFiles(template)
     const commitMessage = `bighub relay v${template.version}`
     let commitSha: string
+    logger.info('relay', 'injecting relay template', { owner, repo, branch, files: files.length, version: template.version })
     try {
       const commit = await manageClient.upsertFiles(owner, repo, branch, files, commitMessage)
       commitSha = commit.commitSha
+      logger.info('relay', 'injected relay template', { owner, repo, commit: commitSha })
     } catch (err) {
       throw wrap(err, '向替身仓库写入模板')
     }
     const secretPat = await requirePat('relay.secret', '写入替身密钥')
     try {
+      logger.info('relay', 'writing KG_KEY secret', { owner, repo })
       await writeRelaySecret(clientFor(secretPat), owner, repo, await resolveRelayKey())
     } catch (err) {
       throw wrap(err, '写入替身密钥')
@@ -206,7 +209,11 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
       const requestedRepo = input?.repo?.trim()
       const repo = requestedRepo && requestedRepo.length > 0 ? requestedRepo : (pin.repo ?? DEFAULT_RELAY_REPO)
       const visibility = input?.visibility ?? pin.visibility ?? 'public'
-      const branch = pin.branch.trim().length > 0 ? pin.branch : 'main'
+      // Relay repos created by older builds were auto-initialised on `master`
+      // (or whatever the account default is); deploy to the repository's real
+      // default branch so the workflow file is dispatchable. A freshly created
+      // empty repo gets its first branch as the default.
+      let branch = pin.branch.trim().length > 0 ? pin.branch : 'main'
 
       const createPat = await requirePat('repo.create', '创建替身仓库')
       const createClient = clientFor(createPat)
@@ -216,7 +223,7 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
           repoInfo = await createClient.createRepo({
             name: repo,
             private: visibility === 'private',
-            autoInit: true,
+            autoInit: false,
             description: 'Bighub relay (managed by Bighub)'
           })
           logger.info('relay', 'created relay repo', { owner, repo, visibility })
@@ -230,6 +237,9 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
       }
       if (repoInfo === null) {
         throw new BighubError('internal', '无法创建或读取替身仓库。', { detail: `${owner}/${repo}` })
+      }
+      if (repoInfo.defaultBranch !== null && repoInfo.defaultBranch.trim().length > 0) {
+        branch = repoInfo.defaultBranch.trim()
       }
       const { result } = await inject(owner, repo, branch, visibility, repoInfo.htmlUrl || null)
       return result

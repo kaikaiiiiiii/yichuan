@@ -409,7 +409,14 @@ export async function main(env = process.env) {
     if (!uplinkKind && phase !== 'upload') {
       await emitStatusPackage({ env, manifest, error, phase, startedAt, log })
     }
-    log.event('fail', { error_class: errorClass, ms: log.elapsedMs() })
+    const failure = { error_class: errorClass, ms: log.elapsedMs() }
+    // Status codes are safe and make OD failures diagnosable without leaking
+    // paths, URLs or tokens. Detailed messages stay in the result package.
+    if (Number.isInteger(error?.status)) failure.status = error.status
+    if (errorClass === 'od_error' && typeof error?.message === 'string') {
+      failure.detail = error.message.slice(0, 120)
+    }
+    log.event('fail', failure)
     return 1
   } finally {
     if (tmpRoot) {

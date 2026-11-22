@@ -48,8 +48,10 @@ test('e2e doctor: relay self-check returns a result package and updates the last
       'the relay never touched the result package path on the fake Graph'
     )
     assert.ok(
-      h.fakeGraph.state.requests.some((request) => request.path.startsWith('/upload/')),
-      'the relay never opened an upload session for the result package'
+      h.fakeGraph.state.requests.some(
+        (request) => request.method === 'PUT' && request.path.includes(outPath)
+      ),
+      'the relay never uploaded the result package (small files use a plain PUT)'
     )
 
     // The parsed self-check is persisted in config.relay.lastSelfCheck (F06).

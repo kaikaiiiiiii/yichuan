@@ -25,6 +25,8 @@ export const DEFAULT_GRAPH_BASE = 'https://graph.microsoft.com/v1.0'
 export const UPLOAD_CHUNK_BYTES = 320 * 1024 * 10 // 3.2 MiB
 /** Range download segment size (also a multiple of 320 KiB). */
 export const DOWNLOAD_CHUNK_BYTES = 320 * 1024 * 8 // 2.5 MiB
+/** Small results (doctor/status) go through a plain PUT, avoiding sessions. */
+export const SIMPLE_UPLOAD_BYTES = 1024 * 1024
 
 /** Resolve the Graph base URL; `KG_GRAPH_BASE` exists for the e2e fake Graph. */
 export function graphBase(env = process.env) {
@@ -100,10 +102,6 @@ export function createOdClient({ token, graphBase: base = graphBase(), fetchImpl
     return `${fileUrl(relPath)}/content`
   }
 
-  function childrenUrl(relDir) {
-    return relDir ? `${root}:/${encodePath(relDir)}:/children` : `${root}/children`
-  }
-
   async function request(url, init) {
     let response
     try {
@@ -132,16 +130,22 @@ export function createOdClient({ token, graphBase: base = graphBase(), fetchImpl
   }
 
   async function createFolder(parentDir, name) {
-    const response = await fetchImpl(childrenUrl(parentDir), {
-      method: 'POST',
-      headers: { ...authHeaders, 'content-type': 'application/json' },
-      // `fail` (not `replace`): losing a create race must never replace an
-      // existing folder (it could be in/out with live packages).
-      body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' })
+    // A direct POST /children can answer 400/invalidRequest for AppFolder on
+    // personal OneDrive. A plain PUT into `<dir>/<name>/.bighub-folder` makes
+    // Graph create the parent folder; delete the marker afterwards.
+    const next = parentDir ? `${parentDir}/${name}` : name
+    const marker = `${next}/.bighub-folder`
+    const response = await fetchImpl(contentUrl(marker), {
+      method: 'PUT',
+      headers: { ...authHeaders, 'content-type': 'application/octet-stream', 'content-length': '0' },
+      body: Buffer.alloc(0)
     })
-    if (response.status === 409) return // lost a create race: the folder exists
     if (!response.ok) throw odError(`graph folder create failed (${response.status})`, { status: response.status })
-    return response.json().catch(() => ({}))
+    try {
+      await fetchImpl(fileUrl(marker), { method: 'DELETE', headers: authHeaders })
+    } catch {
+      // The folder exists; a leftover marker is harmless.
+    }
   }
 
   /** Create `in/`, `out/` (or any nested relative folder), idempotently. */
@@ -169,14 +173,27 @@ export function createOdClient({ token, graphBase: base = graphBase(), fetchImpl
     const handle = openSource(source)
     try {
       await ensureFolder(posixDirname(relPath))
-      if (handle.size === 0) {
-        const response = await fetchImpl(contentUrl(relPath), {
-          method: 'PUT',
-          headers: { ...authHeaders, 'content-length': '0' },
-          body: Buffer.alloc(0)
-        })
-        if (!response.ok) throw odError(`graph upload failed (${response.status})`, { status: response.status })
-        return { bytes: 0 }
+      if (handle.size <= SIMPLE_UPLOAD_BYTES) {
+        // A freshly created folder may take a moment to become visible to the
+        // upload endpoint; retry a 404 once before failing. Plain PUT is also
+        // the reliable path for the small result/status packages.
+        const body = handle.size === 0 ? Buffer.alloc(0) : await handle.read(0, handle.size)
+        let response = null
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
+          response = await fetchImpl(contentUrl(relPath), {
+            method: 'PUT',
+            headers: { ...authHeaders, 'content-length': String(body.length) },
+            body
+          })
+          if (response.status !== 404 || attempt === 2) break
+          await sleep(500)
+        }
+        if (!response || !response.ok) {
+          throw odError(`graph upload failed (${response?.status ?? 'no response'})`, {
+            ...(response ? { status: response.status } : {})
+          })
+        }
+        return { bytes: handle.size }
       }
       const sessionResponse = await request(`${fileUrl(relPath)}/createUploadSession`, {
         method: 'POST',

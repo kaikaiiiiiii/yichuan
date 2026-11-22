@@ -40,15 +40,15 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | PAT 录入 + 逐项权限检查 | 设置 → 账号 → 输入一份默认 PAT → 权限项明细（默认折叠，可展开）逐项显示 已覆盖 / 未验证 / 缺失；`unit.platform.patManager` | 自动（假 GitHub，9 项逐项判断；默认单 PAT 写入全部项，单项补录只覆盖该项）+ 界面已截图核验；真实 PAT 待人工 |
 | OD OAuth（回环）+ 保存 refresh token | 设置 → OneDrive → 授权（内置开发者共享 client id；普通用户无需 Azure）→ 浏览器回环 → 显示账号；`unit.platform.oauth/loopback` | 自动（假 token 端点 + 回环流程）；真实授权按 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md) 人工验收 |
 
-> 真 OAuth 需要一个 **Azure 应用 client_id**：构建时设置环境变量 `BIGHUB_OD_CLIENT_ID`，或在设置里填写（仅自托管/开发用）。重定向 URI 必须为 `http://127.0.0.1:<随机端口>/callback`，Azure 应用需允许 localhost 回环。
+> 真 OAuth 使用内置的共享应用 client id（源码 `app/src/core/config/builtin.ts`，**应用内不可修改**）；开发者更换应用时改源码并重新构建。重定向 URI 固定为 `http://localhost:<随机端口>/callback`，Azure 注册里填 `http://localhost/callback`。
 
 ### M2 · 替身部署
 
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
 | relay 模板（workflow + main + kinds/doctor） | `npm run test:relay` | 已验证（60/60） |
-| 四步部署：建库 → 上传 → 写 secret → 自检 | `unit.platform.relaydeploy`（假 GitHub）+ `e2e.doctor.test`（本机真 relay）| 已验证（自动）；真实账号部署待人工 |
-| 自检结果显示在设置里 | 设置 → 替身 → 最近自检（时间/版本/结论） | 已验证（e2e.doctor 写回 `lastSelfCheck={ok:true,version:'1',schema:1}`；界面读取 config） |
+| 四步部署：建库 → 上传 → 写 secret → 自检 | `unit.platform.relaydeploy`（假 GitHub）+ `e2e.doctor.test`（本机真 relay）+ 真实账号 | **已验证**：`kaikaiiiiiii/bighub-relay`（master，commit `e776c82`）部署成功 |
+| 自检结果显示在设置里 | 设置 → 替身 → 最近自检（时间/版本/结论） | **已验证**：真实 run [45002437262](https://github.com/kaikaiiiiiii/bighub-relay/actions/runs/45002437262) `conclusion=success`，`lastSelfCheck={ok:true,version:'1',schema:1}` |
 
 > 真部署需要：PAT 具备建库/写替身库/写 secret/Actions 权限（设置页逐项提示）；OD 已授权。部署完成后 APP 自动发一次 `doctor` 自检。
 

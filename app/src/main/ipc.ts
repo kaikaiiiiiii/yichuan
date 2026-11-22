@@ -11,6 +11,7 @@
  *     losing the class + action the GUI needs to pick the right banner button.
  */
 
+import { existsSync } from 'node:fs'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { BighubService, AddDirRequest, AddRepoRequest, CloneRequest, TaskListFilter } from '../core/api'
 import { BighubError, isBighubError, toBighubError } from '../core/errors'
@@ -38,6 +39,8 @@ export interface RegisterIpcOptions {
   getWindow: () => BrowserWindow | null
   /** Optional hook so the main process can log rejected/unknown IPC calls. */
   onProtocolError?: ((message: string) => void) | undefined
+  /** Native dialog lifecycle, for diagnosing shell-level crashes. */
+  onDialogEvent?: ((phase: 'open' | 'close' | 'error', detail?: string) => void) | undefined
 }
 
 export interface IpcRegistration {
@@ -158,6 +161,14 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
 
 export function registerIpc(options: RegisterIpcOptions): IpcRegistration {
   const { service, getWindow } = options
+  /**
+   * Native directory pickers must never overlap. Electron 45 + Windows 11 has
+   * a shell-level crash (explorerframe.dll_unloaded) when a picker is dismissed
+   * while its parent window is being hidden/closed, so this handler is
+   * deliberately synchronous and re-entrancy-guarded: the UI thread is blocked
+   * while the shell dialog is alive, and a second request is rejected.
+   */
+  let directoryPickerOpen = false
 
   const send = (channel: string, payload: unknown): void => {
     const window = getWindow()
@@ -195,19 +206,48 @@ export function registerIpc(options: RegisterIpcOptions): IpcRegistration {
   })
 
   ipcMain.handle(IPC_PICK_DIRECTORY, async (_event, raw: unknown): Promise<string | null> => {
+    if (directoryPickerOpen) {
+      throw new BighubError('invalid_request', '目录选择窗口已打开，请先完成或取消它。', {
+        detail: 'directory picker already open'
+      })
+    }
     const pick = (raw ?? {}) as PickDirectoryOptions
+    const defaultPath =
+      typeof pick.defaultPath === 'string' && pick.defaultPath.length > 0 && existsSync(pick.defaultPath)
+        ? pick.defaultPath
+        : undefined
     const dialogOptions = {
-      properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>,
+      // `createDirectory` is macOS-only; keep the Windows picker as plain as
+      // possible (the shell's extra affordances are where the native crashes
+      // were observed).
+      properties: ['openDirectory'] as Array<'openDirectory'>,
       ...(pick.title ? { title: pick.title } : {}),
-      ...(pick.defaultPath ? { defaultPath: pick.defaultPath } : {})
+      ...(defaultPath ? { defaultPath } : {})
     }
     const window = getWindow()
-    const result =
-      window && !window.isDestroyed()
-        ? await dialog.showOpenDialog(window, dialogOptions)
-        : await dialog.showOpenDialog(dialogOptions)
-    if (result.canceled) return null
-    return result.filePaths[0] ?? null
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore()
+      if (!window.isVisible()) window.show()
+      window.focus()
+    }
+    directoryPickerOpen = true
+    options.onDialogEvent?.('open', pick.title ?? 'directory')
+    try {
+      // Sync API: the dialog runs on the UI thread, so the window cannot be
+      // hidden/destroyed underneath it (the async variant posts to a dialog
+      // thread and could outlive the parent HWND).
+      const result =
+        window && !window.isDestroyed()
+          ? dialog.showOpenDialogSync(window, dialogOptions)
+          : dialog.showOpenDialogSync(dialogOptions)
+      return result?.[0] ?? null
+    } catch (error) {
+      options.onDialogEvent?.('error', error instanceof Error ? error.message : String(error))
+      throw error
+    } finally {
+      directoryPickerOpen = false
+      options.onDialogEvent?.('close', pick.title ?? 'directory')
+    }
   })
 
   const unsubscribe = service.subscribe((event: ServiceEvent) => {

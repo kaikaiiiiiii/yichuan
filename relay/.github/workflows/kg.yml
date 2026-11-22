@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-      - run: node relay/relay/main.mjs
+      - run: node relay/main.mjs
         env:
           KG_TASK: ${{ inputs.task }}
           KG_KEY: ${{ secrets.KG_KEY }}

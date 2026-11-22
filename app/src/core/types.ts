@@ -480,8 +480,9 @@ export interface GithubConfig {
 
 export interface OnedriveConfig {
   /**
-   * OAuth client id of the shared Azure app (D15). Empty until the developer
-   * builds the app with one; a user-set value is honoured for self-hosting.
+   * Internal copy of the shared Azure app id (D15). Not user-editable: the
+   * build's `BUILTIN_OD_CLIENT_ID` is always in effect, and the config store
+   * overwrites this field on load so an edited config cannot change the app.
    */
   clientId: string
   tenant: string
@@ -663,7 +664,6 @@ export interface ODQuotaView {
 export interface SettingsPatch {
   workspace?: { root: string | null }
   notifications?: { enabled: boolean }
-  onedrive?: { clientId?: string }
   advanced?: Partial<AdvancedConfig>
   relay?: { owner?: string; repo?: string; branch?: string; visibility?: 'public' | 'private' }
   github?: { apiBase?: string }

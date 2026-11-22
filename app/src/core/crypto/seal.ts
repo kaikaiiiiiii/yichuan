@@ -5,19 +5,28 @@
  *
  *     base64( nonce[12] || ciphertext[..] || tag[16] )
  *
- * Node's `node:crypto` implements the AEAD directly, so no dependency is
- * needed. The key itself is 32 random bytes from `crypto.randomBytes(32)`,
- * base64 encoded; it is generated once, stored in the OS key chain and written
- * as the relay repo's single `KG_KEY` secret (D14).
+ * The AEAD is implemented in `chacha20poly1305.ts` instead of `node:crypto`:
+ * Electron's BoringSSL build does not expose `chacha20-poly1305`
+ * (`createCipheriv` throws `Unknown cipher`), while the relay runner and plain
+ * Node/OpenSSL do. Using the same pure implementation on the APP side keeps the
+ * wire format identical everywhere. The key itself is 32 random bytes from
+ * `crypto.randomBytes(32)`, base64 encoded; it is generated once, stored in the
+ * OS key chain and written as the relay repo's single `KG_KEY` secret (D14).
  */
 
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { BighubError } from '../errors'
+import {
+  CHACHA20_KEY_BYTES,
+  CHACHA20_NONCE_BYTES,
+  chacha20Poly1305Open,
+  chacha20Poly1305Seal,
+  POLY1305_TAG_BYTES
+} from './chacha20poly1305'
 
-export const SEAL_NONCE_BYTES = 12
-export const SEAL_TAG_BYTES = 16
-export const RELAY_KEY_BYTES = 32
-const ALGORITHM = 'chacha20-poly1305'
+export const SEAL_NONCE_BYTES = CHACHA20_NONCE_BYTES
+export const SEAL_TAG_BYTES = POLY1305_TAG_BYTES
+export const RELAY_KEY_BYTES = CHACHA20_KEY_BYTES
 
 /** New base64 KG_KEY (32 bytes). */
 export function generateRelayKey(): string {
@@ -47,10 +56,7 @@ export function sealBuffer(keyBase64: string, plaintext: Buffer): Buffer {
   const key = decodeKey(keyBase64)
   const nonce = randomBytes(SEAL_NONCE_BYTES)
   try {
-    const cipher = createCipheriv(ALGORITHM, key, nonce, { authTagLength: SEAL_TAG_BYTES })
-    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()])
-    const tag = cipher.getAuthTag()
-    return Buffer.concat([nonce, ciphertext, tag])
+    return Buffer.concat([nonce, chacha20Poly1305Seal(key, nonce, plaintext)])
   } catch (err) {
     throw new BighubError('internal', '加密失败。', {
       detail: err instanceof Error ? err.message : String(err),
@@ -68,12 +74,9 @@ export function openBuffer(keyBase64: string, sealed: Buffer): Buffer {
     })
   }
   const nonce = sealed.subarray(0, SEAL_NONCE_BYTES)
-  const tag = sealed.subarray(sealed.length - SEAL_TAG_BYTES)
-  const ciphertext = sealed.subarray(SEAL_NONCE_BYTES, sealed.length - SEAL_TAG_BYTES)
+  const body = sealed.subarray(SEAL_NONCE_BYTES)
   try {
-    const decipher = createDecipheriv(ALGORITHM, key, nonce, { authTagLength: SEAL_TAG_BYTES })
-    decipher.setAuthTag(tag)
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()])
+    return chacha20Poly1305Open(key, nonce, body)
   } catch (err) {
     throw new BighubError('package_corrupt', '密文校验失败，数据可能已损坏。', {
       detail: err instanceof Error ? err.message : String(err),

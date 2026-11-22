@@ -32,7 +32,6 @@ export function SettingsScreen() {
   const [removePatOpen, setRemovePatOpen] = useState(false)
   const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [workspaceDraft, setWorkspaceDraft] = useState(snapshot.workspace.root ?? '')
-  const [odClientIdDraft, setOdClientIdDraft] = useState('')
   const [odMessage, setOdMessage] = useState<string | null>(null)
   const [selfCheck, setSelfCheck] = useState<SelfCheckResult | null>(relay.lastSelfCheck)
   const [doctor, setDoctor] = useState<DoctorReport | null>(null)
@@ -42,21 +41,6 @@ export function SettingsScreen() {
   useEffect(() => {
     setWorkspaceDraft(snapshot.workspace.root ?? '')
   }, [snapshot.workspace.root])
-
-  // The client id is not part of the snapshot (it never changes at runtime);
-  // load it once from the settings view.
-  useEffect(() => {
-    let alive = true
-    void api
-      .settings()
-      .then((settings) => {
-        if (alive) setOdClientIdDraft(settings.onedrive.clientId)
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [])
 
   useEffect(() => {
     setSelfCheck(relay.lastSelfCheck)
@@ -84,18 +68,6 @@ export function SettingsScreen() {
   }
 
   // ---- OneDrive -----------------------------------------------------------
-  const saveOdClientId = (): void => {
-    const value = odClientIdDraft.trim()
-    void app
-      .run('保存 OneDrive client id', () => api.updateSettings({ onedrive: { clientId: value } }))
-      .then((settings) => {
-        if (settings) {
-          app.toast(value.length > 0 ? 'OneDrive 应用 ID 已保存。' : '已清空 OneDrive 应用 ID。')
-          void app.reload()
-        }
-      })
-  }
-
   const authorize = (): void => {
     void app.run('OneDrive 授权', () => api.authorizeOnedrive()).then((result) => {
       if (!result) return
@@ -364,24 +336,9 @@ export function SettingsScreen() {
           )
         }
       >
-        <div className="form-row">
-          <input
-            className="input"
-            type="text"
-            value={odClientIdDraft}
-            placeholder="默认使用内置的 Bighub 共享应用"
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => setOdClientIdDraft(event.target.value)}
-          />
-          <button type="button" className="btn btn-primary" onClick={saveOdClientId}>
-            保存 ID
-          </button>
-        </div>
         <p className="form-hint">
-          一般无需填写：安装包已内置开发者的共享应用 ID，每个用户只需授权自己的 OneDrive。
-          只有自建 Azure 应用（自托管/二次开发）时才在这里覆盖；重定向地址用
-          <code> http://localhost/callback</code>，且只能使用个人 Microsoft 账号的 OneDrive。
+          使用内置的 Bighub 共享应用授权，只申请 <code>Files.ReadWrite.AppFolder</code> 与账号读取权限；
+          每个用户授权自己的 OneDrive，应用 ID 不可修改。
         </p>
         {onedrive.account ? (
           <div className="settings-meta settings-meta--stack">

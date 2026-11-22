@@ -108,12 +108,9 @@ function migrate(raw: unknown): AppConfig {
   const merged = mergeConfig(defaultConfig(), raw)
   merged.schema = CONFIG_SCHEMA
   merged.github.permissions = normalizePermissions(merged.github.permissions)
-  // D15: an empty client id means "use the shared app shipped with this build".
-  // Files written by an earlier build had no built-in default, so upgrade them
-  // in place instead of asking the user to register an Azure app.
-  if (typeof merged.onedrive.clientId !== 'string' || merged.onedrive.clientId.trim().length === 0) {
-    merged.onedrive.clientId = BUILTIN_OD_CLIENT_ID
-  }
+  // D15/P16: the shared app id is hard-coded in the build, not a user setting.
+  // Always overwrite whatever an older config or a hand edit put here.
+  merged.onedrive.clientId = BUILTIN_OD_CLIENT_ID
   return merged
 }
 

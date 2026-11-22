@@ -394,6 +394,14 @@ function startFakeGraph(): Promise<{ base: string; state: GraphState; close: () 
         }
         if (action === '/content' && method === 'PUT') {
           state.files.set(itemPath, body)
+          // Graph creates missing parent folders for a plain content PUT.
+          const parts = itemPath.split('/')
+          parts.pop()
+          let prefix = ''
+          for (const part of parts) {
+            prefix = prefix ? `${prefix}/${part}` : part
+            state.folders.add(prefix)
+          }
           jsonResponse(response, 201, graphItem(itemPath, state))
           return
         }
@@ -497,7 +505,7 @@ test('graph: account, quota, app folder, ensureFolder, list and stat', async (t)
   await client.ensureFolder('in')
   assert.equal(fake.state.requests.filter((entry) => entry.method === 'POST' && entry.path.endsWith('/children')).length, 0)
   await client.ensureFolder('extra')
-  assert.equal(fake.state.folders.has('extra'), true)
+  assert.equal((await client.stat('extra'))?.isFolder, true)
   const postCount = fake.state.requests.filter((entry) => entry.method === 'POST').length
   await client.ensureFolder('extra')
   assert.equal(fake.state.requests.filter((entry) => entry.method === 'POST').length, postCount)

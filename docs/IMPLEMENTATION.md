@@ -130,7 +130,11 @@ Bighub/
 | P13 | BUILD §2 把 `http.ts` 放在 main/ | 实现放在 `core/services/httpServer.ts`（可在 node 里直接测）；`main/` 只保留生命周期与 IPC。属于同一职责，位置按"内核可单测"原则调整。 |
 | P14 | OD OAuth 回环地址 | 浏览器侧 redirect URI 用 **`http://localhost:<随机端口>/callback`**，服务器仍只绑 `127.0.0.1`。原因：Entra 只对 `localhost` 回环忽略端口（RFC 8252），且门户不允许添加 `http://127.0.0.1` 形式的重定向 URI。应用注册需登记 `http://localhost/callback`。 |
 | P15 | OD 授权 scope | 默认 `Files.ReadWrite.AppFolder User.Read offline_access`。`User.Read` 供设置页显示账号（Graph `/me`）；`Files.ReadWrite.AppFolder` 仅个人 Microsoft 账号可用——工作/学校账号的 OneDrive 不在 v1 范围（见 ONEDRIVE_SETUP.md §0）。 |
-| P16 | OD client id 的分发形态（D15） | 采用与 Joplin/rclone 相同的共享应用模式：开发者的多租户+个人账号应用 client id **内置**在 `core/config/builtin.ts`，随安装包分发；每个用户授权自己的 OneDrive，token 只存本机。client id 是公开标识、无 secret（PKCE 公开客户端）。设置面板/`BIGHUB_OD_CLIENT_ID` 可覆盖，空值自动回落到内置值。 |
+| P16 | OD client id 的分发形态（D15） | 采用与 Joplin/rclone 相同的共享应用模式：开发者的多租户+个人账号应用 client id **写死**在 `core/config/builtin.ts`，随安装包分发；每个用户授权自己的 OneDrive，token 只存本机。client id 是公开标识、无 secret（PKCE 公开客户端）。**应用内不提供填写/覆盖入口**；`config.json` 中的旧值在加载时被强制覆盖为内置值，更换应用需改源码并重新构建。 |
+| P17 | Windows 原生目录选择器崩溃 | 现象：部署/设置工作目录期间 `electron.exe` 在 `explorerframe.dll_unloaded` 崩溃（Windows 11 26200 + Electron 45.4.1，BEX64/c0000005）。处理：目录选择改为**同步 API**（对话框在 UI 线程，窗口不会在对话框存活期间被隐藏/销毁）、单飞防重入、先恢复并聚焦父窗口、只在 `defaultPath` 存在时传入、去掉 `createDirectory`；对话框 open/close/error 写入本地日志。JS 未捕获异常/未处理拒绝也改为记录并提示，不再静默退出。 |
+| P18 | 替身仓库默认分支 | 旧实现建库时 `autoInit:true` 会生成 `master`，而部署/派发用 `main`，workflow 不在默认分支上会导致 `workflow_dispatch` 不可用。现在建库用 `autoInit:false`（首推分支即默认分支），并在部署到已有仓库时取仓库真实的 `defaultBranch`（兼容旧版已建的 `master` 仓库），pin 与自检都用该分支。 |
+| P19 | Electron 下的 ChaCha20-Poly1305 | Electron 45.4.1 的 Node 使用 BoringSSL，`crypto.getCiphers()` 中没有 `chacha20-poly1305`，`createCipheriv` 直接抛 `Unknown cipher`；系统 Node/OpenSSL 与 Actions runner 都有。Relay 协议固定该算法，因此 APP 侧改为纯 JS AEAD（`crypto/chacha20poly1305.ts`，复用已测试的 Poly1305），并用 RFC 8439 向量、`node:crypto` 随机向量和 relay 双向解密互操作验证。 |
+| P20 | 替身模板 workflow 路径与首检 | ① workflow 原写 `node relay/relay/main.mjs`，但模板根是 `relay/`，部署后代码实际在 `relay/main.mjs`；已改为 `node relay/main.mjs` 并更新模板测试。② 全新 AppFolder 没有 `in/`、`out/`；个人 OneDrive 对 `POST /special/approot/children` 会返回 `400 invalidRequest`，而**向子路径 PUT 内容会自动创建父目录**。APP/relay 创建目录改为：PUT 一个零字节 `.bighub-folder` 标记，再 DELETE 标记（目录保留）。③ ≤1 MiB 的结果/状态包改用普通 PUT，避免 upload session 的首包竞态；upload session 路径保留给大包。④ relay 失败事件增加 HTTP status（不记录 URL/路径/token），便于定位 `od_error`。 |
 
 ---
 

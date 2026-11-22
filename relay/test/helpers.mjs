@@ -407,6 +407,18 @@ export async function createFakeGraph({ token = GRAPH_TOKEN } = {}) {
         return out
       }
 
+      // Graph creates missing parents for a content PUT; mirror that here so
+      // the folder marker path exercises the same behaviour as production.
+      function ensureParentFolders(relPath) {
+        const parts = relPath.split('/')
+        parts.pop()
+        let prefix = ''
+        for (const part of parts) {
+          prefix = prefix ? `${prefix}/${part}` : part
+          if (!items.has(prefix)) items.set(prefix, { folder: true })
+        }
+      }
+
       if (mode === 'children') {
         if (method === 'GET') {
           sendJson(res, 200, { value: listChildren(relPath) })
@@ -440,6 +452,13 @@ export async function createFakeGraph({ token = GRAPH_TOKEN } = {}) {
       }
 
       if (mode === 'content') {
+        if (method === 'PUT') {
+          ensureParentFolders(relPath)
+          const body = await readBody(req)
+          items.set(relPath, { folder: false, content: body })
+          sendJson(res, 200, { id: `item-${relPath}`, name: path.posix.basename(relPath), size: body.length })
+          return
+        }
         const item = items.get(relPath)
         if (!item || item.folder) {
           sendError(res, 404, 'itemNotFound')

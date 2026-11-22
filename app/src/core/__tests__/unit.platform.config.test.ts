@@ -35,28 +35,22 @@ test('config defaults: API/OneDrive/relay/advanced values', () => {
   assert.equal(overridden.github.apiBase, 'http://127.0.0.1:1234')
 })
 
-test('config defaults: OneDrive client id from BIGHUB_OD_CLIENT_ID', () => {
+test('config defaults: OneDrive client id is hard-coded, not read from env', () => {
   const previous = process.env.BIGHUB_OD_CLIENT_ID
   process.env.BIGHUB_OD_CLIENT_ID = 'client-abc'
-  try {
-    assert.equal(defaultConfig().onedrive.clientId, 'client-abc')
-  } finally {
-    if (previous === undefined) delete process.env.BIGHUB_OD_CLIENT_ID
-    else process.env.BIGHUB_OD_CLIENT_ID = previous
-  }
-  process.env.BIGHUB_OD_CLIENT_ID = ''
   try {
     assert.equal(defaultConfig().onedrive.clientId, BUILTIN_OD_CLIENT_ID)
   } finally {
     if (previous === undefined) delete process.env.BIGHUB_OD_CLIENT_ID
     else process.env.BIGHUB_OD_CLIENT_ID = previous
   }
+  assert.equal(defaultConfig().onedrive.clientId, BUILTIN_OD_CLIENT_ID)
 })
 
-test('config store: an empty clientId upgrades to the built-in shared app id', async () => {
+test('config store: a persisted clientId is overwritten by the built-in app id', async () => {
   const dir = await tempDir('bighub-cfg-builtin')
   const file = path.join(dir, 'config.json')
-  await fs.writeFile(file, JSON.stringify({ schema: 1, onedrive: { clientId: '' } }), 'utf8')
+  await fs.writeFile(file, JSON.stringify({ schema: 1, onedrive: { clientId: 'user-supplied' } }), 'utf8')
   try {
     const store = createConfigStore({ configFile: file }, fixedClock(1))
     const config = await store.load()

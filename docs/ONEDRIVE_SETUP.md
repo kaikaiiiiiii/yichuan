@@ -6,7 +6,7 @@
 > **普通用户不需要注册 Azure 应用。** 安装包内置了开发者注册的共享 `client id`（D15，和 Joplin / rclone 的做法一样）：
 > 每个用户只需要点「授权 OneDrive」，用自己的**个人 Microsoft 账号**登录，数据就进自己的 OneDrive。
 >
-> 只有**开发者/自建者**（自己编译，或想改用自己名下的应用注册）才需要走 §1 的注册流程，并在设置里覆盖 client id。
+> 只有**开发者**（要更换共享应用）才需要走 §1 的注册流程，然后把 GUID 写进源码并重新构建；应用内没有填写 client id 的入口。
 >
 > 相关文档：[DECISIONS.md](DECISIONS.md)（D15/D16/D17/D23）、[IMPLEMENTATION.md](IMPLEMENTATION.md)（P5/P14/P16）。
 
@@ -57,7 +57,7 @@ the application '74658136-14ec-4630-ad9b-26e160ff0fc6' in that tenant.
 ## 1. 注册应用（仅开发者/自建者需要，普通用户跳过）
 
 > 注册应用本身免费，不需要 Azure 订阅；个人账号首次登录 [Azure 门户](https://portal.azure.com) 会创建一个默认目录，直接用即可。
-> 注册好后把 GUID 填入 `app/src/core/config/builtin.ts` 作为发布默认值（或在设置里覆盖）。
+> 注册好后把 GUID 写进 `app/src/core/config/builtin.ts` 的 `BUILTIN_OD_CLIENT_ID`，重新构建/打包即可；**不要在运行时配置**（应用已不提供该入口，config/环境变量也会被覆盖）。
 
 1. 打开 <https://portal.azure.com>，用**个人 Microsoft 账号**登录。
 2. 顶部搜索 **Microsoft Entra ID**（旧名 Azure Active Directory）→ 左侧 **应用注册（App registrations）** → **新注册（New registration）**。
@@ -78,7 +78,7 @@ the application '74658136-14ec-4630-ad9b-26e160ff0fc6' in that tenant.
 5. 在应用的 **概述（Overview）** 页复制 **应用程序(客户端) ID / Application (client) ID**——一个 GUID，形如
    `12345678-1234-1234-1234-123456789abc`。**这就是 Bighub 需要的 client id。**
    - 不需要创建 **客户端密码（client secret）**。Bighub 是公开客户端，用 PKCE，不持有 secret。
-   - client id 不是机密，可以放在配置里；但不要把它和 refresh token 一起外传。
+   - client id 不是机密，但也不要把它和 refresh token 一起外传。
 
 ---
 
@@ -118,14 +118,17 @@ the application '74658136-14ec-4630-ad9b-26e160ff0fc6' in that tenant.
    - 用**个人 Microsoft 账号**登录并同意权限（未验证应用会提示「此应用未经验证」，点继续即可）；
    - 页面显示「授权成功」后回到 Bighub，设置里应出现 **已授权账号** 和存储用量。
 
-### 3.2 自建者：覆盖 client id
+### 3.2 自建者：更换内置 client id
 
-- 在 **设置 → OneDrive → 应用（client）ID** 粘贴 §1 的 GUID → **保存 ID**，再点授权；或
-- 首次启动前设置环境变量 `BIGHUB_OD_CLIENT_ID`；或
-- 关掉 APP 后改 `%APPDATA%\Bighub\config.json` 的 `onedrive.clientId`。
+1. 把 §1 的 GUID 写入 `app/src/core/config/builtin.ts`：
 
-> 安装包的默认值来自 `app/src/core/config/builtin.ts`（开发者共享应用的 client id，公开标识，不是机密）。
-> 既有配置里 `clientId` 为空时会自动回落到该内置值，升级用户不需要重新注册。
+   ```ts
+   export const BUILTIN_OD_CLIENT_ID = '<你的 GUID>'
+   ```
+
+2. 重新构建 / 打包（`npm run build` 或 `npm run dist`）。
+3. 应用内**没有**填写 client id 的入口，也不需要改 `config.json`；启动时会强制使用源码里的值。
+4. 已经授权过的用户如果换了应用注册，需要先「退出登录」再重新授权。
 
 ---
 

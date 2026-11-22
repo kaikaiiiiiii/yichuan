@@ -141,7 +141,7 @@ const TEMPLATE: RelayTemplate = {
 }
 
 interface FakeState {
-  repos: Map<string, { private: boolean; htmlUrl: string }>
+  repos: Map<string, { private: boolean; htmlUrl: string; defaultBranch?: string }>
   createCalls: Array<Record<string, unknown>>
   upsertCalls: Array<{ owner: string; repo: string; branch: string; files: Array<{ path: string; mode?: string }>; message: string }>
   secretWrites: Array<{ name: string; sealed: string }>
@@ -170,7 +170,7 @@ function makeFakeGithubFactory(state: FakeState): GithubClientFactory {
           name: repo,
           fullName: repoKey(owner, repo),
           private: found.private,
-          defaultBranch: 'main',
+          defaultBranch: found.defaultBranch ?? 'main',
           htmlUrl: found.htmlUrl,
           cloneUrl: `${found.htmlUrl}.git`,
           permissions: null
@@ -372,6 +372,21 @@ test('relay deployer: reuses an existing repo and honours visibility/repo overri
   assert.equal(result.repo, 'custom-relay')
   assert.equal(fresh.state.createCalls[0]?.private, true)
   assert.equal(fresh.pin.visibility, 'private')
+})
+
+test('relay deployer: an existing repo deploys to its real default branch (master repo)', async () => {
+  const harness = makeHarness()
+  // Repos created by older builds were auto-initialised on `master`; pushing
+  // the workflow to a non-default `main` would make workflow_dispatch fail.
+  harness.state.repos.set('octocat/bighub-relay', {
+    private: false,
+    htmlUrl: 'https://github.com/octocat/bighub-relay',
+    defaultBranch: 'master'
+  })
+  const result = await harness.deployer.deploy()
+  assert.equal(result.branch, 'master')
+  assert.equal(harness.state.upsertCalls[0]?.branch, 'master')
+  assert.equal(harness.savedPins[0]?.branch, 'master')
 })
 
 test('relay deployer: missing permission is a clear not_configured error', async () => {

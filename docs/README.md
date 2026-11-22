@@ -55,7 +55,7 @@ npm run dev          # 开窗；主进程改动需重启，渲染层热更新
 首次使用（GUI.md §7：没有向导，全部在 设置 里手工完成）：
 
 1. **设置 → 账号**：填入一份默认 GitHub PAT（默认覆盖全部权限项；权限项明细默认折叠，展开后可对个别项单独补录）。
-2. **设置 → OneDrive**：直接点「授权 OneDrive」——安装包内置开发者共享的 client id，普通用户**无需注册 Azure 应用**（与 Joplin/rclone 相同模式）；登录**个人 Microsoft 账号**即可。自建/二次开发才需要自己的应用注册，步骤见 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md)。
+2. **设置 → OneDrive**：直接点「授权 OneDrive」——安装包内置开发者共享的 client id，普通用户**无需注册 Azure 应用**（与 Joplin/rclone 相同模式）；登录**个人 Microsoft 账号**即可。应用内不提供 client id 填写入口；开发者更换共享应用需改 `app/src/core/config/builtin.ts` 并重新构建，步骤见 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md)。
 3. **设置 → 替身**：「部署」→ 建库、注入 workflow、写 `KG_KEY` secret、自检。
 4. **设置 → 工作目录**：选择本地仓库根目录。
 5. 侧栏「+ 添加」：登记本地 git 仓库 / 发布目录；或空状态「从远端克隆」。

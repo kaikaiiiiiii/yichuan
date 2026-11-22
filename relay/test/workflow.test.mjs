@@ -53,7 +53,7 @@ test('the workflow matches RELAY.md §2: one string input, checkout, node entry'
   assert.match(text, /^permissions:\n {2}contents: read$/m)
   assert.match(text, /^ {4}timeout-minutes: 350$/m)
   assert.match(text, /uses: actions\/checkout@v4/)
-  assert.match(text, /run: node relay\/relay\/main\.mjs/)
+  assert.match(text, /run: node relay\/main\.mjs/)
   assert.match(text, /KG_TASK: \$\{\{ inputs\.task \}\}/)
   assert.match(text, /KG_KEY: \$\{\{ secrets\.KG_KEY \}\}/)
   // The manifest must never be echoed back into the log.

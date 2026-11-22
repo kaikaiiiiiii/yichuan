@@ -76,6 +76,7 @@ import { createGit } from '../util/git'
 import { createArchiveTool } from '../util/archive'
 import { newObjectId } from '../util/ids'
 import { createConfigStore } from '../config/store'
+import { BUILTIN_OD_CLIENT_ID } from '../config/builtin'
 import { createSecretStore } from '../credentials/secretStore'
 import { createPatManager } from '../credentials/patManager'
 import { createGithubClient } from '../github/client'
@@ -217,14 +218,8 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
 
   function oauthClient(): OAuthClient {
     const od = config().onedrive
-    if (!od.clientId) {
-      throw new BighubError('not_configured', '请配置 OneDrive 应用 client id。', {
-        action: 'open_settings',
-        detail: 'missing: onedrive.clientId'
-      })
-    }
     return createOAuthClient({
-      clientId: od.clientId,
+      clientId: BUILTIN_OD_CLIENT_ID,
       tenant: od.tenant,
       loginBase: od.loginBase,
       scopes: od.scope ?? undefined
@@ -553,7 +548,6 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     return {
       github: { apiBase: cfg.github.apiBase, user: cfg.github.user?.login ?? null },
       onedrive: {
-        clientId: cfg.onedrive.clientId,
         tenant: cfg.onedrive.tenant,
         account: cfg.onedrive.account?.email ?? cfg.onedrive.account?.displayName ?? null,
         authorizedAt: cfg.onedrive.authorizedAt
@@ -586,6 +580,30 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
 
   // --- Relay flows ---------------------------------------------------------
 
+  /**
+   * The relay creates `out/` on demand, but folder-create + upload-session can
+   * race on a brand-new AppFolder (the first self-check then fails with
+   * `od_error`). Create both transfer folders from the APP before dispatch;
+   * this is idempotent and also makes the first self-check deterministic.
+   */
+  async function ensureTransferFolders(): Promise<void> {
+    let step = 'appfolder'
+    try {
+      const graph = await graphClientWithToken(await getAccessToken())
+      await graph.ensureAppFolder()
+      step = 'in'
+      await graph.ensureFolder('in')
+      step = 'out'
+      await graph.ensureFolder('out')
+    } catch (error) {
+      logger.warn('service', '准备 OneDrive 传输目录失败', {
+        step,
+        error: describeErrorForLog(error),
+        detail: isBighubError(error) ? error.detail ?? null : null
+      })
+    }
+  }
+
   async function runPostDeploySelfCheck(): Promise<RelaySummary> {
     const cfg = config()
     const odOk = await hasOdTokens()
@@ -605,8 +623,11 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     }
     if (!engine || !cfg.relay.owner || !cfg.relay.repo) return relaySummary()
     try {
+      await ensureTransferFolders()
+      logger.info('service', '替身自检：派发 doctor 任务', { owner: cfg.relay.owner, repo: cfg.relay.repo })
       const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检' })
-      await requireEngine().waitFor(task.id, 180_000)
+      const settled = await requireEngine().waitFor(task.id, 180_000)
+      logger.info('service', '替身自检：结束', { state: settled.state, ok: settled.error === null })
     } catch (error) {
       logger.warn('service', '部署后自检任务失败', { error: describeErrorForLog(error) })
     }
@@ -803,13 +824,6 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     },
 
     async authorizeOnedrive(): Promise<OnedriveAuthResult> {
-      const od = config().onedrive
-      if (!od.clientId) {
-        throw new BighubError('not_configured', '请配置 OneDrive 应用 client id。', {
-          action: 'open_settings',
-          detail: 'missing: onedrive.clientId'
-        })
-      }
       return withBusy('OneDrive 授权', async () => {
         try {
           const oauth = oauthClient()
@@ -864,15 +878,36 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     // --- relay -------------------------------------------------------------
     async deployRelay(options) {
       return withBusy('部署替身', async () => {
-        await relayDeployer().deploy(options)
-        return runPostDeploySelfCheck()
+        try {
+          logger.info('service', '部署替身：开始', { owner: options?.owner ?? null, repo: options?.repo ?? null })
+          await relayDeployer().deploy(options)
+          logger.info('service', '部署替身：仓库与 secret 就绪，开始自检')
+          const summary = await runPostDeploySelfCheck()
+          logger.info('service', '部署替身：完成', {
+            configured: summary.configured,
+            selfCheck: summary.lastSelfCheck?.ok ?? null
+          })
+          return summary
+        } catch (error) {
+          logger.warn('service', '部署替身失败', { error: describeErrorForLog(error) })
+          throw error
+        }
       })
     },
 
     async upgradeRelay() {
       return withBusy('升级替身', async () => {
-        await relayDeployer().upgrade()
-        return runPostDeploySelfCheck()
+        try {
+          logger.info('service', '升级替身：开始')
+          await relayDeployer().upgrade()
+          logger.info('service', '升级替身：注入完成，开始自检')
+          const summary = await runPostDeploySelfCheck()
+          logger.info('service', '升级替身：完成', { selfCheck: summary.lastSelfCheck?.ok ?? null })
+          return summary
+        } catch (error) {
+          logger.warn('service', '升级替身失败', { error: describeErrorForLog(error) })
+          throw error
+        }
       })
     },
 
@@ -890,6 +925,7 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
 
     async runSelfCheck() {
       return withBusy('自检', async () => {
+        await ensureTransferFolders()
         const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检' })
         const settled = await requireEngine().waitFor(task.id, 180_000)
         const stored = config().relay.lastSelfCheck

@@ -96,9 +96,18 @@ test('logger: JSONL append, ring trim, recent() newest-last', async () => {
   for (let index = 0; index < 60; index += 1) {
     logger.info('test', `line ${index}`, { index })
   }
-  // The writer is fire-and-forget by design (logging must never block), so give
-  // the internal queue a moment to settle.
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  // The writer is fire-and-forget by design (logging must never block). Poll
+  // until the last record lands; a fixed delay is flaky when the whole suite
+  // runs in parallel on a busy Windows box.
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    try {
+      const text = await fs.readFile(file, 'utf8')
+      if (text.includes('"message":"line 59"')) break
+    } catch {
+      // file not created yet
+    }
+  }
 
   const lines = (await fs.readFile(file, 'utf8')).split('\n').filter((line) => line.length > 0)
   assert.ok(lines.length <= 20, `trimmed to <=20 lines, got ${lines.length}`)

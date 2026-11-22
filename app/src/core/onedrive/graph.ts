@@ -442,10 +442,29 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
         if (existing.isFolder) return
         throw new BighubError('od_error', 'OneDrive 上已存在同名文件，无法创建文件夹。', { detail: cleaned })
       }
-      await json(`${approot}/children`, {
-        method: 'POST',
-        body: { name: cleaned, folder: {}, '@microsoft.graph.conflictBehavior': 'replace' }
+      // Graph creates missing parent folders for a plain PUT, while a direct
+      // POST /children can answer 400/invalidRequest for AppFolder (observed on
+      // personal OneDrive). Create the folder via a throwaway zero-byte file,
+      // then remove the file; the folder itself remains.
+      const marker = `${cleaned}/.bighub-folder`
+      const response = await send(`${approot}:/${encodeGraphPath(marker)}:/content`, {
+        method: 'PUT',
+        headers: headers({ 'Content-Type': 'application/octet-stream', 'Content-Length': '0' }),
+        body: Buffer.alloc(0),
+        timeoutMs: GRAPH_TIMEOUT_MS
       })
+      if (!response.ok) {
+        throw mapHttpError(response.status, await response.text())
+      }
+      await response.text()
+      try {
+        const removed = await send(`${approot}:/${encodeGraphPath(marker)}:`, { method: 'DELETE' })
+        if (!removed.ok && removed.status !== 404) {
+          await removed.text()
+        }
+      } catch {
+        // The folder exists; a leftover marker is harmless.
+      }
     },
 
     list,

@@ -45,10 +45,9 @@ export function defaultConfig(overrides: DefaultConfigOverrides = {}): AppConfig
       permissions: []
     },
     onedrive: {
-      // D15: the developer-owned shared app id is baked into the build; each
-      // user authorizes his/her own OneDrive against it. Per-machine override
-      // wins (settings / BIGHUB_OD_CLIENT_ID) for self-hosted registrations.
-      clientId: process.env.BIGHUB_OD_CLIENT_ID?.trim() || BUILTIN_OD_CLIENT_ID,
+      // D15/P16: the developer-owned shared app id is baked into the build and
+      // is not user-configurable; every user authorizes his/her own OneDrive.
+      clientId: BUILTIN_OD_CLIENT_ID,
       tenant: ONEDRIVE_DEFAULTS.tenant,
       graphBase: ONEDRIVE_DEFAULTS.graphBase,
       loginBase: ONEDRIVE_DEFAULTS.loginBase,

@@ -48,7 +48,7 @@ Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
 | [`docs/RELAY.md`](docs/RELAY.md) | 替身契约、manifest/status、四种 kind、错误分类 |
 | [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
-| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P16）、模块地图、数据落盘、安全清单 |
+| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P20）、模块地图、数据落盘、安全清单 |
 | [`docs/ONEDRIVE_SETUP.md`](docs/ONEDRIVE_SETUP.md) | OneDrive 共享应用与授权（普通用户无需注册 Azure） |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | 验收记录、e2e 矩阵、已知限制 |
 
@@ -61,7 +61,7 @@ Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 ```powershell
 npm run dev          # = app 的 electron-vite dev
 npm run typecheck
-npm test             # 内核单测 + e2e（113 项）
+npm test             # 内核单测 + e2e（116 项）
 npm run test:relay   # 替身测试（60 项）
 npm run build        # 三份构建（out/）
 npm run dist         # Windows NSIS 安装包（app/release/）
@@ -84,6 +84,7 @@ Windows 启动器：
 
 1. **内核无 Electron**：`app/src/core/**` 不得 import `electron`；外部能力通过 `ports.ts` 注入（safeStorage、openExternal、fetch 客户端等）。这样 `tsconfig.test.json` 才能把内核编译成 CJS 给 `node --test`。
 2. **依赖政策**：main/core **不引入运行时 npm 依赖**（Node 内置 + Electron 足够）；renderer 只允许 React 生态；`relay/` 必须**零依赖**（只用 `node:*` + 全局 `fetch`）。
+   OneDrive 的共享应用 client id 写死在 `core/config/builtin.ts`，**不提供设置项/环境变量/config 文件覆盖**；更换应用只能改源码并重新构建。
 3. **协议单一来源**：manifest/status/包布局/OD 路径在 `core/protocol.ts`；改协议必须同时改 `relay/relay/**` 与两侧测试，并保持端到端 e2e 通过。
 4. **凭据只在 APP**：长期凭据仅存 `safeStorage`（密钥库）；manifest 里的目标凭据/OD token 必须是 `KG_KEY` 的 ChaCha20-Poly1305 密文；**绝不**把明文、token、密文写进日志或渲染层。
 5. **日志纪律**：Actions 日志只允许 txn/kind/字节/耗时/错误类别；路径、提交信息、凭据都不进日志。

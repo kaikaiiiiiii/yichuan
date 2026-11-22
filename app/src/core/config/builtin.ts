@@ -9,8 +9,9 @@
  * Bighub is a public client using authorization-code + PKCE.
  *
  * End users therefore never touch Azure. The value below is the app registration
- * owned by this build's developer; it can be overridden per machine through
- * 设置 → OneDrive (or BIGHUB_OD_CLIENT_ID before the first run) for self-hosting.
+ * owned by this build's developer and is **not user-configurable**: there is no
+ * settings field, environment override, or config-file override. To change it,
+ * edit this file and rebuild the app.
  *
  * Changing this value is a product decision: all installs that rely on the
  * default share this registration, its consent screen and its Graph throttling.
