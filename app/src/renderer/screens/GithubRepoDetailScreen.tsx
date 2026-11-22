@@ -31,6 +31,15 @@ export function GithubRepoDetailScreen({
   const app = useApp()
   const [confirm, setConfirm] = useState('')
   const canDelete = confirm.trim() === repo.fullName && !app.busy.has('删除远端仓库')
+  const fullName = repo.fullName.toLowerCase()
+  const localObject = app.snapshot.objects.find(
+    (object) =>
+      object.kind === 'repo' &&
+      ((object.remotes ?? []).some((remote) => remote.githubFullName?.toLowerCase() === fullName) ||
+        (object.remote
+          ? `${object.remote.owner}/${object.remote.repo}`.toLowerCase() === fullName
+          : false))
+  )
 
   const remove = (): void => {
     if (!canDelete) return
@@ -66,6 +75,16 @@ export function GithubRepoDetailScreen({
           </p>
         </div>
         <div className="header-actions">
+          {localObject ? (
+            <button
+              type="button"
+              className="btn"
+              title={`打开本地库中的 ${localObject.name}`}
+              onClick={() => app.openObject(localObject.id)}
+            >
+              跳到本地
+            </button>
+          ) : null}
           <button type="button" className="btn" onClick={() => void openExternal(repo.htmlUrl)}>
             在 GitHub 打开
           </button>

@@ -88,6 +88,24 @@ function coerceRecord(value: unknown): ObjectRecord | null {
     ...(typeof raw.remoteCount === 'number' && Number.isFinite(raw.remoteCount)
       ? { remoteCount: Math.max(0, Math.trunc(raw.remoteCount)) }
       : {}),
+    ...(Array.isArray(raw.remotes)
+      ? {
+          remotes: raw.remotes
+            .filter(
+              (entry): entry is { name: string; url: string; githubFullName?: unknown } =>
+                typeof entry === 'object' &&
+                entry !== null &&
+                typeof (entry as Record<string, unknown>).name === 'string' &&
+                typeof (entry as Record<string, unknown>).url === 'string'
+            )
+            .map((entry) => ({
+              name: entry.name,
+              url: entry.url,
+              githubFullName:
+                typeof entry.githubFullName === 'string' ? entry.githubFullName : null
+            }))
+        }
+      : {}),
     bases,
     currentBranch: typeof raw.currentBranch === 'string' ? raw.currentBranch : null,
     addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : now,

@@ -114,6 +114,7 @@ export const api = {
   setWorkspace: (root: string | null) => invoke('setWorkspace', root),
   probeObject: (id: string) => invoke('probeObject', id),
   inspectBranches: (id: string) => invoke('inspectBranches', id),
+  listObjectRemotes: (id: string) => invoke('listObjectRemotes', id),
 
   createTask: (request: CreateTaskRequest) => invoke('createTask', request),
   cloneRemote: (request: CloneRequest) => invoke('cloneRemote', request),

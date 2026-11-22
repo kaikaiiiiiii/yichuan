@@ -19,6 +19,7 @@ import type {
   PermissionReport,
   ProbeResult,
   RelaySummary,
+  RemoteView,
   ScanCandidate,
   SelfCheckResult,
   ServiceEvent,
@@ -153,6 +154,8 @@ export interface BighubService {
   probeObject(id: string): Promise<ProbeResponse>
   /** Local-only branch view (no network); for the object detail screen. */
   inspectBranches(id: string): Promise<BranchStatus[]>
+  /** Every configured git remote (for the property drawer and cross-links). */
+  listObjectRemotes(id: string): Promise<RemoteView[]>
 
   // --- tasks (F16–F26) ---------------------------------------------------
   createTask(request: CreateTaskRequest): Promise<TaskRecord>

@@ -44,11 +44,11 @@ Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | [`docs/README.md`](docs/README.md) | 项目介绍、快速开始、目录 |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | **决策登记册，最高优先级**（D1–D61） |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
-| [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F32）与失败时用户动作 |
+| [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F33）与失败时用户动作 |
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
 | [`docs/RELAY.md`](docs/RELAY.md) | 替身契约、manifest/status、四种 kind、错误分类 |
 | [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
-| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P22）、模块地图、数据落盘、安全清单 |
+| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P23）、模块地图、数据落盘、安全清单 |
 | [`docs/ONEDRIVE_SETUP.md`](docs/ONEDRIVE_SETUP.md) | OneDrive 共享应用与授权（普通用户无需注册 Azure） |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | 验收记录、e2e 矩阵、已知限制 |
 

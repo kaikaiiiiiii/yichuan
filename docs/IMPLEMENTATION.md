@@ -137,6 +137,7 @@ Bighub/
 | P20 | 替身模板 workflow 路径与首检 | ① workflow 原写 `node relay/relay/main.mjs`，但模板根是 `relay/`，部署后代码实际在 `relay/main.mjs`；已改为 `node relay/main.mjs` 并更新模板测试。② 全新 AppFolder 没有 `in/`、`out/`；个人 OneDrive 对 `POST /special/approot/children` 会返回 `400 invalidRequest`，而**向子路径 PUT 内容会自动创建父目录**。APP/relay 创建目录改为：PUT 一个零字节 `.bighub-folder` 标记，再 DELETE 标记（目录保留）。③ ≤1 MiB 的结果/状态包改用普通 PUT，避免 upload session 的首包竞态；upload session 路径保留给大包。④ relay 失败事件增加 HTTP status（不记录 URL/路径/token），便于定位 `od_error`。 |
 | P21 | 代码库网格 + 右侧属性抽屉 | 侧栏改为纯导航（代码库 / 任务中心 / 设置）；对象列表移到工作区的普通圆角矩形卡片网格（名称大字置顶，图标+远端小字在下，底部署上次检查；多 remote 显示“多个远端”）；选中对象不再整屏替换，而是在 `workspace` 右侧渲染 `detail-drawer`，网格保持可见并高亮选中卡片。`ObjectRecord.remoteCount` 在新增/扫描时写入，旧索引启动后后台补读；窄窗口（≤1080px）抽屉改为固定覆盖；`Esc` / `×` 关闭。原详情页组件保留，增加 `onClose` 与抽屉内排版。 |
 | P22 | Github 代码库 + 远端仓库缓存 | 侧栏新增 `Github 代码库`（原`代码库`改名`本地库`）。`GET /user/repos?affiliation=owner` 的结果写入 `config.github.repoCache`（`fetchedAt + repos`），打开页面只读缓存；标题右侧刷新 icon 手动拉取。`config.github.autoRefreshRepos` 控制每日更新：服务启动后及每小时检查缓存是否超过 24h，过期则后台刷新。远端仓库属性抽屉提供“在 GitHub 打开”和删除仓库（输入 `owner/repo` 确认）；设置危险区域只保留清空 OD 任务包。删除成功后同时从缓存移除该仓库。 |
+| P23 | 本地 remote 列表 + 本地/远端跳转 | `ObjectRecord.remotes` 缓存 `git remote -v` 行（`name/url/githubFullName`），新增时写入、旧索引启动后台补读；详情打开时再经 `listObjectRemotes` 实时读一次。本地仓库属性抽屉新增“远端路径”卡片列出全部 remote（长 URL ellipsis + title 全文）。任一本机 remote 与 Github 代码库缓存中的 `owner/repo` 匹配时，本地详情显示“跳到远端”，远端详情显示“跳到本地”；只切换 `View`，不发起网络请求。 |
 
 ---
 

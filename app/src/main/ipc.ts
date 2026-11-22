@@ -123,6 +123,8 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.probeObject(args[0] as string)
     case 'inspectBranches':
       return service.inspectBranches(args[0] as string)
+    case 'listObjectRemotes':
+      return service.listObjectRemotes(args[0] as string)
     case 'createTask':
       return service.createTask(args[0] as CreateTaskRequest)
     case 'cloneRemote':

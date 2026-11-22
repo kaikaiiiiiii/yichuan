@@ -57,6 +57,7 @@ import type {
   PermissionReport,
   ProbeResult,
   RelaySummary,
+  RemoteView,
   ScanCandidate,
   SelfCheckResult,
   ServiceEvent,
@@ -670,6 +671,17 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
 
   // --- Object building -----------------------------------------------------
 
+  function toRemoteViews(remotes: Array<{ name: string; url: string }>): RemoteView[] {
+    return remotes.map((remote) => {
+      const parsed = parseGithubRemote(remote.url)
+      return {
+        name: remote.name,
+        url: remote.url,
+        githubFullName: parsed ? `${parsed.owner}/${parsed.repo}` : null
+      }
+    })
+  }
+
   async function buildRepoRecord(inputPath: string): Promise<ObjectRecord> {
     const resolved = path.resolve(inputPath)
     const stat = await fs.stat(resolved).catch(() => null)
@@ -689,6 +701,7 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       path: resolved,
       remote,
       remoteCount: inspected.remotes.length,
+      remotes: toRemoteViews(inspected.remotes),
       target: null,
       bases: {},
       currentBranch: inspected.currentBranch,
@@ -709,7 +722,7 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     const candidates = index.list().filter(
       (object) =>
         object.kind === 'repo' &&
-        object.remoteCount === undefined &&
+        (object.remoteCount === undefined || object.remotes === undefined) &&
         !object.path.startsWith('remote://')
     )
     if (candidates.length === 0) return
@@ -718,8 +731,11 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       candidates.map(async (object) => {
         try {
           const inspected = await inspectRepo({ path: object.path, git, clock })
-          if (inspected.remotes.length === 0) return
-          await index.update(object.id, { remoteCount: inspected.remotes.length })
+          if (!inspected.isRepo) return
+          await index.update(object.id, {
+            remoteCount: inspected.remotes.length,
+            remotes: toRemoteViews(inspected.remotes)
+          })
           changed = true
         } catch {
           // A moved/deleted checkout stays on the origin fallback.
@@ -1162,6 +1178,25 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       const object = index.get(id)
       if (!object) throw new BighubError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
       return computeBranchStatuses({ object, git })
+    },
+
+    async listObjectRemotes(id: string): Promise<RemoteView[]> {
+      const object = index.get(id)
+      if (!object) throw new BighubError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+      if (object.kind !== 'repo') return []
+      try {
+        const remotes = await git.remotes(object.path)
+        const views = toRemoteViews(remotes)
+        if (
+          views.length !== (object.remotes?.length ?? -1) ||
+          views.some((view, index) => view.url !== object.remotes?.[index]?.url)
+        ) {
+          await index.update(object.id, { remotes: views, remoteCount: views.length })
+        }
+        return views
+      } catch {
+        return object.remotes ?? []
+      }
     },
 
     // --- tasks -------------------------------------------------------------

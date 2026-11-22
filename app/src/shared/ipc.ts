@@ -138,6 +138,7 @@ export interface IpcMethodMap {
   setWorkspace: { params: [root: string | null]; result: void }
   probeObject: { params: [id: string]; result: ProbeResponse }
   inspectBranches: { params: [id: string]; result: BranchStatus[] }
+  listObjectRemotes: { params: [id: string]; result: import('../core/types').RemoteView[] }
 
   createTask: { params: [request: CreateTaskRequest]; result: TaskRecord }
   cloneRemote: { params: [request: CloneRequest]; result: TaskRecord }
@@ -191,6 +192,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'setWorkspace',
   'probeObject',
   'inspectBranches',
+  'listObjectRemotes',
   'createTask',
   'cloneRemote',
   'retryTask',

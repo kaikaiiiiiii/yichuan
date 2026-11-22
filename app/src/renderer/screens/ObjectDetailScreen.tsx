@@ -9,7 +9,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import type { BranchStatus, ObjectView, TaskRecord } from '../../core/types'
+import type { BranchStatus, ObjectView, RemoteView, TaskRecord } from '../../core/types'
 import { api, RendererError } from '../api'
 import {
   badgeLabel,
@@ -56,6 +56,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
   const now = useNow(30_000)
   const [branches, setBranches] = useState<BranchStatus[] | null>(null)
   const [branchesError, setBranchesError] = useState<string | null>(null)
+  const [remotes, setRemotes] = useState<RemoteView[] | null>(null)
   const [expandedRef, setExpandedRef] = useState<string | null>(null)
   const [renameOpen, setRenameOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
@@ -74,6 +75,33 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
     setBranches(null)
     void loadBranches()
   }, [loadBranches])
+
+  useEffect(() => {
+    let alive = true
+    setRemotes(object.remotes ?? null)
+    void api
+      .listObjectRemotes(object.id)
+      .then((next) => {
+        if (alive) setRemotes(next)
+      })
+      .catch(() => {
+        if (alive) setRemotes(object.remotes ?? [])
+      })
+    return () => {
+      alive = false
+    }
+  }, [object.id, object.remotes])
+
+  const cachedGithubRepos = app.snapshot.github.remoteRepos?.repos ?? []
+  const linkedRemote = (remotes ?? object.remotes ?? []).find((remote) => {
+    const fullName = remote.githubFullName?.toLowerCase()
+    return fullName ? cachedGithubRepos.some((repo) => repo.fullName.toLowerCase() === fullName) : false
+  })
+  const linkedGithubRepo = linkedRemote
+    ? cachedGithubRepos.find(
+        (repo) => repo.fullName.toLowerCase() === linkedRemote.githubFullName?.toLowerCase()
+      ) ?? null
+    : null
 
   const objectTasks = useMemo(
     () =>
@@ -175,6 +203,16 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
           </p>
         </div>
         <div className="header-actions">
+          {linkedGithubRepo ? (
+            <button
+              type="button"
+              className="btn"
+              title={`打开 Github 代码库中的 ${linkedGithubRepo.fullName}`}
+              onClick={() => app.openGithubRepo(linkedGithubRepo.fullName)}
+            >
+              跳到远端
+            </button>
+          ) : null}
           <button type="button" className="btn" onClick={() => setRemoveOpen(true)}>
             移除
           </button>
@@ -191,6 +229,29 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
           ) : null}
         </div>
       </header>
+
+      <section className="card remote-paths-card">
+        <header className="card-head">
+          <h2>远端路径</h2>
+          <span className="card-hint">{remotes === null ? '读取中…' : `${remotes.length} 个`}</span>
+        </header>
+        {remotes === null ? (
+          <p className="muted">正在读取 git remote…</p>
+        ) : remotes.length === 0 ? (
+          <p className="muted">这个仓库没有配置远端。</p>
+        ) : (
+          <ul className="remote-path-list">
+            {remotes.map((remote) => (
+              <li key={`${remote.name}:${remote.url}`} className="remote-path-item">
+                <span className="remote-path-name">{remote.name}</span>
+                <span className="remote-path-url mono" title={remote.url}>
+                  {remote.url}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="card">
         <header className="card-head">

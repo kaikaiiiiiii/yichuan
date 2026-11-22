@@ -36,6 +36,13 @@ export interface RemoteInfo {
   url: string
 }
 
+/** One row from `git remote -v`; GitHub URLs are resolved for cross-linking. */
+export interface RemoteView {
+  name: string
+  url: string
+  githubFullName: string | null
+}
+
 /** Publish target for a plain directory object (D18 second usage). */
 export interface PublishTarget extends RemoteInfo {
   ref: string
@@ -93,6 +100,8 @@ export interface ObjectRecord {
    * the UI then shows `多个远端` when it is greater than 1.
    */
   remoteCount?: number
+  /** Cached `git remote -v` rows; refreshed on add and at startup. */
+  remotes?: RemoteView[]
   /** Only for `dir` objects: publish destination + branch. */
   target: PublishTarget | null
   /**
