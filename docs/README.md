@@ -25,6 +25,7 @@
 
 设计文档（只读）：[DECISIONS](DECISIONS.md) · [DESIGN](DESIGN.md) · [FUNCTIONS](FUNCTIONS.md) · [GUI](GUI.md) · [RELAY](RELAY.md) · [BUILD](BUILD.md)。
 实现裁决与模块地图：[IMPLEMENTATION.md](IMPLEMENTATION.md)。验收方式：[ACCEPTANCE.md](ACCEPTANCE.md)。
+GitHub 令牌与权限事实：[TOKENS.md](TOKENS.md)。
 开发/代理约定（工程约束、命令、门禁）：[AGENTS.md](../AGENTS.md)。
 
 ---
