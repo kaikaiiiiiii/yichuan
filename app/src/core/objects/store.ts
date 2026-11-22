@@ -85,6 +85,9 @@ function coerceRecord(value: unknown): ObjectRecord | null {
     path: raw.path,
     remote,
     target,
+    ...(typeof raw.remoteCount === 'number' && Number.isFinite(raw.remoteCount)
+      ? { remoteCount: Math.max(0, Math.trunc(raw.remoteCount)) }
+      : {}),
     bases,
     currentBranch: typeof raw.currentBranch === 'string' ? raw.currentBranch : null,
     addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : now,

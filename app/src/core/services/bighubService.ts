@@ -676,6 +676,7 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       name: path.basename(resolved),
       path: resolved,
       remote,
+      remoteCount: inspected.remotes.length,
       target: null,
       bases: {},
       currentBranch: inspected.currentBranch,
@@ -685,6 +686,35 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       credentialMode: 'account',
       remoteKey: remote ? `${remote.owner}/${remote.repo}`.toLowerCase() : null
     }
+  }
+
+  /**
+   * Legacy index records predate `remoteCount` (the field that lets the library
+   * show `多个远端`). Inspect them once in the background; the first paint can
+   * fall back to the origin remote, then the grid patches itself.
+   */
+  async function hydrateRemoteCounts(): Promise<void> {
+    const candidates = index.list().filter(
+      (object) =>
+        object.kind === 'repo' &&
+        object.remoteCount === undefined &&
+        !object.path.startsWith('remote://')
+    )
+    if (candidates.length === 0) return
+    let changed = false
+    await Promise.all(
+      candidates.map(async (object) => {
+        try {
+          const inspected = await inspectRepo({ path: object.path, git, clock })
+          if (inspected.remotes.length === 0) return
+          await index.update(object.id, { remoteCount: inspected.remotes.length })
+          changed = true
+        } catch {
+          // A moved/deleted checkout stays on the origin fallback.
+        }
+      })
+    )
+    if (changed) emit({ type: 'snapshot-changed', reason: 'remote-counts' })
   }
 
   // --- Task filtering ------------------------------------------------------
@@ -746,6 +776,9 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       void service
         .refresh()
         .catch((error) => logger.warn('service', '启动对账失败', { error: describeErrorForLog(error) }))
+      void hydrateRemoteCounts().catch((error) =>
+        logger.warn('service', '读取远端数量失败', { error: describeErrorForLog(error) })
+      )
       return identity
     },
 
@@ -974,6 +1007,7 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
         name: path.basename(resolved),
         path: resolved,
         remote,
+        remoteCount: 1,
         target: { ...remote, ref },
         bases: {},
         currentBranch: null,
@@ -1005,6 +1039,7 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
         // keeps path identity comparisons honest.
         path: localPath ? path.resolve(localPath) : `remote://${owner}/${repo}`,
         remote: { owner, repo, url },
+        remoteCount: 1,
         target: null,
         bases: {},
         currentBranch: null,

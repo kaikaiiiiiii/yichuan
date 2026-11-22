@@ -87,6 +87,12 @@ export interface ObjectRecord {
   path: string
   /** Origin remote of a git repo; for a publish dir, its target repo. */
   remote: RemoteInfo | null
+  /**
+   * Number of git remotes seen at the last inspection (repos only).
+   * `undefined` on legacy records until a startup hydration reads git config;
+   * the UI then shows `多个远端` when it is greater than 1.
+   */
+  remoteCount?: number
   /** Only for `dir` objects: publish destination + branch. */
   target: PublishTarget | null
   /**

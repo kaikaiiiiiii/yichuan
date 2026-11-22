@@ -209,11 +209,14 @@ function RepoFolder({
   onClick: () => void
 }) {
   const app = useApp()
-  const remoteText = object.remote
-    ? `${object.remote.owner}/${object.remote.repo}`
-    : object.target
-      ? `${object.target.owner}/${object.target.repo}`
-      : '未关联'
+  const remoteText =
+    object.kind === 'repo' && (object.remoteCount ?? 0) > 1
+      ? '多个远端'
+      : object.remote
+        ? `${object.remote.owner}/${object.remote.repo}`
+        : object.target
+          ? `${object.target.owner}/${object.target.repo}`
+          : '未关联'
   const activeTasks = app.snapshot.tasks.filter(
     (task) => task.objectId === object.id && isActiveTask(task)
   ).length
@@ -231,15 +234,12 @@ function RepoFolder({
       aria-pressed={selected}
       title={object.path}
     >
-      <span className="repo-folder-tab" aria-hidden="true" />
-      <span className="repo-folder-top">
-        <span className="repo-folder-icon">
-          <ObjectIcon kind={object.kind} size={15} />
-        </span>
-        <Badge tone={object.badge}>{badgeLabel(object)}</Badge>
-      </span>
+      <Badge tone={object.badge}>{badgeLabel(object)}</Badge>
       <span className="repo-folder-name">{object.name}</span>
-      <span className="repo-folder-remote">{remoteText}</span>
+      <span className="repo-folder-remote">
+        <ObjectIcon kind={object.kind} size={12} />
+        <span>{remoteText}</span>
+      </span>
       <span className="repo-folder-foot">
         <span>{lastCheck}</span>
         {activeTasks > 0 ? <span className="repo-folder-live">同步中 · {activeTasks}</span> : null}
