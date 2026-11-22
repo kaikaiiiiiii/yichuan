@@ -58,12 +58,16 @@ timeout-minutes: 350
 
 ```yaml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: node relay/main.mjs
         env:
           KG_TASK: ${{ inputs.task }}
           KG_KEY: ${{ secrets.KG_KEY }}
 ```
+
+`actions/checkout@v5` runs on the Node 24 action runtime; `@v4` triggers the
+"Node.js 20 is deprecated" annotation on GitHub-hosted runners. Replace an
+already-deployed relay with 设置 → 替身 → 升级 so the repo picks up this workflow.
 
 **为什么只有一个输入**：`workflow_dispatch` 的输入必须在 workflow 里声明，每加一个字段就要改 workflow 文件。用一个 JSON blob 承载整份清单，替身的接口就不会随任务字段变化而变化。
 
