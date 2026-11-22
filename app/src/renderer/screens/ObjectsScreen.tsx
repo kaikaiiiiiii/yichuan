@@ -67,7 +67,7 @@ export function ObjectsScreen() {
         <header className="library-head">
           <div>
             <h1 className="screen-title">本地库</h1>
-            <p className="screen-subtitle">仓库与发布目录都在这里，按文件夹排列。</p>
+            <p className="screen-subtitle">git 仓库与普通目录都在这里，按卡片排列。</p>
           </div>
         </header>
         <div className="empty-library">
@@ -112,7 +112,7 @@ export function ObjectsScreen() {
                 </svg>
               </span>
               <span className="entry-card-body">
-                <span className="entry-card-title">添加本地目录</span>
+                <span className="entry-card-title">添加目录</span>
                 <span className="entry-card-desc">登记已有仓库，或一个用来发布的文件夹</span>
               </span>
             </button>
@@ -120,7 +120,7 @@ export function ObjectsScreen() {
         </div>
         <div className="library-footer">
           <button type="button" className="library-add" onClick={app.openAddObject}>
-            <span aria-hidden="true">＋</span> 添加对象
+            <span aria-hidden="true">＋</span> 添加目录
           </button>
         </div>
         {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
@@ -138,7 +138,7 @@ export function ObjectsScreen() {
         <div>
           <h1 className="screen-title">本地库</h1>
           <p className="screen-subtitle">
-            {repoCount} 个 git 仓库 · {dirCount} 个发布目录
+            {repoCount} 个 git 仓库 · {dirCount} 个普通目录
           </p>
         </div>
         <div className="library-tools">
@@ -190,7 +190,7 @@ export function ObjectsScreen() {
 
       <div className="library-footer">
         <button type="button" className="library-add" onClick={app.openAddObject}>
-          <span aria-hidden="true">＋</span> 添加对象
+          <span aria-hidden="true">＋</span> 添加目录
         </button>
       </div>
       {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
@@ -220,11 +220,23 @@ function RepoFolder({
   const activeTasks = app.snapshot.tasks.filter(
     (task) => task.objectId === object.id && isActiveTask(task)
   ).length
+  const isPlainDirectory = object.kind === 'dir' && !object.target
+  const isPublishDirectory = object.kind === 'dir' && Boolean(object.target)
+  const lastPublish = app.snapshot.tasks
+    .filter((task) => task.objectId === object.id && task.kind === 'snapshot' && task.state === 'done')
+    .sort((a, b) => b.createdAt - a.createdAt)[0]
   const lastCheck = object.lastProbe
     ? object.lastProbe.ok
       ? formatRelativeTime(object.lastProbe.at)
       : `${formatRelativeTime(object.lastProbe.at)}（失败）`
     : '尚未检查'
+  const footText = isPlainDirectory
+    ? '未初始化 git'
+    : isPublishDirectory
+      ? lastPublish
+        ? `上次发布 ${formatRelativeTime(lastPublish.createdAt)}`
+        : '尚未发布'
+      : lastCheck
 
   return (
     <button
@@ -234,14 +246,16 @@ function RepoFolder({
       aria-pressed={selected}
       title={object.path}
     >
-      <Badge tone={object.badge}>{badgeLabel(object)}</Badge>
+      <Badge tone={isPlainDirectory || isPublishDirectory ? 'neutral' : object.badge}>
+        {isPlainDirectory ? '普通目录' : isPublishDirectory ? '发布目录' : badgeLabel(object)}
+      </Badge>
       <span className="repo-folder-name">{object.name}</span>
       <span className="repo-folder-remote">
         <ObjectIcon kind={object.kind} size={12} />
         <span>{remoteText}</span>
       </span>
       <span className="repo-folder-foot">
-        <span>{lastCheck}</span>
+        <span>{footText}</span>
         {activeTasks > 0 ? <span className="repo-folder-live">同步中 · {activeTasks}</span> : null}
       </span>
     </button>

@@ -14,7 +14,7 @@ import type {
   PermissionItem,
   SettingsPatch
 } from '../core/types'
-import type { AddDirRequest, AddRepoRequest, CloneRequest, TaskListFilter } from '../core/api'
+import type { AddDirRequest, AddRepoRequest, CloneRequest, PublishDirectoryRequest, TaskListFilter } from '../core/api'
 import type {
   BighubBridge,
   IpcErrorPayload,
@@ -103,6 +103,10 @@ export const api = {
 
   listObjects: () => invoke('listObjects'),
   addRepo: (request: AddRepoRequest) => invoke('addRepo', request),
+  addDirectory: (request: AddRepoRequest) => invoke('addDirectory', request),
+  initLocalGit: (id: string) => invoke('initLocalGit', id),
+  publishDirectory: (id: string, request: PublishDirectoryRequest) =>
+    invoke('publishDirectory', id, request),
   addDir: (request: AddDirRequest) => invoke('addDir', request),
   listRemoteRepos: () => invoke('listRemoteRepos'),
   refreshRemoteRepos: () => invoke('refreshRemoteRepos'),

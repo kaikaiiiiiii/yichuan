@@ -12,6 +12,7 @@ import * as path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type {
   AddDirRequest,
+  AddDirectoryRequest,
   AddRepoRequest,
   BighubService,
   CloneRequest,
@@ -20,6 +21,8 @@ import type {
   LocalServiceInfo,
   OnedriveAuthResult,
   ProbeResponse,
+  PublishDirectoryRequest,
+  PublishDirectoryResult,
   SettingsView,
   TaskListFilter
 } from '../api'
@@ -1055,6 +1058,46 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       return added
     },
 
+    async addDirectory(request: AddDirectoryRequest) {
+      const resolved = path.resolve(request.path)
+      const stat = await fs.stat(resolved).catch(() => null)
+      if (!stat || !stat.isDirectory()) {
+        throw new BighubError('invalid_request', '目录不存在，请检查路径。', { action: 'check_target' })
+      }
+      // Direct `.git` marker only: a plain folder nested inside another repo
+      // must not be mistaken for a checkout (git rev-parse would find the parent).
+      const gitMarker = await fs.stat(path.join(resolved, '.git')).catch(() => null)
+      if (gitMarker) {
+        const record = await buildRepoRecord(resolved)
+        const added = await index.add(record)
+        emit({ type: 'object-updated', object: added })
+        emit({ type: 'snapshot-changed', reason: 'object-added' })
+        return added
+      }
+      const now = clock.now()
+      const record: ObjectRecord = {
+        id: newObjectId(now),
+        kind: 'dir',
+        name: path.basename(resolved),
+        path: resolved,
+        remote: null,
+        remoteCount: 0,
+        remotes: [],
+        target: null,
+        bases: {},
+        currentBranch: null,
+        addedAt: now,
+        lastActivityAt: now,
+        lastProbe: null,
+        credentialMode: 'account',
+        remoteKey: null
+      }
+      const added = await index.add(record)
+      emit({ type: 'object-updated', object: added })
+      emit({ type: 'snapshot-changed', reason: 'object-added' })
+      return added
+    },
+
     async addDir(request: AddDirRequest) {
       const resolved = path.resolve(request.path)
       const stat = await fs.stat(resolved).catch(() => null)
@@ -1091,6 +1134,102 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     async listRemoteRepos(): Promise<GithubRepo[]> {
       const pat = await requirePat('github.read', '读取仓库所需 PAT')
       return githubAnonymous(pat).listOwnerRepos()
+    },
+
+    async initLocalGit(id: string): Promise<ObjectRecord> {
+      const object = index.get(id)
+      if (!object) throw new BighubError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+      if (object.kind !== 'dir') {
+        throw new BighubError('invalid_request', '这个对象已经是 git 仓库。', { action: 'none' })
+      }
+      const stat = await fs.stat(object.path).catch(() => null)
+      if (!stat || !stat.isDirectory()) {
+        throw new BighubError('invalid_request', '目录不存在，请检查路径。', { action: 'fix_workspace' })
+      }
+      await git.init(object.path)
+      const inspected = await inspectRepo({ path: object.path, git, clock })
+      const remote = inspected.remote
+      const updated = await index.update(object.id, {
+        kind: 'repo',
+        remote,
+        remoteCount: inspected.remotes.length,
+        remotes: toRemoteViews(inspected.remotes),
+        currentBranch: inspected.currentBranch,
+        remoteKey: remote ? `${remote.owner}/${remote.repo}`.toLowerCase() : null,
+        lastActivityAt: clock.now()
+      })
+      emit({ type: 'object-updated', object: updated })
+      emit({ type: 'snapshot-changed', reason: 'local-git-initialized' })
+      return updated
+    },
+
+    async publishDirectory(id: string, request: PublishDirectoryRequest): Promise<PublishDirectoryResult> {
+      const object = index.get(id)
+      if (!object) throw new BighubError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+      if (object.kind !== 'dir') {
+        throw new BighubError('invalid_request', '只有普通目录需要配置发布目标。', { action: 'none' })
+      }
+      const owner = (request.owner?.trim() || object.target?.owner || '').trim()
+      const repo = (request.repo?.trim() || object.target?.repo || '').trim()
+      const ref = fullRef((request.ref?.trim() || object.target?.ref || '').trim())
+      if (!owner || !repo || !ref) {
+        throw new BighubError('invalid_request', '请先填写发布目标 owner、仓库名和分支。', {
+          action: 'check_target'
+        })
+      }
+
+      const pushPat = await requirePat('repo.push', '发布目录')
+      const reuseExistingTarget =
+        Boolean(object.target) && !request.owner && !request.repo && !request.ref
+      if (!reuseExistingTarget) {
+        const client = githubAnonymous(pushPat)
+        let exists = true
+        try {
+          await client.getRepo(owner, repo)
+        } catch (error) {
+          if (isBighubError(error) && error.errorClass === 'target_not_found') exists = false
+          else throw error
+        }
+        if (!exists) {
+          if (request.createIfMissing === false) {
+            throw new BighubError('target_not_found', '目标仓库不存在，请先创建或勾选新建。', {
+              action: 'check_target',
+              detail: `${owner}/${repo}`
+            })
+          }
+          const createPat = await requirePat('repo.create', '创建发布目标仓库')
+          const createClient = githubAnonymous(createPat)
+          const me = await createClient.getAuthenticatedUser()
+          if (me.login.toLowerCase() !== owner.toLowerCase()) {
+            throw new BighubError(
+              'invalid_request',
+              `当前账号是 ${me.login}，只能在自己的账号下创建新仓库；请先在 GitHub 创建 ${owner}/${repo}，或把 owner 改成 ${me.login}。`,
+              { action: 'check_target' }
+            )
+          }
+          await createClient.createRepo({
+            name: repo,
+            private: request.visibility !== 'public'
+          })
+        }
+      }
+
+      const remote = { owner, repo, url: canonicalGitUrl(owner, repo) }
+      const updated = await index.update(object.id, {
+        remote,
+        remoteCount: 1,
+        target: { ...remote, ref },
+        remoteKey: `${owner}/${repo}`.toLowerCase(),
+        lastActivityAt: clock.now()
+      })
+      emit({ type: 'object-updated', object: updated })
+      const task = await requireEngine().enqueue({
+        kind: 'snapshot',
+        objectId: object.id,
+        mode: request.mode === 'overlay' ? 'overlay' : 'mirror'
+      })
+      emit({ type: 'snapshot-changed', reason: 'directory-publish' })
+      return { task, object: updated }
     },
 
     async refreshRemoteRepos(): Promise<GithubRepoCache> {

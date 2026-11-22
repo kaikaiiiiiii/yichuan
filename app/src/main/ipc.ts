@@ -13,7 +13,15 @@
 
 import { existsSync } from 'node:fs'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import type { BighubService, AddDirRequest, AddRepoRequest, CloneRequest, TaskListFilter } from '../core/api'
+import type {
+  BighubService,
+  AddDirRequest,
+  AddDirectoryRequest,
+  AddRepoRequest,
+  CloneRequest,
+  PublishDirectoryRequest,
+  TaskListFilter
+} from '../core/api'
 import { BighubError, isBighubError, toBighubError } from '../core/errors'
 import type { CreateTaskRequest, PermissionItem, ServiceEvent, SettingsPatch } from '../core/types'
 import {
@@ -103,6 +111,12 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.listObjects()
     case 'addRepo':
       return service.addRepo(args[0] as AddRepoRequest)
+    case 'addDirectory':
+      return service.addDirectory(args[0] as AddDirectoryRequest)
+    case 'initLocalGit':
+      return service.initLocalGit(args[0] as string)
+    case 'publishDirectory':
+      return service.publishDirectory(args[0] as string, args[1] as PublishDirectoryRequest)
     case 'addDir':
       return service.addDir(args[0] as AddDirRequest)
     case 'listRemoteRepos':

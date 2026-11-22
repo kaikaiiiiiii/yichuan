@@ -57,7 +57,9 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
 | 对象索引读写（`index.json`） | 添加对象 → 重启 → 列表仍在；`unit.engine.objectStore` | 已验证（单测；索引原子写 + 损坏回退） |
-| 添加本地仓库 | 代码库右下角「＋ 添加对象」→ git 仓库 → 选择目录 → 网格出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addRepo；e2e 覆盖） |
+| 添加本地仓库 | 本地库右下角「＋ 添加目录」→ 选择含 `.git` 的目录 → 自动按 git 仓库出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addDirectory；e2e 覆盖） |
+| 添加目录自动识别 `.git` | 添加对话框只填路径：普通目录 → `kind=dir,target=null`；含 `.git` → `kind=repo`；详情里可 `git init` 转为 repo | 已验证（`e2e.publish` add-directory 测试 + 真实临时目录 UI 添加/初始化） |
+| 普通目录发布目标 | 发布对话框在无 target 时填 owner/repo/ref，可勾选创建私有/公开仓库；已有 target 只显示覆盖/追加 | 已验证（UI 截图与字段检查；未真实建库/发布） |
 | 代码库卡片网格 + 属性抽屉 | 左侧「本地库」→ 圆角卡片网格（名称大字、图标+远端小字、多个 remote 显示“多个远端”）；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置；检测到 booklet/Bighub 的多个 remote） |
 | Github 代码库缓存 + 每日自动更新 | 左侧「Github 代码库」→ 首次无缓存显示获取入口 → 刷新 icon 拉取 34 个仓库 → 重启后直接显示缓存；设置勾选每日自动更新；点击仓库打开属性抽屉删除远端仓库 | 已验证（真实 PAT 拉取 34 个仓库并写入 config；刷新/缓存/详情抽屉截图；删除按钮确认文字校验） |
 | 本地远端列表 + 双向跳转 | 本地库 miscJar 详情显示全部 remote URL；出现「跳到远端」→ GitHub MiscJar 详情出现「跳到本地」→ 跳回本地；Bighub 多 remote 列表完整 | 已验证（真实本机对象；CDP 往返切换、remote 行数/URL 检查） |

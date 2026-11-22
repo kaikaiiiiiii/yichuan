@@ -420,6 +420,14 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
     ? `${target.owner}/${target.repo} · 分支 ${target.ref.replace(/^refs\/heads\//, '')}`
     : '未关联目标'
 
+  const initLocalGit = (): void => {
+    void app.run('初始化 git 仓库', () => api.initLocalGit(object.id)).then((updated) => {
+      if (!updated) return
+      app.toast(`「${updated.name}」已初始化为本地 git 仓库。`)
+      void app.reload()
+    })
+  }
+
   return (
     <section className="screen">
       <header className="screen-header detail-header">
@@ -454,6 +462,15 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
           <button type="button" className="btn" onClick={() => setRemoveOpen(true)}>
             移除
           </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={initLocalGit}
+            disabled={app.busy.has('初始化 git 仓库')}
+            title="在这个目录里执行 git init"
+          >
+            {app.busy.has('初始化 git 仓库') ? '初始化中…' : '本地初始化 git'}
+          </button>
           <button type="button" className="btn btn-primary" onClick={() => setPublishOpen(true)}>
             发布…
           </button>
@@ -467,12 +484,20 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
 
       <section className="card">
         <header className="card-head">
-          <h2>关于发布</h2>
+          <h2>{target ? '关于发布' : '普通目录'}</h2>
         </header>
-        <p className="muted">
-          这个目录会被整体覆盖到目标分支。覆盖式发布会删除目标分支上快照之外的文件；追加式发布只叠加快照里的文件。
-          目录没有历史，也没有「有变更」标记——是否发布由你判断。
-        </p>
+        {target ? (
+          <p className="muted">
+            这个目录会被整体覆盖到目标分支。覆盖式发布会删除目标分支上快照之外的文件；追加式发布只叠加快照里的文件。
+            目录没有历史，也没有「有变更」标记——是否发布由你判断。
+          </p>
+        ) : (
+          <p className="muted">
+            这个目录还不是 git 仓库，也还没有配置发布目标。两条路都在这个详情里：
+            点「本地初始化 git」在当前目录执行 git init；或者点「发布…」，在对话框里选择已有的 GitHub 仓库，
+            或直接创建一个新的空仓库并把此目录作为首次提交发布上去。
+          </p>
+        )}
       </section>
 
       <TaskTimeline object={object} tasks={objectTasks.slice(0, 10)} now={now} />

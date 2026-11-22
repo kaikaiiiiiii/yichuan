@@ -128,6 +128,12 @@ export interface IpcMethodMap {
 
   listObjects: { params: []; result: ObjectRecord[] }
   addRepo: { params: [request: AddRepoRequest]; result: ObjectRecord }
+  addDirectory: { params: [request: import('../core/api').AddDirectoryRequest]; result: ObjectRecord }
+  initLocalGit: { params: [id: string]; result: ObjectRecord }
+  publishDirectory: {
+    params: [id: string, request: import('../core/api').PublishDirectoryRequest]
+    result: import('../core/api').PublishDirectoryResult
+  }
   addDir: { params: [request: AddDirRequest]; result: ObjectRecord }
   listRemoteRepos: { params: []; result: GithubRepo[] }
   refreshRemoteRepos: { params: []; result: import('../core/types').GithubRepoCache }
@@ -182,6 +188,9 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'runSelfCheck',
   'listObjects',
   'addRepo',
+  'addDirectory',
+  'initLocalGit',
+  'publishDirectory',
   'addDir',
   'listRemoteRepos',
   'refreshRemoteRepos',

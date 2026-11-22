@@ -58,7 +58,7 @@ npm run dev          # 开窗；主进程改动需重启，渲染层热更新
 2. **设置 → OneDrive**：直接点「授权 OneDrive」——安装包内置开发者共享的 client id，普通用户**无需注册 Azure 应用**（与 Joplin/rclone 相同模式）；登录**个人 Microsoft 账号**即可。应用内不提供 client id 填写入口；开发者更换共享应用需改 `app/src/core/config/builtin.ts` 并重新构建，步骤见 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md)。
 3. **设置 → 替身**：「部署」→ 建库、注入 workflow、写 `KG_KEY` secret、自检。
 4. **设置 → 工作目录**：选择本地仓库根目录。
-5. 侧栏「+ 添加」：登记本地 git 仓库 / 发布目录；或空状态「从远端克隆」。
+5. 侧栏「本地库」右下角「＋ 添加目录」：选择任意本地目录，有 `.git` 自动登记为 git 仓库，没有则登记为普通目录；发布或本地初始化 git 都在详情面板里完成。
 6. 对象详情 →「探测」看状态 →「推」。
 
 ## 验证

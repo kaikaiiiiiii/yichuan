@@ -108,3 +108,54 @@ test('e2e publish: overlay keeps existing files and adds the snapshot files', { 
     await h.cleanup()
   }
 })
+
+test('e2e add directory: .git detection and local git initialization', { timeout: 60_000 }, async () => {
+  const h = await createE2eHarness()
+  try {
+    const repo = await h.makeLocalRepo('detect-git')
+    const plain = path.join(h.root, 'plain-folder')
+    await fs.mkdir(plain, { recursive: true })
+    await fs.writeFile(path.join(plain, 'index.html'), 'plain\n', 'utf8')
+
+    const plainObject = await h.service.addDirectory({ path: plain })
+    assert.equal(plainObject.kind, 'dir')
+    assert.equal(plainObject.target, null)
+
+    const repoObject = await h.service.addDirectory({ path: repo.dir })
+    assert.equal(repoObject.kind, 'repo')
+
+    const initialized = await h.service.initLocalGit(plainObject.id)
+    assert.equal(initialized.kind, 'repo')
+    assert.ok((await fs.stat(path.join(plain, '.git'))).isDirectory())
+  } finally {
+    await h.cleanup()
+  }
+})
+
+test('e2e publish: a plain directory gets its target from the publish dialog', { timeout: 120_000 }, async () => {
+  const h = await createE2eHarness()
+  try {
+    const target = await h.makeLocalRepo('target-7')
+    const site = path.join(h.root, 'publish-later')
+    await fs.mkdir(site, { recursive: true })
+    await fs.writeFile(path.join(site, 'index.html'), 'published later\n', 'utf8')
+
+    const object = await h.service.addDirectory({ path: site })
+    assert.equal(object.kind, 'dir')
+    assert.equal(object.target, null)
+
+    const published = await h.service.publishDirectory(object.id, {
+      owner: 'tester',
+      repo: 'target-7',
+      ref: 'refs/heads/gh-pages',
+      mode: 'mirror',
+      createIfMissing: false
+    })
+    assert.equal(published.object.target?.repo, 'target-7')
+    const final = await h.waitForTask(published.task.id)
+    assert.equal(final.state, 'done', `publish later failed: ${JSON.stringify(final.error)}`)
+    assert.ok(await bareRef(target.bare, 'refs/heads/gh-pages'))
+  } finally {
+    await h.cleanup()
+  }
+})

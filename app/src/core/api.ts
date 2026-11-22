@@ -49,6 +49,25 @@ export interface AddRepoRequest {
   path: string
 }
 
+export interface AddDirectoryRequest {
+  path: string
+}
+
+export interface PublishDirectoryRequest {
+  owner?: string
+  repo?: string
+  ref?: string
+  mode?: 'mirror' | 'overlay'
+  createIfMissing?: boolean
+  /** Only used when a new repository is created; defaults to private. */
+  visibility?: 'public' | 'private'
+}
+
+export interface PublishDirectoryResult {
+  task: TaskRecord
+  object: ObjectRecord
+}
+
 export interface AddDirRequest {
   path: string
   contributor?: string
@@ -139,7 +158,13 @@ export interface BighubService {
   // --- objects / index (F09–F14) ----------------------------------------
   listObjects(): Promise<ObjectRecord[]>
   addRepo(request: AddRepoRequest): Promise<ObjectRecord>
+  /** Add a path: `.git` present → repo object, otherwise a plain directory. */
+  addDirectory(request: AddDirectoryRequest): Promise<ObjectRecord>
   addDir(request: AddDirRequest): Promise<ObjectRecord>
+  /** Turn a plain directory into a local git repository (git init). */
+  initLocalGit(id: string): Promise<ObjectRecord>
+  /** Configure a publish target (creating the GitHub repo if allowed) and enqueue snapshot. */
+  publishDirectory(id: string, request: PublishDirectoryRequest): Promise<PublishDirectoryResult>
   /** List `owner/repo` candidates from the account (D27). */
   listRemoteRepos(): Promise<GithubRepo[]>
   /** Fetch `GET /user/repos` and persist the local cache used by the UI. */

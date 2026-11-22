@@ -65,7 +65,7 @@ Bighub/
 | 文件 | 内容 | 备注 |
 |---|---|---|
 | `config.json` | `AppConfig`（**无凭据**） | 原子写（tmp + rename），带 `schema` |
-| `index.json` | 本地对象索引（仓库 / 发布目录） | 原子写 |
+| `index.json` | 本地对象索引（git 仓库 / 普通目录） | 原子写 |
 | `tasks.json` | 任务记录（输入 + 派生状态快照） | 已完成保留 999 条（D59） |
 | `secrets.json` | 经 `safeStorage` 加密后的密文 | 密钥库后端在 main；内核只认 `SecretBackend` |
 | `service.json` | 本地 HTTP 端口 + 令牌 | 0600；令牌不回传渲染层 |
@@ -138,6 +138,7 @@ Bighub/
 | P21 | 代码库网格 + 右侧属性抽屉 | 侧栏改为纯导航（代码库 / 任务中心 / 设置）；对象列表移到工作区的普通圆角矩形卡片网格（名称大字置顶，图标+远端小字在下，底部署上次检查；多 remote 显示“多个远端”）；选中对象不再整屏替换，而是在 `workspace` 右侧渲染 `detail-drawer`，网格保持可见并高亮选中卡片。`ObjectRecord.remoteCount` 在新增/扫描时写入，旧索引启动后后台补读；窄窗口（≤1080px）抽屉改为固定覆盖；`Esc` / `×` 关闭。原详情页组件保留，增加 `onClose` 与抽屉内排版。 |
 | P22 | Github 代码库 + 远端仓库缓存 | 侧栏新增 `Github 代码库`（原`代码库`改名`本地库`）。`GET /user/repos?affiliation=owner` 的结果写入 `config.github.repoCache`（`fetchedAt + repos`），打开页面只读缓存；标题右侧刷新 icon 手动拉取。`config.github.autoRefreshRepos` 控制每日更新：服务启动后及每小时检查缓存是否超过 24h，过期则后台刷新。远端仓库属性抽屉提供“在 GitHub 打开”和删除仓库（输入 `owner/repo` 确认）；设置危险区域只保留清空 OD 任务包。删除成功后同时从缓存移除该仓库。 |
 | P23 | 本地 remote 列表 + 本地/远端跳转 | `ObjectRecord.remotes` 缓存 `git remote -v` 行（`name/url/githubFullName`），新增时写入、旧索引启动后台补读；详情打开时再经 `listObjectRemotes` 实时读一次。本地仓库属性抽屉新增“远端路径”卡片列出全部 remote（长 URL ellipsis + title 全文）。任一本机 remote 与 Github 代码库缓存中的 `owner/repo` 匹配时，本地详情显示“跳到远端”，远端详情显示“跳到本地”；只切换 `View`，不发起网络请求。 |
+| P24 | 添加目录与发布解耦 | `addDirectory(path)` 只看**当前目录下是否有 `.git`**（不向上找父仓库）：有则按 repo 对象登记，无则按 `dir` 且 `target=null` 登记。添加对话框不再选类型或填发布目标。普通目录详情提供 `initLocalGit`（原地 git init 并转为 repo）和 `publishDirectory`（在发布对话框里填目标；目标不存在时可创建空仓库，默认私有，再入 snapshot 任务）。`PublishDialog` 在无 target 时显示 owner/repo/ref + 创建选项；覆盖/追加选择仍在发布时确认。 |
 
 ---
 
