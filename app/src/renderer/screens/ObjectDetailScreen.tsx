@@ -36,16 +36,22 @@ function credentialLabel(object: ObjectView): string {
   return object.credentialMode === 'account' ? '主账号' : '匿名（公开库）'
 }
 
-export function ObjectDetailScreen({ object }: { object: ObjectView }) {
-  if (object.kind === 'repo') return <RepoDetail object={object} />
-  return <PublishDirDetail object={object} />
+export function ObjectDetailScreen({
+  object,
+  onClose
+}: {
+  object: ObjectView
+  onClose?: () => void
+}) {
+  if (object.kind === 'repo') return <RepoDetail object={object} onClose={onClose} />
+  return <PublishDirDetail object={object} onClose={onClose} />
 }
 
 // ---------------------------------------------------------------------------
 // git repository
 // ---------------------------------------------------------------------------
 
-function RepoDetail({ object }: { object: ObjectView }) {
+function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => void }) {
   const app = useApp()
   const now = useNow(30_000)
   const [branches, setBranches] = useState<BranchStatus[] | null>(null)
@@ -178,6 +184,11 @@ function RepoDetail({ object }: { object: ObjectView }) {
           <button type="button" className="btn btn-primary" onClick={probe} disabled={app.busy.has('探测远端')}>
             {app.busy.has('探测远端') ? '探测中…' : '探测'}
           </button>
+          {onClose ? (
+            <button type="button" className="icon-btn detail-close" title="关闭详情（Esc）" aria-label="关闭详情" onClick={onClose}>
+              ×
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -327,7 +338,7 @@ function sortBranches(branches: BranchStatus[]): BranchStatus[] {
 // publish directory
 // ---------------------------------------------------------------------------
 
-function PublishDirDetail({ object }: { object: ObjectView }) {
+function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: () => void }) {
   const app = useApp()
   const now = useNow(30_000)
   const [publishOpen, setPublishOpen] = useState(false)
@@ -385,6 +396,11 @@ function PublishDirDetail({ object }: { object: ObjectView }) {
           <button type="button" className="btn btn-primary" onClick={() => setPublishOpen(true)}>
             发布…
           </button>
+          {onClose ? (
+            <button type="button" className="icon-btn detail-close" title="关闭详情（Esc）" aria-label="关闭详情" onClick={onClose}>
+              ×
+            </button>
+          ) : null}
         </div>
       </header>
 

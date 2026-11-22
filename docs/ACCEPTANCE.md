@@ -57,7 +57,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
 | 对象索引读写（`index.json`） | 添加对象 → 重启 → 列表仍在；`unit.engine.objectStore` | 已验证（单测；索引原子写 + 损坏回退） |
-| 添加本地仓库 | 侧栏「+ 添加」→ git 仓库 → 选择目录 → 列表出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addRepo 后出现在侧栏；e2e 覆盖） |
+| 添加本地仓库 | 代码库右下角「＋ 添加对象」→ git 仓库 → 选择目录 → 网格出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addRepo；e2e 覆盖） |
+| 代码库网格 + 属性抽屉 | 左侧「代码库」→ 文件夹网格；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置） |
 | 工作目录扫描（遇 `.git` 剪枝） | 设置工作目录 → 空状态「扫描工作目录」→ 候选列表；`unit.engine.scanner` | 已验证（单测 D34 剪枝/嵌套/linked worktree；gui-dev 实机对话框） |
 | 探测 + 状态徽标 | 对象详情 →「探测」→ 分支表出现 一致/领先 N/远端有更新/未知；`unit.engine.badge/probe` | 已验证（e2e.push probe ahead=1；e2e.fetch behind/remoteUpdate；单测六词映射） |
 

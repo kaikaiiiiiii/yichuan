@@ -123,6 +123,47 @@
   font-weight: 600;
 }
 
+/* ---- right-side property drawer ---------------------------------------- */
+
+.detail-drawer .screen {
+  max-width: none;
+  padding: 18px 18px 30px;
+}
+
+.detail-drawer .screen-header {
+  margin-bottom: 12px;
+}
+
+.detail-drawer .detail-header {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detail-drawer .header-actions {
+  width: 100%;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding-top: 0;
+}
+
+.detail-drawer .screen-title {
+  font-size: 17px;
+}
+
+.detail-drawer .card {
+  overflow-x: auto;
+}
+
+.detail-drawer .branch-table {
+  min-width: 430px;
+}
+
+.detail-close {
+  margin-left: 4px;
+  font-size: 20px;
+  font-weight: 400;
+}
+
 /* ---- task timeline ------------------------------------------------------ */
 
 .timeline {

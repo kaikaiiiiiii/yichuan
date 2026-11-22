@@ -1,28 +1,58 @@
 /**
- * Screen 1's main area (GUI.md §2.3).
+ * Screen 1 — the code library (GUI.md §2).
  *
- * With zero objects: three parallel entries — 扫描工作目录 (only when a
- * workspace is configured), 从远端克隆, 添加本地目录. No onboarding: if
- * something is unconfigured the service returns an error that points at the
- * settings section (D57).
- *
- * With objects but none selected: a short overview, since the sidebar is where
- * selection happens.
+ * The left rail is navigation only; this panel is the object surface: one
+ * folder-shaped card per git repo / publish dir. Selecting a card opens the
+ * property drawer on the right instead of replacing the whole screen.
  */
 
-import { useState } from 'react'
-import type { TaskRecord } from '../../core/types'
-import { isActiveTask } from '../format'
+import { useMemo, useState } from 'react'
+import type { ObjectView, TaskRecord } from '../../core/types'
+import { badgeLabel, formatRelativeTime, isActiveTask } from '../format'
 import { useApp } from '../state'
+import { Badge } from '../components/Badge'
 import { CloneDialog } from '../components/CloneDialog'
 import { ObjectIcon } from '../components/ObjectIcon'
 import { ScanDialog } from '../components/ScanDialog'
 
+function SortIcon({ byName }: { byName: boolean }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={byName ? 'M4 6l4-4 4 4M4 10l4 4 4-4' : 'M4 6l4-4 4 4M12 10l-4 4-4-4'} opacity={byName ? 1 : 0.55} />
+    </svg>
+  )
+}
+
 export function ObjectsScreen() {
   const app = useApp()
-  const { snapshot } = app
+  const { snapshot, view } = app
   const [scanOpen, setScanOpen] = useState(false)
   const [cloneOpen, setCloneOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState<'activity' | 'name'>('activity')
+
+  const selectedId = view.kind === 'object' ? view.id : null
+
+  const objects = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    const filtered = needle
+      ? snapshot.objects.filter((object) => {
+          const remote = object.remote ? `${object.remote.owner}/${object.remote.repo}` : ''
+          const target = object.target ? `${object.target.owner}/${object.target.repo}` : ''
+          return (
+            object.name.toLowerCase().includes(needle) ||
+            remote.toLowerCase().includes(needle) ||
+            target.toLowerCase().includes(needle) ||
+            object.path.toLowerCase().includes(needle)
+          )
+        })
+      : snapshot.objects.slice()
+    filtered.sort((a, b) => {
+      if (sort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN')
+      return b.lastActivityAt - a.lastActivityAt
+    })
+    return filtered
+  }, [snapshot.objects, search, sort])
 
   const onCloned = (task: TaskRecord): void => {
     setCloneOpen(false)
@@ -33,11 +63,20 @@ export function ObjectsScreen() {
 
   if (snapshot.objects.length === 0) {
     return (
-      <section className="screen screen--empty">
-        <div className="empty-hero">
-          <h1 className="empty-title">开始管理你的第一个对象</h1>
+      <section className="library library--empty">
+        <header className="library-head">
+          <div>
+            <h1 className="screen-title">代码库</h1>
+            <p className="screen-subtitle">仓库与发布目录都在这里，按文件夹排列。</p>
+          </div>
+        </header>
+        <div className="empty-library">
+          <div className="empty-library-folder" aria-hidden="true">
+            <ObjectIcon kind="repo" size={22} />
+          </div>
+          <h2 className="empty-title">还没有代码库</h2>
           <p className="empty-subtitle">
-            仓库与发布目录同屏混排。这里的操作不会做前置检查——未配置时点下去会直接报错，错误会指向设置里的具体分区。
+            把已有的 git 仓库加进来，或登记一个用来发布的文件夹。未配置的动作会直接报错，并指向设置里的具体分区。
           </p>
           <div className="entry-row">
             {snapshot.workspace.root ? (
@@ -79,6 +118,11 @@ export function ObjectsScreen() {
             </button>
           </div>
         </div>
+        <div className="library-footer">
+          <button type="button" className="library-add" onClick={app.openAddObject}>
+            <span aria-hidden="true">＋</span> 添加对象
+          </button>
+        </div>
         {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
         {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
       </section>
@@ -87,49 +131,119 @@ export function ObjectsScreen() {
 
   const repoCount = snapshot.objects.filter((object) => object.kind === 'repo').length
   const dirCount = snapshot.objects.length - repoCount
-  const activeCount = snapshot.tasks.filter(isActiveTask).length
 
   return (
-    <section className="screen">
-      <header className="screen-header">
+    <section className="library">
+      <header className="library-head">
         <div>
-          <h1 className="screen-title">对象总览</h1>
-          <p className="screen-subtitle">从左侧选择一个对象，查看分支与任务。</p>
+          <h1 className="screen-title">代码库</h1>
+          <p className="screen-subtitle">
+            {repoCount} 个 git 仓库 · {dirCount} 个发布目录
+          </p>
         </div>
-        <button type="button" className="btn" onClick={app.openAddObject}>
-          ＋ 添加对象
-        </button>
+        <div className="library-tools">
+          <label className="library-search">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.3" />
+              <path d="M10.3 10.3L13.5 13.5" />
+            </svg>
+            <input
+              type="text"
+              value={search}
+              placeholder="搜索代码库"
+              spellCheck={false}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label="搜索代码库"
+            />
+            {search ? (
+              <button type="button" className="library-search-clear" aria-label="清除搜索" onClick={() => setSearch('')}>
+                ×
+              </button>
+            ) : null}
+          </label>
+          <button
+            type="button"
+            className="library-sort"
+            title={sort === 'activity' ? '按最近活动排序，点击切换为名称' : '按名称排序，点击切换为最近活动'}
+            onClick={() => setSort(sort === 'activity' ? 'name' : 'activity')}
+          >
+            <SortIcon byName={sort === 'name'} />
+            {sort === 'activity' ? '最近活动' : '名称'}
+          </button>
+        </div>
       </header>
 
-      <div className="overview-grid">
-        <div className="overview-card">
-          <span className="overview-card-label">对象总数</span>
-          <span className="overview-card-value">{snapshot.objects.length}</span>
+      {objects.length === 0 ? (
+        <p className="library-empty">没有匹配的代码库。</p>
+      ) : (
+        <div className="library-grid">
+          {objects.map((object) => (
+            <RepoFolder
+              key={object.id}
+              object={object}
+              selected={object.id === selectedId}
+              onClick={() => app.openObject(object.id)}
+            />
+          ))}
         </div>
-        <div className="overview-card">
-          <span className="overview-card-label">git 仓库</span>
-          <span className="overview-card-value">
-            <ObjectIcon kind="repo" /> {repoCount}
-          </span>
-        </div>
-        <div className="overview-card">
-          <span className="overview-card-label">发布目录</span>
-          <span className="overview-card-value">
-            <ObjectIcon kind="dir" /> {dirCount}
-          </span>
-        </div>
-        <button type="button" className="overview-card overview-card--button" onClick={app.openTaskCenter}>
-          <span className="overview-card-label">进行中任务</span>
-          <span className="overview-card-value">{activeCount}</span>
+      )}
+
+      <div className="library-footer">
+        <button type="button" className="library-add" onClick={app.openAddObject}>
+          <span aria-hidden="true">＋</span> 添加对象
         </button>
       </div>
-
-      <div className="placeholder-panel">
-        <h2>选择一个对象</h2>
-        <p>
-          git 仓库的详情页以分支表为主体：哪个分支要推、哪个要拉，一眼可见。发布目录的详情页只有一个发布入口。
-        </p>
-      </div>
+      {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
+      {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
     </section>
+  )
+}
+
+function RepoFolder({
+  object,
+  selected,
+  onClick
+}: {
+  object: ObjectView
+  selected: boolean
+  onClick: () => void
+}) {
+  const app = useApp()
+  const remoteText = object.remote
+    ? `${object.remote.owner}/${object.remote.repo}`
+    : object.target
+      ? `${object.target.owner}/${object.target.repo}`
+      : '未关联'
+  const activeTasks = app.snapshot.tasks.filter(
+    (task) => task.objectId === object.id && isActiveTask(task)
+  ).length
+  const lastCheck = object.lastProbe
+    ? object.lastProbe.ok
+      ? formatRelativeTime(object.lastProbe.at)
+      : `${formatRelativeTime(object.lastProbe.at)}（失败）`
+    : '尚未检查'
+
+  return (
+    <button
+      type="button"
+      className={`repo-folder repo-folder--${object.kind}${selected ? ' is-selected' : ''}`}
+      onClick={onClick}
+      aria-pressed={selected}
+      title={object.path}
+    >
+      <span className="repo-folder-tab" aria-hidden="true" />
+      <span className="repo-folder-top">
+        <span className="repo-folder-icon">
+          <ObjectIcon kind={object.kind} size={15} />
+        </span>
+        <Badge tone={object.badge}>{badgeLabel(object)}</Badge>
+      </span>
+      <span className="repo-folder-name">{object.name}</span>
+      <span className="repo-folder-remote">{remoteText}</span>
+      <span className="repo-folder-foot">
+        <span>{lastCheck}</span>
+        {activeTasks > 0 ? <span className="repo-folder-live">同步中 · {activeTasks}</span> : null}
+      </span>
+    </button>
   )
 }

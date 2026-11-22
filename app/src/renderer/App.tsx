@@ -158,6 +158,19 @@ export function App() {
   const openSettings = useCallback((): void => setView({ kind: 'settings' }), [])
   const openAddObject = useCallback((): void => setAddObjectOpen(true), [])
 
+  // Esc is the expected way out of a right-side property drawer.
+  useEffect(() => {
+    if (view.kind !== 'object') return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || addObjectOpen) return
+      // A dialog inside the drawer owns Escape; don't close both at once.
+      if (document.querySelector('.modal-overlay')) return
+      setView({ kind: 'objects' })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [view.kind, addObjectOpen])
+
   const busy = useMemo(() => {
     const set = new Set(localBusy)
     for (const label of snapshot?.busy ?? []) set.add(label)
@@ -222,41 +235,40 @@ export function App() {
     )
   }
 
-  const renderScreen = () => {
-    switch (view.kind) {
-      case 'task-center':
-        return <TaskCenterScreen />
-      case 'settings':
-        return <SettingsScreen />
-      case 'object': {
-        const object = snapshot.objects.find((item) => item.id === view.id)
-        if (!object) {
-          return (
-            <section className="screen">
-              <header className="screen-header">
-                <div>
-                  <h1 className="screen-title">对象不存在</h1>
-                  <p className="screen-subtitle">它可能已经被移除。请从左侧重新选择。</p>
-                </div>
-              </header>
-            </section>
-          )
-        }
-        return <ObjectDetailScreen object={object} />
-      }
-      case 'objects':
-      default:
-        return <ObjectsScreen />
-    }
+  const selectedObject =
+    view.kind === 'object' ? snapshot.objects.find((item) => item.id === view.id) ?? null : null
+
+  const renderFullScreen = () => {
+    if (view.kind === 'task-center') return <TaskCenterScreen />
+    if (view.kind === 'settings') return <SettingsScreen />
+    return null
   }
+
+  const fullScreen = renderFullScreen()
 
   return (
     <AppContext.Provider value={contextValue as AppContextValue}>
       <div className="app-shell">
-        <Sidebar onAdd={openAddObject} />
+        <Sidebar />
         <main className="main">
           <ErrorBanner />
-          <div className="main-scroll">{renderScreen()}</div>
+          {fullScreen ? (
+            <div className="main-scroll">{fullScreen}</div>
+          ) : (
+            <div className={`workspace${selectedObject ? ' has-drawer' : ''}`}>
+              <div className="workspace-main">
+                <ObjectsScreen />
+              </div>
+              {selectedObject ? (
+                <aside className="detail-drawer" aria-label={`${selectedObject.name} 属性`}>
+                  <ObjectDetailScreen
+                    object={selectedObject}
+                    onClose={() => setView({ kind: 'objects' })}
+                  />
+                </aside>
+              ) : null}
+            </div>
+          )}
         </main>
       </div>
       {addObjectOpen ? (
