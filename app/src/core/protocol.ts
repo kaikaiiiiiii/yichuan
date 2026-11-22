@@ -83,7 +83,7 @@ export interface ManifestOptions {
  */
 export interface TaskManifest {
   schema: number
-  /** Task identity; also the OD file name stem (D30). */
+  /** Task identity; also the OD file name stem (D31). */
   txn: string
   kind: RelayKind
   target: ManifestTarget | null

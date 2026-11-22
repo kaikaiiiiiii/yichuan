@@ -13,6 +13,7 @@ import type { BranchStatus, ObjectView, RemoteView, TaskRecord } from '../../cor
 import { api, RendererError } from '../api'
 import {
   badgeLabel,
+  badgeTitle,
   branchBadge,
   branchBadgeLabel,
   branchName,
@@ -186,7 +187,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
               <ObjectIcon kind="repo" size={18} />
             </span>
             <h1 className="screen-title">{object.name}</h1>
-            <Badge tone={object.badge}>{badgeLabel(object)}</Badge>
+            <Badge tone={object.badge} title={badgeTitle(object)}>{badgeLabel(object)}</Badge>
             <button type="button" className="icon-btn" title="重命名" onClick={() => setRenameOpen(true)}>
               ✎
             </button>
@@ -291,10 +292,11 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
                         <span className="branch-name">{branch.name}</span>
                         {branch.isCurrent ? <span className="branch-current-tag">当前</span> : null}
                         {branch.remoteOnly ? <span className="branch-other-tag">仅远端</span> : null}
-                        {branch.localOnly ? <span className="branch-other-tag">仅本地</span> : null}
                       </td>
                       <td>
-                        <Badge tone={branchBadge(branch)}>{branchBadgeLabel(branch)}</Badge>
+                        <Badge tone={branch.localOnly ? 'neutral' : branchBadge(branch)}>
+                          {branch.localOnly ? '仅本地' : branchBadgeLabel(branch)}
+                        </Badge>
                       </td>
                       <td className="num">{inFlight > 0 ? inFlight : '—'}</td>
                       <td className="actions-col">
@@ -352,6 +354,9 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
             </tbody>
           </table>
         )}
+        <p className="card-footnote">
+          卡片徽标只统计当前分支；这里按分支列出。仅本地分支没有远端对应，显示「仅本地」，不计算领先数。
+        </p>
         <p className="card-footnote">
           当前分支的「拉」= fetch + merge（等价 git pull）；其它分支的「拉」只更新远端跟踪 ref（等价 git fetch）。
         </p>
@@ -437,7 +442,7 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
               <ObjectIcon kind="dir" size={18} />
             </span>
             <h1 className="screen-title">{object.name}</h1>
-            <Badge tone={object.badge}>{badgeLabel(object)}</Badge>
+            <Badge tone={object.badge} title={badgeTitle(object)}>{badgeLabel(object)}</Badge>
             <button type="button" className="icon-btn" title="重命名" onClick={() => setRenameOpen(true)}>
               ✎
             </button>

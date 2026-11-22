@@ -10,8 +10,8 @@
 
 ```
 Bighub/
-├── *.md                     设计文档（只读，不改）
-├── IMPLEMENTATION.md        本文
+├── AGENTS.md                工程约定（根目录唯一文档）
+├── docs/                    全部规格文档（DECISIONS / DESIGN / … / 本文）
 ├── app/                     Electron 应用
 │   ├── package.json         依赖、脚本、electron-builder 配置
 │   ├── electron.vite.config.ts
@@ -104,7 +104,7 @@ Bighub/
 **上行不写 OD**（D60/RELAY §6）：push / snapshot 的结果只体现在远端 ref 与 run 日志里。
 **下行只有一次 OD 传输**：结果包同时携带 `status.json` + `log.txt`（成功或失败都一样），不再单独写 status 文件。
 
-**任务标识**：`YYYYMMDDTHHMMSS-<6 hex>`（UTC，可排序、跨机唯一，D30/D31）。
+**任务标识**：`YYYYMMDDTHHMMSS-<6 hex>`（UTC，可排序、跨机唯一，D31）。
 
 **并发**：v1 单任务串行（D19）。引擎内部仍以「多条任务记录 + 每条独立对账」建模，串行由
 `TaskEngine.enqueue` 的互斥队列保证——以后打开并发不需要改数据模型。
@@ -116,7 +116,7 @@ Bighub/
 | # | 文档留白 / 冲突 | 本实现 |
 |---|---|---|
 | P1 | RELAY.md 用 zip；BUILD 说系统工具不一致时改 tar | **统一用 tar**（成员路径见 `protocol.ts`）。Windows 10+ 自带 `bsdtar`，runner 有 GNU tar；两侧行为一致，无需额外压缩库。 |
-| P2 | DESIGN §4.3「先写状态、后写结果包」+ §4.4 `status/` 目录；RELAY §6「下行只写一个小包」 | 以 **RELAY §6 + D36** 为准：**下行一次写一个结果包**，`status.json` 在包内；不设 `status/` 目录。上行不写 OD。 |
+| P2 | DESIGN §4.3「先写状态、后写结果包」+ §4.4 `status/` 目录；RELAY §6「下行只写一个小包」 | 以 **RELAY §6 + D36** 为准：**下行一次写一个结果包**，`status.json` 在包内；不设 `status/` 目录。上行不写 OD。DESIGN §4.3 / §4.4 已按此修订。 |
 | P3 | D53 说 dispatch 返回 run id；现实中 `workflow_dispatch` 常返回 204 | 客户端优先读响应体 `workflow_run_id`/`run_url`；没有则按 `dispatch 时间窗 + event=workflow_dispatch + 未被认领` 兜底匹配（BUILD 风险 #2 的处置）。匹配结果回写任务记录，**不靠 run 名字**。 |
 | P4 | DESIGN §4.2「上行 manifest 在包里」；RELAY §3 `KG_TASK` 就是 manifest | `KG_TASK` **始终是完整 manifest**（自包含，D33），上行包内再放一份 `manifest.json` 供包自证；没有额外 OD 传输。 |
 | P5 | D13 短期 OD 凭据 | APP 每次任务前用 refresh token 换 access token，**封装后**放进 manifest；过期/失效由对账重发（重新封装）。 |

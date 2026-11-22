@@ -134,6 +134,17 @@ export function badgeLabel(object: ObjectView): string {
   return SYNC_BADGE_LABELS[badge]
 }
 
+/** Explain which branch the card-level ahead count belongs to. */
+export function badgeTitle(object: ObjectView): string | undefined {
+  if (object.badge !== 'ahead') return undefined
+  const probes = object.lastProbe?.branches ?? []
+  const current = probes.find((branch) => branch.isCurrent)
+  if (current && current.ahead !== null && current.ahead > 0) {
+    return `当前分支 ${current.name} 领先 ${current.ahead} 个提交`
+  }
+  return undefined
+}
+
 /** GUI.md §8 badge for one branch row (screen 2). */
 export function branchBadge(branch: BranchStatus): SyncBadge {
   if (branch.relation === 'equal') return 'equal'

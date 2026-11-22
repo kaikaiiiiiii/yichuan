@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from 'react'
 import type { ObjectView, TaskRecord } from '../../core/types'
-import { badgeLabel, formatRelativeTime, isActiveTask } from '../format'
+import { badgeLabel, badgeTitle, formatRelativeTime, isActiveTask } from '../format'
 import { useApp } from '../state'
 import { Badge } from '../components/Badge'
 import { CloneDialog } from '../components/CloneDialog'
@@ -246,7 +246,10 @@ function RepoFolder({
       aria-pressed={selected}
       title={object.path}
     >
-      <Badge tone={isPlainDirectory || isPublishDirectory ? 'neutral' : object.badge}>
+      <Badge
+        tone={isPlainDirectory || isPublishDirectory ? 'neutral' : object.badge}
+        title={isPlainDirectory || isPublishDirectory ? undefined : badgeTitle(object)}
+      >
         {isPlainDirectory ? '普通目录' : isPublishDirectory ? '发布目录' : badgeLabel(object)}
       </Badge>
       <span className="repo-folder-name">{object.name}</span>

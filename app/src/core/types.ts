@@ -252,7 +252,7 @@ export interface TaskProgress {
 }
 
 export interface TaskRecord {
-  /** Task identity: sortable, human readable, globally unique (D30/D31). */
+  /** Task identity: sortable, human readable, globally unique (D31). */
   id: string
   kind: RelayKind
   direction: TaskDirection
