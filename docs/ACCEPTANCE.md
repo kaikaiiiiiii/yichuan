@@ -103,6 +103,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 场景 | 测试文件 | 断言 |
 |---|---|---|
 | push 全链路 | `e2e.push.test.ts` | bare ref 前进、run success、OD in 包删除、bases 更新 |
+| 非当前分支 push | `e2e.push.test.ts` | 目标分支 SHA 正确、远端目标 ref 前进、当前分支不动 |
 | push 预检（已一致/分叉） | `e2e.push.test.ts` | 不产生 run/包；分叉报 `diverged` 且提示先拉取 |
 | fetch/pull | `e2e.fetch.test.ts` | tracking ref 更新、当前分支 merge、out 包清理 |
 | snapshot 发布（mirror/overlay、确定性提交） | `e2e.publish.test.ts` | 目标树一致；同内容两次同 SHA |
@@ -127,7 +128,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **118 tests / 118 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **119 tests / 119 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **60 tests / 60 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 287.43 kB / preload 1.23 kB / renderer 778.34 kB JS + 50.26 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |

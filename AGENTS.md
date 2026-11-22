@@ -48,8 +48,9 @@ Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
 | [`docs/RELAY.md`](docs/RELAY.md) | 替身契约、manifest/status、四种 kind、错误分类 |
 | [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
-| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P24）、模块地图、数据落盘、安全清单 |
+| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P25）、模块地图、数据落盘、安全清单 |
 | [`docs/ONEDRIVE_SETUP.md`](docs/ONEDRIVE_SETUP.md) | OneDrive 共享应用与授权（普通用户无需注册 Azure） |
+| [`docs/TOKENS.md`](docs/TOKENS.md) | GitHub 令牌与权限事实：classic / fine-grained 对照、scope 映射、五个坑 |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | 验收记录、e2e 矩阵、已知限制 |
 
 **不要**在根目录新增 `.md`；新文档放 `docs/` 并在 `docs/README.md` / 本文补链接。
@@ -61,7 +62,7 @@ Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 ```powershell
 npm run dev          # = app 的 electron-vite dev
 npm run typecheck
-npm test             # 内核单测 + e2e（118 项）
+npm test             # 内核单测 + e2e（119 项）
 npm run test:relay   # 替身测试（60 项）
 npm run build        # 三份构建（out/）
 npm run dist         # Windows NSIS 安装包（当前机器打包会卡住；见 docs/ACCEPTANCE.md §4）

@@ -152,3 +152,32 @@ test('e2e push: diverged precheck fails fast without a dispatch', { timeout: 120
     await h.cleanup()
   }
 })
+
+test('e2e push: pushes a non-current local branch to its own remote ref', { timeout: 120_000 }, async () => {
+  const h = await createE2eHarness()
+  try {
+    const repo = await h.makeLocalRepo('target-branch')
+    const mainSha = await bareRef(repo.bare, 'refs/heads/main')
+    assert.ok(mainSha)
+
+    await repo.git(['checkout', '-q', '-b', 'feature'])
+    const featureSha = await h.makeCommit(repo, 'feature-only commit')
+    await repo.git(['checkout', '-q', 'main'])
+
+    const object = await h.service.addRepo({ path: repo.dir })
+    const task = await h.service.createTask({
+      kind: 'push',
+      objectId: object.id,
+      target: { url: repo.url, ref: 'refs/heads/feature' },
+      ref: 'refs/heads/feature'
+    })
+    const final = await h.waitForTask(task.id)
+    assert.equal(final.state, 'done', `branch push failed: ${JSON.stringify(final.error)} note=${final.progress.note ?? ''}`)
+    assert.equal(final.targetSha, featureSha)
+    assert.equal(await bareRef(repo.bare, 'refs/heads/feature'), featureSha)
+    // Pushing `feature` must not move the current branch on the remote.
+    assert.equal(await bareRef(repo.bare, 'refs/heads/main'), mainSha)
+  } finally {
+    await h.cleanup()
+  }
+})

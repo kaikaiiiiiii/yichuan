@@ -181,7 +181,8 @@ async function createHarness(): Promise<Harness> {
     fetchBundleIntoNewRepo: async () => undefined,
     merge: async () => ({ code: 0, stdout: '', stderr: '' }),
     checkout: async () => undefined,
-    revParse: async () => null
+    revParse: async (_p: string, rev: string) =>
+      rev === 'HEAD' || rev === 'refs/heads/main' ? gitState.head : null
   }
 
   const gh: FakeGithubState = {

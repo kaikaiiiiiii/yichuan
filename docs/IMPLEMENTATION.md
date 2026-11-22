@@ -139,6 +139,7 @@ Bighub/
 | P22 | Github 代码库 + 远端仓库缓存 | 侧栏新增 `Github 代码库`（原`代码库`改名`本地库`）。`GET /user/repos?affiliation=owner` 的结果写入 `config.github.repoCache`（`fetchedAt + repos`），打开页面只读缓存；标题右侧刷新 icon 手动拉取。`config.github.autoRefreshRepos` 控制每日更新：服务启动后及每小时检查缓存是否超过 24h，过期则后台刷新。远端仓库属性抽屉提供“在 GitHub 打开”和删除仓库（输入 `owner/repo` 确认）；设置危险区域只保留清空 OD 任务包。删除成功后同时从缓存移除该仓库。 |
 | P23 | 本地 remote 列表 + 本地/远端跳转 | `ObjectRecord.remotes` 缓存 `git remote -v` 行（`name/url/githubFullName`），新增时写入、旧索引启动后台补读；详情打开时再经 `listObjectRemotes` 实时读一次。本地仓库属性抽屉新增“远端路径”卡片列出全部 remote（长 URL ellipsis + title 全文）。任一本机 remote 与 Github 代码库缓存中的 `owner/repo` 匹配时，本地详情显示“跳到远端”，远端详情显示“跳到本地”；只切换 `View`，不发起网络请求。 |
 | P24 | 添加目录与发布解耦 | `addDirectory(path)` 只看**当前目录下是否有 `.git`**（不向上找父仓库）：有则按 repo 对象登记，无则按 `dir` 且 `target=null` 登记。添加对话框不再选类型或填发布目标。普通目录详情提供 `initLocalGit`（原地 git init 并转为 repo）和 `publishDirectory`（在发布对话框里填目标；目标不存在时可创建空仓库，默认私有，再入 snapshot 任务）。`PublishDialog` 在无 target 时显示 owner/repo/ref + 创建选项；覆盖/追加选择仍在发布时确认。 |
+| P25 | 非当前分支推送的目标提交 | `preparePush` 原来取 `HEAD` 作为 targetSha，批量同步非当前分支时会把当前分支 SHA 当成目标；relay 实际推的是目标分支，APP 对账因此报“run 成功但 ref 未达到目标”。改为 `git rev-parse <target ref>` 解析目标分支 SHA，bundle、targetSha 与对账统一使用它；新增 e2e 覆盖非当前分支推送且不移动当前分支。 |
 
 ---
 

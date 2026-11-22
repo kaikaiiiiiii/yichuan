@@ -36,8 +36,12 @@ export async function preparePush(ctx: KindContext, task: TaskRecord): Promise<T
   if (!(await ctx.deps.git.isRepo(object.path))) {
     throw new BighubError('local_git', '本地目录不是 git 仓库，无法推送。', { action: 'fix_workspace' })
   }
-  const head = await ctx.deps.git.headSha(object.path)
-  if (!head) throw new BighubError('invalid_request', '当前仓库还没有任何提交，无法推送。', { action: 'fix_local_repo' })
+  const head = await ctx.deps.git.revParse(object.path, ref)
+  if (!head) {
+    throw new BighubError('invalid_request', `本地分支 ${ref.replace(/^refs\/heads\//, '')} 不存在或没有提交，无法推送。`, {
+      action: 'fix_local_repo'
+    })
+  }
 
   // ---- D55 precheck: read the remote ref before spending a transfer -------
   const reading = await readRemoteSha(ctx, { ...target, ref })
