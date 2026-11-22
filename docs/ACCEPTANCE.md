@@ -16,7 +16,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 ```
 
 构建产物：`app/out/main/index.js`、`app/out/preload/index.js`、`app/out/renderer/index.html`。
-安装包：`cd app && npm run dist`（electron-builder NSIS，输出 `app/release/`）。
+安装包：`cd app && npm run dist`（electron-builder NSIS，输出 `app/release/`）。**当前机器打包会卡住，暂无可用安装包**；日常使用 `bighub.bat`。
 
 ---
 
@@ -28,8 +28,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 |---|---|---|
 | electron-vite 工程，`npm run dev` 开窗 | 运行 `npm run dev`；看到侧栏 + 主区布局 | 已验证（dev 实机运行；生产构建与打包产物另测） |
 | 托盘 + 关闭到托盘 + 单实例锁 | 关窗后进程仍在；托盘菜单可唤回；二次启动不产生第二个实例 | 已验证（实机：关闭到托盘后进程常驻；第二实例 exit 0 且首实例存活） |
-| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取 `%APPDATA%\Bighub\service.json` 的 port/token：<br>`curl -H "x-bighub-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"bighub","version":"0.1.0",...}` | 已验证（打包产物：ping 200 返回 version；`/api/status` 带令牌 ok；无令牌 401） |
-| 渲染层侧栏 + 主区空布局 | 界面骨架可见 | 已验证（gui-dev 逐屏截图核验；`npm run build` 渲染层产物 55 modules / 771kB JS / 39kB CSS） |
+| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取 `%APPDATA%\Bighub\service.json` 的 port/token：<br>`curl -H "x-bighub-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"bighub","version":"0.1.0",...}` | 历史已验证（当时有打包产物；当前安装包不可用，见 §4；未打包版本同样可用） |
+| 渲染层侧栏 + 主区空布局 | 界面骨架可见 | 已验证（gui-dev 逐屏截图核验；最新构建 main 287 kB / preload 1.2 kB / renderer 778 kB JS + 50 kB CSS） |
 
 ### M1 · 设置与凭据
 
@@ -47,8 +47,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
 | relay 模板（workflow + main + kinds/doctor） | `npm run test:relay` | 已验证（60/60） |
-| 四步部署：建库 → 上传 → 写 secret → 自检 | `unit.platform.relaydeploy`（假 GitHub）+ `e2e.doctor.test`（本机真 relay）+ 真实账号 | **已验证**：`kaikaiiiiiii/bighub-relay`（master，commit `e776c82`）部署成功 |
-| 自检结果显示在设置里 | 设置 → 替身 → 最近自检（时间/版本/结论） | **已验证**：真实 run [45002437262](https://github.com/kaikaiiiiiii/bighub-relay/actions/runs/45002437262) `conclusion=success`，`lastSelfCheck={ok:true,version:'1',schema:1}` |
+| 四步部署：建库 → 上传 → 写 secret → 自检 | `unit.platform.relaydeploy`（假 GitHub）+ `e2e.doctor.test`（本机真 relay）+ 真实账号 | **已验证**：`kaikaiiiiiii/bighub-relay`（master，commit `5b8ae3d`）部署/升级成功 |
+| 自检结果显示在设置里 | 设置 → 替身 → 最近自检（时间/版本/结论） | **已验证**：真实 run [45017160326](https://github.com/kaikaiiiiiii/bighub-relay/actions/runs/45017160326) `conclusion=success`，annotations 为空（`actions/checkout@v5`） |
 
 > 真部署需要：PAT 具备建库/写替身库/写 secret/Actions 权限（设置页逐项提示）；OD 已授权。部署完成后 APP 自动发一次 `doctor` 自检。
 
@@ -56,11 +56,11 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
-| 对象索引读写（`index.json`） | 添加对象 → 重启 → 列表仍在；`unit.engine.objectStore` | 已验证（单测；索引原子写 + 损坏回退） |
+| 对象索引读写（`index.json`） | 添加目录 → 重启 → 列表仍在；`unit.engine.objectStore` | 已验证（单测；索引原子写 + 损坏回退） |
 | 添加本地仓库 | 本地库右下角「＋ 添加目录」→ 选择含 `.git` 的目录 → 自动按 git 仓库出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addDirectory；e2e 覆盖） |
 | 添加目录自动识别 `.git` | 添加对话框只填路径：普通目录 → `kind=dir,target=null`；含 `.git` → `kind=repo`；详情里可 `git init` 转为 repo | 已验证（`e2e.publish` add-directory 测试 + 真实临时目录 UI 添加/初始化） |
-| 普通目录发布目标 | 发布对话框在无 target 时填 owner/repo/ref，可勾选创建私有/公开仓库；已有 target 只显示覆盖/追加 | 已验证（UI 截图与字段检查；未真实建库/发布） |
-| 代码库卡片网格 + 属性抽屉 | 左侧「本地库」→ 圆角卡片网格（名称大字、图标+远端小字、多个 remote 显示“多个远端”）；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置；检测到 booklet/Bighub 的多个 remote） |
+| 普通目录发布目标 | 发布对话框在无 target 时填 owner/repo/ref，可勾选创建私有/公开仓库；已有 target 只显示覆盖/追加 | 已验证（`e2e.publish` 配置目标并入队 snapshot；UI 字段检查；真实新建仓库未执行） |
+| 本地库卡片网格 + 属性抽屉 | 左侧「本地库」→ 圆角卡片网格（名称大字、图标+远端小字、多个 remote 显示“多个远端”）；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置；检测到 booklet/Bighub 的多个 remote） |
 | Github 代码库缓存 + 每日自动更新 | 左侧「Github 代码库」→ 首次无缓存显示获取入口 → 刷新 icon 拉取 34 个仓库 → 重启后直接显示缓存；设置勾选每日自动更新；点击仓库打开属性抽屉删除远端仓库 | 已验证（真实 PAT 拉取 34 个仓库并写入 config；刷新/缓存/详情抽屉截图；删除按钮确认文字校验） |
 | 本地远端列表 + 双向跳转 | 本地库 miscJar 详情显示全部 remote URL；出现「跳到远端」→ GitHub MiscJar 详情出现「跳到本地」→ 跳回本地；Bighub 多 remote 列表完整 | 已验证（真实本机对象；CDP 往返切换、remote 行数/URL 检查） |
 | 工作目录扫描（遇 `.git` 剪枝） | 设置工作目录 → 空状态「扫描工作目录」→ 候选列表；`unit.engine.scanner` | 已验证（单测 D34 剪枝/嵌套/linked worktree；gui-dev 实机对话框） |
@@ -71,7 +71,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
 | 生成区间 bundle（base..HEAD） | `e2e.push.test`：任务目录内出现 `payload/bundle.bundle`，可被 `git bundle verify` | 已验证（自动） |
-| 打包 zip（实现为 tar）+ 上传（Graph 上传会话） | `e2e.push.test`：假 Graph 收到 `in/<txn>.tar`，分块上传 + sha256 一致（`unit.platform.graph`） | 已验证（自动） |
+| 打包 tar + 上传（Graph 上传会话） | `e2e.push.test`：假 Graph 收到 `in/<txn>.tar`，分块上传 + sha256 一致（`unit.platform.graph`） | 已验证（自动） |
 | `workflow_dispatch` + 拿 run id | `e2e.push.test`：假 GitHub 收到 dispatch，任务记录 runId/runUrl 落库 | 已验证（自动） |
 | 替身取包 → 浅取基点 → 应用 → `--force-with-lease` 推送 | `e2e.push.test`：真 relay 子进程把裸库 main 推到本地 HEAD；`test:relay` 单独覆盖 push kind | 已验证（自动，60/60 relay tests） |
 | APP 轮询 run + 比对远端 ref → 判定完成 | `e2e.push.test`：任务 state=done、object.bases 更新、OD 包清理 | 已验证（自动） |
@@ -81,7 +81,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 1. 设置里填 PAT（推送/派发/配密/建库） → 全部已覆盖；
 2. OneDrive 授权；
 3. 设置 → 替身 → 部署 → 最近自检 正常；
-4. 添加本地仓库 → 探测（显示 领先 1）→ 推；
+4. 添加本地目录（含 `.git`，会自动识别为仓库）→ 探测（显示 领先 1）→ 推；
 5. 任务中心出现 → 上传 → 排队 → 执行 → 已推送；
 6. 打开 GitHub 仓库确认提交存在；APP 中对象状态变为 一致。
 > 这一步依赖真实网络与凭据，交付环境无法自动执行；其余链路已由 e2e 覆盖。
@@ -106,6 +106,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | push 预检（已一致/分叉） | `e2e.push.test.ts` | 不产生 run/包；分叉报 `diverged` 且提示先拉取 |
 | fetch/pull | `e2e.fetch.test.ts` | tracking ref 更新、当前分支 merge、out 包清理 |
 | snapshot 发布（mirror/overlay、确定性提交） | `e2e.publish.test.ts` | 目标树一致；同内容两次同 SHA |
+| 添加目录 / 后配发布目标 | `e2e.publish.test.ts` | `.git` 自动识别 kind；`initLocalGit` 转 repo；`publishDirectory` 配置 target 并入队 snapshot |
 | doctor 自检 | `e2e.doctor.test.ts` | 结果包 status ok、relay 版本/schema 写回、selfcheck ok |
 
 ---
@@ -116,22 +117,23 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 - 真实 OD 吞吐/配额、Actions 排队延迟未做实测（D61：先做 APP）。
 - 首次全量 clone 未做体积预警（U11）。
 - `kg` CLI 属 P2（本地 HTTP 契约已就绪）。
-- 安装包体积未优化；仅 Windows 目标。
+- **安装包当前不可用**：`npm run dist` 在本机 electron-builder 打包阶段卡住；`app/release/` 已清理，目前通过 `bighub.bat` 运行未打包版本。
+- 仅 Windows 目标。
 
 ---
 
-## 5. 交付验证记录（2026-11-20 本机实测）
+## 5. 交付验证记录（最新 2026-11-22）
 
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **112 tests / 112 pass / 0 fail**（约 10s，含 6 个 e2e：真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
-| 替身测试 | `cd app && npm run test:relay` | **60 tests / 60 pass / 0 fail**（约 20s，零依赖 node:test） |
-| 构建 | `cd app && npm run build` | main 275.13 kB / preload 1.26 kB / renderer 771.72 kB JS + 39.41 kB CSS，全部成功 |
-| 安装包 | `cd app && npm run dist` | `app/release/Bighub Setup 0.1.0.exe`（115.8 MB，NSIS，x64，未签名）+ `win-unpacked/` |
-| 打包产物运行 | `app/release/win-unpacked/Bighub.exe --minimized` | 进程常驻；`/api/ping` → `{"name":"bighub","version":"0.1.0","pid":...}`；`/api/status` 带令牌 ok、无令牌 401；数据目录 `%APPDATA%\Bighub`（config.json/service.json/logs/packages/runtime 分离） |
-| 单实例锁 | 启动第二个 `Bighub.exe --minimized` | 第二实例 0 退出，首实例存活 |
-| 稳定性复跑 | e2e 全套 ×3、publish×10 | 全绿（曾修复的 Windows 并发原子写 EPERM 已回归测试覆盖） |
-| 清理 | 验证后删除临时 `%APPDATA%\Bighub` 与 `.tmp/` | 无残留进程/端口/临时目录 |
+| 内核单测 + 端到端 | `cd app && npm test` | **118 tests / 118 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 替身测试 | `cd app && npm run test:relay` | **60 tests / 60 pass / 0 fail**（零依赖 node:test） |
+| 构建 | `cd app && npm run build` | main 287.43 kB / preload 1.23 kB / renderer 778.34 kB JS + 50.26 kB CSS，全部成功 |
+| 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
+| 未打包运行 | `electron .`（或 `bighub.bat`） | 进程常驻；`/api/ping` 返回版本；GUI 已重启到最新构建 |
+| 单实例锁 | 启动第二个实例 | 第二实例 0 退出，首实例存活 |
+| 稳定性复跑 | e2e 全套 ×3、publish×10 | 全绿（Windows 并发原子写 EPERM 已回归覆盖） |
+| 清理 | 验证后删除临时目录 | 无残留测试对象/临时目录 |
 
-> 仍属**人工/真实凭据**才能完成的最后一步：按 §1 M4 的「真实凭据下的最终验收」把某个真实仓库推上去（需 GitHub PAT、OneDrive OAuth、替身库部署）。自动化已覆盖同一条链路的全部逻辑分支。
+> 历史记录：2026-11-20 曾用 electron-builder 产出 NSIS 安装包并通过打包产物 ping 验证；该产物已随 `app/release/` 清理，当前交付方式为 `bighub.bat`。

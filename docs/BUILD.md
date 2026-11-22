@@ -2,6 +2,8 @@
 
 > 本文定义**实现阶段的技术选型、仓库结构、里程碑与验收标准**。
 > 前提：先做 APP，能用了再谈实测与优化（D61）。P1 的唯一目标——**以用户视角把一个真实仓库推上去**。
+>
+> **状态更新（2026-11-22）**：实现已超出下方初始边界——fetch/pull、snapshot、export、clone 均已落地；本地库与 Github 代码库分开；添加目录按 `.git` 自动识别，发布目标移到详情面板（D62 / P24）；relay workflow 使用 `actions/checkout@v5`。
 
 ---
 
@@ -9,10 +11,10 @@
 
 | 做 | 不做 |
 |---|---|
-| GUI 触发的端到端 push | 命令行 `kg`（推迟到 P2） |
-| 设置面板（PAT / OD / 替身） | 发布类任务（snapshot） |
-| 索引、首屏、探测 | 导出（export） |
-| 单仓库、单分支、单任务 | 并发、多账号、通知、深色模式 |
+| GUI 触发的 push / fetch / pull / snapshot / export | 命令行 `kg`（推迟到 P2） |
+| 设置面板（PAT / OD / 替身 / 工作目录 / Github 缓存） | LFS、submodule |
+| 索引、首屏、探测、对账、远端仓库浏览 | 并发、多账号、通知进阶、深色模式 |
+| 单仓库、单分支、单任务（v1） | 安装包（当前打包受阻，见 ACCEPTANCE §4） |
 
 ---
 
@@ -41,29 +43,32 @@
 
 ```
 Bighub/
-├── DECISIONS.md / DESIGN.md / FUNCTIONS.md / GUI.md / RELAY.md / BUILD.md
+├── AGENTS.md                     工程约定
+├── docs/                         DECISIONS / DESIGN / FUNCTIONS / GUI / RELAY / BUILD / IMPLEMENTATION / ACCEPTANCE
 │
 ├── app/                          Electron 应用
 │   ├── package.json
 │   ├── electron.vite.config.ts
 │   └── src/
-│       ├── main/                 主进程：窗口、托盘、生命周期、本地服务
+│       ├── main/                 主进程：窗口、托盘、生命周期、IPC
 │       │   ├── index.ts
 │       │   ├── tray.ts
-│       │   └── http.ts           kg 与渲染层的入口
+│       │   └── ipc.ts
 │       ├── core/                 服务内核（不依赖 Electron，可单独测试）
 │       │   ├── config/           设置与索引的读写
 │       │   ├── credentials/      safeStorage 封装
-│       │   ├── github/           API 客户端（含 dispatch、run 查询）
+│       │   ├── github/           API 客户端（含 dispatch、run 查询、仓库列表）
 │       │   ├── onedrive/         Graph 客户端（上传会话、下载、列目录）
-│       │   ├── relay/            替身部署与自检
-│       │   ├── objects/          对象索引（仓库 / 发布目录）
+│       │   ├── relaydeploy/      替身部署与自检
+│       │   ├── objects/          对象索引（git 仓库 / 普通目录）
 │       │   ├── tasks/            任务引擎：打包 → 上传 → dispatch → 轮询 → 对账
-│       │   └── kinds/            APP 侧的四种任务处理
+│       │   │   └── kinds/        APP 侧的四种任务处理
+│       │   └── services/         BighubService（唯一状态源）+ 本地 HTTP server
 │       ├── preload/              IPC 桥
-│       └── renderer/             React 界面
-│           ├── screens/          主窗口 / 设置 / 任务中心
-│           └── components/       列表行、状态徽标、任务条
+│       ├── shared/               IPC 契约
+│       └── renderer/             React 界面（本地库 / Github 代码库 / 任务中心 / 设置）
+│           ├── screens/
+│           └── components/
 │
 └── relay/                        替身模板（整目录推到用户的替身库）
     ├── .github/workflows/kg.yml
@@ -119,7 +124,7 @@ Bighub/
 | 任务 | 验收 |
 |---|---|
 | 对象索引读写 | 重启后列表仍在 |
-| 添加本地仓库（自动登记） | 列表出现该仓库 |
+| 添加目录（自动识别 `.git`） | 含 `.git` 的目录成为 git 仓库，普通目录成为可发布对象 |
 | 工作目录扫描（遇 `.git` 剪枝） | 扫出候选目录 |
 | 探测（API 读 refs）+ 状态徽标 | 显示"领先 1 / 远端有更新 / 未知" |
 
@@ -128,7 +133,7 @@ Bighub/
 | 任务 | 验收 |
 |---|---|
 | 生成区间 bundle（`base..HEAD`） | 本地得到 bundle 文件 |
-| 打包 zip + 上传（Graph 上传会话） | OD 上能看到 `in/<txn>.zip` |
+| 打包 tar + 上传（Graph 上传会话） | OD 上能看到 `in/<txn>.tar` |
 | `workflow_dispatch` 触发，拿到 `workflow_run_id` | 返回里含 run id |
 | 替身：取包 → 浅取基点 → 应用 → `--force-with-lease` 推送 | run 结论为 success |
 | APP 轮询 run + 比对远端 ref → 判定完成 | 界面显示"已推送" |
@@ -146,7 +151,7 @@ Bighub/
 | 2 | `workflow_dispatch` 返回 run id 依赖 API 版本头 | M2 时先手动验证一次 |
 | 3 | **Windows 上 `kg` 没有 stdout**（GUI 子系统程序） | P2 再解决；P1 不出 `kg`，全部走 GUI |
 | 4 | 区间 bundle 需要基点，`depth` 浅取未验证 | 先实现；失败时降级为全量 clone |
-| 5 | Electron 安装包体积 | 不优化，能装就行 |
+| 5 | electron-builder 在当前 Windows 打包卡住 | 暂不产出安装包，用 `bighub.bat` 运行未打包版本；后续单独排查 |
 
 第 3 条是推迟 `kg` 的真正原因：Electron 是 GUI 子系统，从 cmd 启动拿不到 stdout。要么给 `kg` 单独做一个可执行文件，要么想办法 attach 控制台——这本身是 P2 的一个设计题，不该拖进 P1。
 

@@ -20,7 +20,7 @@
 ```
 
 - **P1 已实现**：单仓库、单分支、单任务的 GUI 端到端 **push**；设置（PAT / OneDrive / 替身部署 / 工作目录）；索引、工作目录扫描、探测与状态徽标；对账（启动对账 + 定时巡检 + 手动刷新）；替身自检。
-- **同架构已实现、界面已接好**：fetch/pull、snapshot（发布目录覆盖/追加）、export、clone 的下行应用与任务引擎；CLI `kg` 属 P2（本地 HTTP 接口已就绪）。
+- **同架构已实现、界面已接好**：fetch/pull、snapshot（普通目录覆盖/追加，可在发布时创建目标仓库）、export、clone 的下行应用与任务引擎；CLI `kg` 属 P2（本地 HTTP 接口已就绪）。
 - **不做**（P1 边界）：并发、多账号、LFS、submodule、通知进阶、深色模式。
 
 设计文档（只读）：[DECISIONS](DECISIONS.md) · [DESIGN](DESIGN.md) · [FUNCTIONS](FUNCTIONS.md) · [GUI](GUI.md) · [RELAY](RELAY.md) · [BUILD](BUILD.md)。
@@ -69,7 +69,7 @@ npm run typecheck    # 主进程 / 内核 / 渲染层
 npm test             # 单测 + e2e（假 GitHub/Graph + 真 git + 真 relay，无需凭据与外网）
 npm run test:relay   # 替身零依赖测试
 npm run build        # 三份构建
-npm run dist         # Windows NSIS 安装包（输出 app/release/）
+npm run dist         # Windows NSIS 安装包（当前机器打包会卡住，见 ACCEPTANCE §4）
 ```
 
 ## 目录
@@ -79,7 +79,7 @@ npm run dist         # Windows NSIS 安装包（输出 app/release/）
 | `app/src/core/` | 服务内核（无 Electron、无运行时 npm 依赖，可 `node --test`） |
 | `app/src/main/` | 主进程：窗口、托盘、IPC、safeStorage 适配 |
 | `app/src/preload/`, `app/src/shared/` | contextBridge 与 IPC 契约 |
-| `app/src/renderer/` | React 界面（五个屏幕，只读快照 + 事件） |
+| `app/src/renderer/` | React 界面（本地库 / Github 代码库 / 任务中心 / 设置 + 属性抽屉，只读快照 + 事件） |
 | `relay/` | 替身模板（零依赖 ESM JS，整目录注入用户自己的替身库） |
 | `app/src/core/testing/` | 假 GitHub / 假 Graph / e2e harness |
 

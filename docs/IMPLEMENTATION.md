@@ -64,8 +64,8 @@ Bighub/
 
 | 文件 | 内容 | 备注 |
 |---|---|---|
-| `config.json` | `AppConfig`（**无凭据**） | 原子写（tmp + rename），带 `schema` |
-| `index.json` | 本地对象索引（git 仓库 / 普通目录） | 原子写 |
+| `config.json` | `AppConfig`（**无凭据**）；`github.repoCache` 保存远端仓库列表缓存与 `fetchedAt`，`github.autoRefreshRepos` 控制每日刷新 | 原子写（tmp + rename），带 `schema` |
+| `index.json` | 本地对象索引（git 仓库 / 普通目录）；仓库记录含 `remoteCount` 与 `remotes` 缓存，普通目录含可选 `target` | 原子写；旧记录启动后补读 remotes |
 | `tasks.json` | 任务记录（输入 + 派生状态快照） | 已完成保留 999 条（D59） |
 | `secrets.json` | 经 `safeStorage` 加密后的密文 | 密钥库后端在 main；内核只认 `SecretBackend` |
 | `service.json` | 本地 HTTP 端口 + 令牌 | 0600；令牌不回传渲染层 |

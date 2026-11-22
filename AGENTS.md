@@ -33,7 +33,7 @@ Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | `core/github/` `onedrive/` `relaydeploy/` | 外部客户端与替身部署 |
 | `core/objects/` `tasks/` `services/` | 索引/探测、任务引擎、`BighubService` 门面与本地 HTTP |
 | `core/testing/` `core/__tests__/` | 假 GitHub / 假 Graph / e2e harness 与测试 |
-| `main/` `preload/` `shared/` `renderer/` | Electron 外壳、IPC 契约、React 五屏界面 |
+| `main/` `preload/` `shared/` `renderer/` | Electron 外壳、IPC 契约、React 界面（本地库 / Github 代码库 / 任务中心 / 设置） |
 
 `relay/`：`.github/workflows/kg.yml` + `relay/{main,crypto,od,git,archive,log}.mjs` + `relay/kinds/*` + `relay/test/*`。
 
@@ -44,7 +44,7 @@ Bighub 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | [`docs/README.md`](docs/README.md) | 项目介绍、快速开始、目录 |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | **决策登记册，最高优先级**（D1–D62） |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
-| [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F35）与失败时用户动作 |
+| [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F33）与失败时用户动作 |
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
 | [`docs/RELAY.md`](docs/RELAY.md) | 替身契约、manifest/status、四种 kind、错误分类 |
 | [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
@@ -64,7 +64,7 @@ npm run typecheck
 npm test             # 内核单测 + e2e（118 项）
 npm run test:relay   # 替身测试（60 项）
 npm run build        # 三份构建（out/）
-npm run dist         # Windows NSIS 安装包（app/release/）
+npm run dist         # Windows NSIS 安装包（当前机器打包会卡住；见 docs/ACCEPTANCE.md §4）
 ```
 
 直接进 app 亦可：`cd app && npm test` 等。首次 `npm install` 在 `app/` 下执行（根目录没有依赖）。

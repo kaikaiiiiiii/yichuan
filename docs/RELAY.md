@@ -37,7 +37,7 @@
 
 **零依赖**：只用 Node 内置模块（`node:crypto`、`node:fs`、`node:child_process`）+ 全局 `fetch`。不引入任何 npm 包——替身跑在别人看不见的地方，少一个依赖就少一个投毒面。
 
-**打包格式**：zip，两侧都用系统工具处理（runner 有 `unzip`/`zip`；APP 侧用系统自带能力）。若两侧工具行为出现不一致，改用 tar。
+**打包格式**：tar（系统 `tar`；Windows 10+ 的 `bsdtar` 与 runner 的 GNU tar 行为一致）。早期设计里的 zip 已按 BUILD P1 统一为 tar。
 
 ---
 
@@ -51,12 +51,13 @@ on:
       task:
         description: 'task manifest (json)'
         required: true
+        type: string
 permissions:
   contents: read
-timeout-minutes: 350
-```
-
-```yaml
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v5
       - run: node relay/main.mjs
@@ -65,9 +66,11 @@ timeout-minutes: 350
           KG_KEY: ${{ secrets.KG_KEY }}
 ```
 
-`actions/checkout@v5` runs on the Node 24 action runtime; `@v4` triggers the
-"Node.js 20 is deprecated" annotation on GitHub-hosted runners. Replace an
-already-deployed relay with 设置 → 替身 → 升级 so the repo picks up this workflow.
+`timeout-minutes` must be under the job, not at the workflow top level; a top-level
+`timeout-minutes` makes the workflow invalid. `actions/checkout@v5` runs on the
+Node 24 action runtime; `@v4` triggers the "Node.js 20 is deprecated" annotation
+on GitHub-hosted runners. Replace an already-deployed relay with 设置 → 替身 →
+升级 so the repo picks up this workflow.
 
 **为什么只有一个输入**：`workflow_dispatch` 的输入必须在 workflow 里声明，每加一个字段就要改 workflow 文件。用一个 JSON blob 承载整份清单，替身的接口就不会随任务字段变化而变化。
 
@@ -126,7 +129,7 @@ already-deployed relay with 设置 → 替身 → 升级 so the repo picks up th
      git bundle create out.bundle ^<base> <ref>
    否则：
      git bundle create out.bundle <ref>     ← 全量
-4. 打包 out.zip（bundle + status.json + log.txt）
+4. 打包 out.tar（bundle + status.json + log.txt）
 5. 上传到 od.out
 ```
 
@@ -154,8 +157,8 @@ already-deployed relay with 设置 → 替身 → 升级 so the repo picks up th
 ```
 1. 解封 credential 与 od.token
 2. git clone --bare <url> work
-3. git archive --format=zip <ref> -o files.zip
-4. 打包 out.zip（files.zip + status.json + log.txt）
+3. git archive --format=tar <ref> -o files.tar
+4. 打包 out.tar（files.tar + status.json + log.txt）
 5. 上传到 od.out
 ```
 
