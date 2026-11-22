@@ -13,6 +13,7 @@ import type {
   CreateTaskRequest,
   DoctorReport,
   GithubRepo,
+  GithubRepoCache,
   ObjectRecord,
   PermissionItem,
   PermissionReport,
@@ -27,7 +28,7 @@ import type {
 
 /** Full editable settings (no secrets; values only). */
 export interface SettingsView {
-  github: { apiBase: string; user: string | null }
+  github: { apiBase: string; user: string | null; autoRefreshRepos: boolean }
   onedrive: { tenant: string; account: string | null; authorizedAt: number | null }
   relay: {
     owner: string | null
@@ -140,6 +141,8 @@ export interface BighubService {
   addDir(request: AddDirRequest): Promise<ObjectRecord>
   /** List `owner/repo` candidates from the account (D27). */
   listRemoteRepos(): Promise<GithubRepo[]>
+  /** Fetch `GET /user/repos` and persist the local cache used by the UI. */
+  refreshRemoteRepos(): Promise<GithubRepoCache>
   /** Register a remote repository without cloning (index source D27). */
   addRemoteRepo(owner: string, repo: string, localPath?: string): Promise<ObjectRecord>
   removeObject(id: string): Promise<void>

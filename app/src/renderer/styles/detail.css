@@ -164,6 +164,55 @@
   font-weight: 400;
 }
 
+/* ---- GitHub repo property drawer --------------------------------------- */
+
+.github-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 18px;
+  margin: 0;
+}
+
+.github-meta dt {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.github-meta dd {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.github-danger {
+  border-color: rgba(192, 40, 28, 0.25);
+}
+
+.github-danger-confirm {
+  display: block;
+  margin-top: 14px;
+}
+
+.github-danger-confirm code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.github-danger .form-row {
+  margin-top: 8px;
+}
+
+@media (max-width: 520px) {
+  .github-meta {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---- task timeline ------------------------------------------------------ */
 
 .timeline {

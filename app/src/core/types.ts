@@ -317,6 +317,12 @@ export interface GithubRepo {
   permissions: { push: boolean; pull: boolean; admin: boolean } | null
 }
 
+/** Locally cached `GET /user/repos` result; rendered without hitting GitHub. */
+export interface GithubRepoCache {
+  fetchedAt: number
+  repos: GithubRepo[]
+}
+
 export interface GitRef {
   ref: string
   sha: string
@@ -482,6 +488,10 @@ export interface GithubConfig {
   user: GithubUser | null
   /** Last permission probe result (D43). */
   permissions: PermissionState[]
+  /** Refresh the cached repository list at most once per day. */
+  autoRefreshRepos: boolean
+  /** Last `GET /user/repos` snapshot; never contains credentials. */
+  repoCache: GithubRepoCache | null
 }
 
 export interface OnedriveConfig {
@@ -631,7 +641,7 @@ export interface AppSnapshot {
     relay: boolean
     workspace: boolean
   }
-  github: { user: GithubUser | null }
+  github: { user: GithubUser | null; autoRefreshRepos: boolean; remoteRepos: GithubRepoCache | null }
   onedrive: { account: { id: string; displayName: string; email: string | null } | null; authorizedAt: number | null }
   relay: RelaySummary
   workspace: { root: string | null }
@@ -672,5 +682,5 @@ export interface SettingsPatch {
   notifications?: { enabled: boolean }
   advanced?: Partial<AdvancedConfig>
   relay?: { owner?: string; repo?: string; branch?: string; visibility?: 'public' | 'private' }
-  github?: { apiBase?: string }
+  github?: { apiBase?: string; autoRefreshRepos?: boolean }
 }

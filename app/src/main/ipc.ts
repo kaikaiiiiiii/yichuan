@@ -107,6 +107,8 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.addDir(args[0] as AddDirRequest)
     case 'listRemoteRepos':
       return service.listRemoteRepos()
+    case 'refreshRemoteRepos':
+      return service.refreshRemoteRepos()
     case 'addRemoteRepo':
       return service.addRemoteRepo(args[0] as string, args[1] as string, args[2] as string | undefined)
     case 'removeObject':

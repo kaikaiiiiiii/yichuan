@@ -1,0 +1,134 @@
+/**
+ * Property drawer for one GitHub repository.
+ *
+ * This is a *remote* record (not a local object): it can be opened from the
+ * GitHub library cache and its destructive action is deleting the repository
+ * on GitHub.
+ */
+
+import { useState } from 'react'
+import type { GithubRepo } from '../../core/types'
+import { api, openExternal } from '../api'
+import { useApp } from '../state'
+
+function GithubMark({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.46-.15.46-.33v-1.16c-1.89.41-2.29-.91-2.29-.91-.31-.79-.76-1-.76-1-.62-.42.05-.41.05-.41.68.05 1.04.7 1.04.7.61 1.04 1.6.74 1.99.57.06-.44.24-.74.43-.91-1.51-.17-3.1-.75-3.1-3.35 0-.74.26-1.35.7-1.82-.07-.17-.3-.86.07-1.8 0 0 .57-.18 1.87.7a6.5 6.5 0 0 1 3.4 0c1.3-.88 1.87-.7 1.87-.7.37.94.14 1.63.07 1.8.44.47.7 1.08.7 1.82 0 2.61-1.59 3.18-3.11 3.35.25.21.47.62.47 1.25v1.85c0 .18.12.39.47.33A6.8 6.8 0 0 0 8 1.2Z" />
+    </svg>
+  )
+}
+
+export function GithubRepoDetailScreen({
+  repo,
+  onClose,
+  onDeleted
+}: {
+  repo: GithubRepo
+  onClose: () => void
+  onDeleted: () => void
+}) {
+  const app = useApp()
+  const [confirm, setConfirm] = useState('')
+  const canDelete = confirm.trim() === repo.fullName && !app.busy.has('删除远端仓库')
+
+  const remove = (): void => {
+    if (!canDelete) return
+    void app
+      .run('删除远端仓库', async () => {
+        await api.deleteRemoteRepo(repo.owner, repo.name)
+        return true
+      })
+      .then((done) => {
+        if (!done) return
+        app.toast(`已请求删除 ${repo.fullName}。`)
+        onDeleted()
+      })
+  }
+
+  return (
+    <section className="screen github-detail">
+      <header className="screen-header detail-header">
+        <div className="detail-title-block">
+          <div className="detail-title-row">
+            <span className="detail-kind-icon detail-kind-icon--repo">
+              <GithubMark />
+            </span>
+            <h1 className="screen-title">{repo.name}</h1>
+            <span className={`repo-visibility${repo.private ? ' is-private' : ''}`}>
+              {repo.private ? '私有' : '公开'}
+            </span>
+          </div>
+          <p className="screen-subtitle">
+            <span className="mono">{repo.fullName}</span>
+            <span className="dot">·</span>
+            <span>默认分支 {repo.defaultBranch ?? '—'}</span>
+          </p>
+        </div>
+        <div className="header-actions">
+          <button type="button" className="btn" onClick={() => void openExternal(repo.htmlUrl)}>
+            在 GitHub 打开
+          </button>
+          <button type="button" className="icon-btn detail-close" title="关闭详情（Esc）" aria-label="关闭详情" onClick={onClose}>
+            ×
+          </button>
+        </div>
+      </header>
+
+      <section className="card">
+        <header className="card-head">
+          <h2>仓库信息</h2>
+        </header>
+        <dl className="github-meta">
+          <div>
+            <dt>完整名称</dt>
+            <dd className="mono">{repo.fullName}</dd>
+          </div>
+          <div>
+            <dt>可见性</dt>
+            <dd>{repo.private ? '私有仓库' : '公开仓库'}</dd>
+          </div>
+          <div>
+            <dt>默认分支</dt>
+            <dd className="mono">{repo.defaultBranch ?? '—'}</dd>
+          </div>
+          {repo.permissions ? (
+            <div>
+              <dt>权限</dt>
+              <dd>
+                {repo.permissions.admin ? '管理员' : repo.permissions.push ? '可推送' : '只读'}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </section>
+
+      <section className="card github-danger">
+        <header className="card-head">
+          <h2>删除远端仓库</h2>
+        </header>
+        <p className="muted">
+          直接调用 GitHub API 删除这个仓库。本地库里的同名对象不会自动移除；如果还要继续使用它，请先重新创建远端仓库。
+        </p>
+        <p className="danger-warning">静态警告：仓库删除后无法恢复，且会影响所有协作者。</p>
+        <label className="form-label github-danger-confirm">
+          输入 <code>{repo.fullName}</code> 确认
+        </label>
+        <div className="form-row">
+          <input
+            className="input"
+            type="text"
+            value={confirm}
+            placeholder={repo.fullName}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => setConfirm(event.target.value)}
+          />
+          <button type="button" className="btn btn-danger" disabled={!canDelete} onClick={remove}>
+            {app.busy.has('删除远端仓库') ? '删除中…' : '删除仓库'}
+          </button>
+        </div>
+      </section>
+    </section>
+  )
+}

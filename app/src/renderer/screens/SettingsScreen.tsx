@@ -1,9 +1,10 @@
 /**
  * Screen 5 — 设置 (GUI.md §6).
  *
- * Sections in this order: 账号 / OneDrive / 替身 / 工作目录 / 通知 / 诊断 /
- * 危险区域. One-time configuration lives here (no wizard, D57); every failure is
- * surfaced in the global error banner and points at the section that owns it.
+ * Sections in this order: 账号 / Github 代码库 / OneDrive / 替身 / 工作目录 /
+ * 通知 / 诊断 / 危险区域. One-time configuration lives here (no wizard, D57);
+ * every failure is surfaced in the global error banner and points at the section
+ * that owns it.
  *
  * Dangerous operations require typed confirmation and carry a static warning
  * (D56); they do not try to enumerate what would be deleted.
@@ -36,7 +37,6 @@ export function SettingsScreen() {
   const [selfCheck, setSelfCheck] = useState<SelfCheckResult | null>(relay.lastSelfCheck)
   const [doctor, setDoctor] = useState<DoctorReport | null>(null)
   const [clearInput, setClearInput] = useState('')
-  const [deleteRepoInput, setDeleteRepoInput] = useState('')
 
   useEffect(() => {
     setWorkspaceDraft(snapshot.workspace.root ?? '')
@@ -147,6 +147,14 @@ export function SettingsScreen() {
     })
   }
 
+  const toggleGithubAutoRefresh = (enabled: boolean): void => {
+    void app
+      .run('保存 GitHub 自动更新', () => api.updateSettings({ github: { autoRefreshRepos: enabled } }))
+      .then((settings) => {
+        if (settings) void app.reload()
+      })
+  }
+
   // ---- diagnostics --------------------------------------------------------
   const runDoctor = (): void => {
     void app.run('运行诊断', () => api.runDoctor()).then((result) => {
@@ -167,27 +175,6 @@ export function SettingsScreen() {
       if (result) {
         setClearInput('')
         app.toast(`已清空 OneDrive 任务包（${result.removed} 个）。`)
-        void app.reload()
-      }
-    })
-  }
-
-  const deleteRemoteRepo = (): void => {
-    const value = deleteRepoInput.trim()
-    const slash = value.indexOf('/')
-    if (slash <= 0 || slash === value.length - 1) {
-      app.notifyError(new Error('请输入 owner/repo 形式的仓库名，例如 me/old-repo。'))
-      return
-    }
-    const owner = value.slice(0, slash)
-    const repo = value.slice(slash + 1)
-    void app.run('删除远端仓库', async () => {
-      await api.deleteRemoteRepo(owner, repo)
-      return true
-    }).then((done) => {
-      if (done) {
-        setDeleteRepoInput('')
-        app.toast(`已请求删除 ${owner}/${repo}。`)
         void app.reload()
       }
     })
@@ -313,6 +300,26 @@ export function SettingsScreen() {
             </div>
           ) : null}
         </div>
+      </SettingsSection>
+
+      {/* GitHub 代码库 ------------------------------------------------------ */}
+      <SettingsSection
+        title="Github 代码库"
+        desc="GitHub 仓库列表缓存在本机；打开 Github 代码库时直接使用缓存，只有刷新或自动更新才访问 GitHub。"
+      >
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={snapshot.github.autoRefreshRepos}
+            onChange={(event) => toggleGithubAutoRefresh(event.target.checked)}
+          />
+          <span>每天自动更新远端仓库列表</span>
+        </label>
+        <p className="form-hint">
+          {snapshot.github.remoteRepos
+            ? `上次缓存：${formatRelativeTime(snapshot.github.remoteRepos.fetchedAt, now)} · ${snapshot.github.remoteRepos.repos.length} 个仓库`
+            : '尚未缓存远端仓库；打开 Github 代码库后点刷新获取。'}
+        </p>
       </SettingsSection>
 
       {/* OneDrive ----------------------------------------------------------- */}
@@ -514,34 +521,6 @@ export function SettingsScreen() {
               onClick={clearAppFolder}
             >
               清空
-            </button>
-          </div>
-        </div>
-
-        <div className="danger-item">
-          <div>
-            <h3>删除远端仓库</h3>
-            <p className="muted">
-              直接调用 GitHub API 删除仓库，与 OneDrive 无关。能否生效取决于 PAT 是否具备删除权限。
-            </p>
-            <p className="danger-warning">静态警告：仓库删除后无法恢复。</p>
-          </div>
-          <div className="danger-form">
-            <input
-              className="input"
-              type="text"
-              value={deleteRepoInput}
-              placeholder="owner/repo"
-              spellCheck={false}
-              onChange={(event) => setDeleteRepoInput(event.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-sm btn-danger"
-              disabled={deleteRepoInput.trim().length === 0 || app.busy.has('删除远端仓库')}
-              onClick={deleteRemoteRepo}
-            >
-              删除
             </button>
           </div>
         </div>

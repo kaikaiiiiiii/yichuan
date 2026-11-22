@@ -15,6 +15,7 @@ import type { RendererError } from './api'
 export type View =
   | { kind: 'objects' }
   | { kind: 'object'; id: string }
+  | { kind: 'github'; repo?: string }
   | { kind: 'task-center' }
   | { kind: 'settings' }
 
@@ -54,6 +55,7 @@ export interface AppContextValue {
   /** Short success toast ("日志已导出到 …"). */
   toast(message: string): void
   openObject(id: string): void
+  openGithubRepo(fullName: string): void
   openTaskCenter(): void
   openSettings(): void
   /** Open the "添加对象" dialog (sidebar + empty state entry). */

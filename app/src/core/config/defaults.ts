@@ -42,7 +42,9 @@ export function defaultConfig(overrides: DefaultConfigOverrides = {}): AppConfig
     github: {
       apiBase: overrides.apiBase ?? 'https://api.github.com',
       user: null,
-      permissions: []
+      permissions: [],
+      autoRefreshRepos: false,
+      repoCache: null
     },
     onedrive: {
       // D15/P16: the developer-owned shared app id is baked into the build and

@@ -105,6 +105,7 @@ export const api = {
   addRepo: (request: AddRepoRequest) => invoke('addRepo', request),
   addDir: (request: AddDirRequest) => invoke('addDir', request),
   listRemoteRepos: () => invoke('listRemoteRepos'),
+  refreshRemoteRepos: () => invoke('refreshRemoteRepos'),
   addRemoteRepo: (owner: string, repo: string, localPath?: string) =>
     invoke('addRemoteRepo', owner, repo, localPath),
   removeObject: (id: string) => invoke('removeObject', id),

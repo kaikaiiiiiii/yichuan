@@ -130,6 +130,7 @@ export interface IpcMethodMap {
   addRepo: { params: [request: AddRepoRequest]; result: ObjectRecord }
   addDir: { params: [request: AddDirRequest]; result: ObjectRecord }
   listRemoteRepos: { params: []; result: GithubRepo[] }
+  refreshRemoteRepos: { params: []; result: import('../core/types').GithubRepoCache }
   addRemoteRepo: { params: [owner: string, repo: string, localPath?: string]; result: ObjectRecord }
   removeObject: { params: [id: string]; result: void }
   renameObject: { params: [id: string, name: string]; result: ObjectRecord }
@@ -182,6 +183,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'addRepo',
   'addDir',
   'listRemoteRepos',
+  'refreshRemoteRepos',
   'addRemoteRepo',
   'removeObject',
   'renameObject',

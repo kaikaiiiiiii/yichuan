@@ -23,6 +23,8 @@ test('config defaults: API/OneDrive/relay/advanced values', () => {
   assert.equal(config.github.apiBase, 'https://api.github.com')
   assert.equal(config.github.user, null)
   assert.deepEqual(config.github.permissions, [])
+  assert.equal(config.github.autoRefreshRepos, false)
+  assert.equal(config.github.repoCache, null)
   assert.equal(config.onedrive.tenant, ONEDRIVE_DEFAULTS.tenant)
   assert.equal(config.onedrive.graphBase, 'https://graph.microsoft.com/v1.0')
   assert.equal(config.onedrive.loginBase, 'https://login.microsoftonline.com')

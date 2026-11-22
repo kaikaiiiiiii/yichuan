@@ -66,7 +66,7 @@ export function ObjectsScreen() {
       <section className="library library--empty">
         <header className="library-head">
           <div>
-            <h1 className="screen-title">代码库</h1>
+            <h1 className="screen-title">本地库</h1>
             <p className="screen-subtitle">仓库与发布目录都在这里，按文件夹排列。</p>
           </div>
         </header>
@@ -74,7 +74,7 @@ export function ObjectsScreen() {
           <div className="empty-library-folder" aria-hidden="true">
             <ObjectIcon kind="repo" size={22} />
           </div>
-          <h2 className="empty-title">还没有代码库</h2>
+          <h2 className="empty-title">还没有本地库</h2>
           <p className="empty-subtitle">
             把已有的 git 仓库加进来，或登记一个用来发布的文件夹。未配置的动作会直接报错，并指向设置里的具体分区。
           </p>
@@ -136,7 +136,7 @@ export function ObjectsScreen() {
     <section className="library">
       <header className="library-head">
         <div>
-          <h1 className="screen-title">代码库</h1>
+          <h1 className="screen-title">本地库</h1>
           <p className="screen-subtitle">
             {repoCount} 个 git 仓库 · {dirCount} 个发布目录
           </p>

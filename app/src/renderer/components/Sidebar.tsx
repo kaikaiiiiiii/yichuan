@@ -26,6 +26,14 @@ function TaskIcon() {
   )
 }
 
+function GithubIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.46-.15.46-.33v-1.16c-1.89.41-2.29-.91-2.29-.91-.31-.79-.76-1-.76-1-.62-.42.05-.41.05-.41.68.05 1.04.7 1.04.7.61 1.04 1.6.74 1.99.57.06-.44.24-.74.43-.91-1.51-.17-3.1-.75-3.1-3.35 0-.74.26-1.35.7-1.82-.07-.17-.3-.86.07-1.8 0 0 .57-.18 1.87.7a6.5 6.5 0 0 1 3.4 0c1.3-.88 1.87-.7 1.87-.7.37.94.14 1.63.07 1.8.44.47.7 1.08.7 1.82 0 2.61-1.59 3.18-3.11 3.35.25.21.47.62.47 1.25v1.85c0 .18.12.39.47.33A6.8 6.8 0 0 0 8 1.2Z" />
+    </svg>
+  )
+}
+
 function SettingsIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -38,7 +46,9 @@ function SettingsIcon() {
 export function Sidebar() {
   const { snapshot, view, setView } = useApp()
   const libraryActive = view.kind === 'objects' || view.kind === 'object'
+  const githubActive = view.kind === 'github'
   const activeTasks = snapshot.tasks.filter(isActiveTask).length
+  const githubRepoCount = snapshot.github.remoteRepos?.repos.length ?? 0
 
   return (
     <aside className="sidebar">
@@ -62,8 +72,20 @@ export function Sidebar() {
           aria-current={libraryActive ? 'page' : undefined}
         >
           <LibraryIcon />
-          <span className="sidebar-nav-label">代码库</span>
+          <span className="sidebar-nav-label">本地库</span>
           <span className="sidebar-nav-count sidebar-nav-count--objects">{snapshot.objects.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`sidebar-nav-btn${githubActive ? ' is-active' : ''}`}
+          onClick={() => setView({ kind: 'github' })}
+          aria-current={githubActive ? 'page' : undefined}
+        >
+          <GithubIcon />
+          <span className="sidebar-nav-label">Github 代码库</span>
+          {githubRepoCount > 0 ? (
+            <span className="sidebar-nav-count sidebar-nav-count--github">{githubRepoCount}</span>
+          ) : null}
         </button>
       </nav>
 

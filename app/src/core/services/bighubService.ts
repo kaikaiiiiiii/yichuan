@@ -51,6 +51,7 @@ import type {
   DoctorReport,
   DoctorSection,
   GithubRepo,
+  GithubRepoCache,
   ObjectRecord,
   PermissionItem,
   PermissionReport,
@@ -118,6 +119,7 @@ interface ServiceFile {
 
 const OD_ONEDRIVE_ITEM = 'onedrive.tokens'
 const TOKEN_REFRESH_SKEW_MS = 60_000
+const DAY_MS = 24 * 60 * 60 * 1000
 
 export async function createBighubService(deps: ServiceDeps): Promise<BighubService> {
   const { paths, clock, logger, runner, secretBackend } = deps
@@ -164,6 +166,8 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
   let localInfo: LocalServiceInfo | null = null
   let engine: ReturnType<typeof createTaskEngine> | null = null
   let httpServer: LocalHttpServer | null = null
+  let autoRepoRefreshTimer: NodeJS.Timeout | null = null
+  let lastAutoRepoAttemptAt = 0
   let serviceFile: ServiceFile | null = null
   let deployerInstance: RelayDeployer | null = null
   let disposed = false
@@ -512,7 +516,11 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
         relay: Boolean(cfg.relay.owner && cfg.relay.repo),
         workspace: cfg.workspace.root !== null
       },
-      github: { user: cfg.github.user },
+      github: {
+        user: cfg.github.user,
+        autoRefreshRepos: cfg.github.autoRefreshRepos,
+        remoteRepos: cfg.github.repoCache
+      },
       onedrive: { account: cfg.onedrive.account, authorizedAt: cfg.onedrive.authorizedAt },
       relay: relaySummary(),
       workspace: { root: cfg.workspace.root },
@@ -546,7 +554,11 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
   async function buildSettings(): Promise<SettingsView> {
     const cfg = config()
     return {
-      github: { apiBase: cfg.github.apiBase, user: cfg.github.user?.login ?? null },
+      github: {
+        apiBase: cfg.github.apiBase,
+        user: cfg.github.user?.login ?? null,
+        autoRefreshRepos: cfg.github.autoRefreshRepos
+      },
       onedrive: {
         tenant: cfg.onedrive.tenant,
         account: cfg.onedrive.account?.email ?? cfg.onedrive.account?.displayName ?? null,
@@ -717,6 +729,34 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     if (changed) emit({ type: 'snapshot-changed', reason: 'remote-counts' })
   }
 
+  async function fetchRemoteReposCache(): Promise<GithubRepoCache> {
+    const pat = await requirePat('github.read', '读取 GitHub 仓库列表所需 PAT')
+    const repos = await githubAnonymous(pat).listOwnerRepos()
+    const cache: GithubRepoCache = { fetchedAt: clock.now(), repos }
+    await configStore.update({ github: { repoCache: cache } })
+    return cache
+  }
+
+  /**
+   * Daily cache refresh for the GitHub library. The UI always paints the cache
+   * first; this only runs when the setting is on and the cache is older than a
+   * day (or missing). Failures are logged and retried on the next day window.
+   */
+  async function maybeAutoRefreshRemoteRepos(): Promise<void> {
+    const github = config().github
+    if (!github.autoRefreshRepos) return
+    const now = clock.now()
+    if (github.repoCache && now - github.repoCache.fetchedAt < DAY_MS) return
+    if (now - lastAutoRepoAttemptAt < DAY_MS) return
+    lastAutoRepoAttemptAt = now
+    try {
+      await fetchRemoteReposCache()
+      emit({ type: 'snapshot-changed', reason: 'github-repos-auto-refreshed' })
+    } catch (error) {
+      logger.warn('service', '自动更新 GitHub 仓库列表失败', { error: describeErrorForLog(error) })
+    }
+  }
+
   // --- Task filtering ------------------------------------------------------
 
   function filterTasks(filter?: TaskListFilter): TaskRecord[] {
@@ -779,12 +819,21 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       void hydrateRemoteCounts().catch((error) =>
         logger.warn('service', '读取远端数量失败', { error: describeErrorForLog(error) })
       )
+      void maybeAutoRefreshRemoteRepos()
+      autoRepoRefreshTimer = setInterval(() => {
+        void maybeAutoRefreshRemoteRepos()
+      }, 60 * 60 * 1000)
+      autoRepoRefreshTimer.unref?.()
       return identity
     },
 
     async dispose() {
       if (disposed) return
       disposed = true
+      if (autoRepoRefreshTimer !== null) {
+        clearInterval(autoRepoRefreshTimer)
+        autoRepoRefreshTimer = null
+      }
       await httpServer?.stop().catch(() => undefined)
       httpServer = null
       await engine?.dispose().catch(() => undefined)
@@ -1028,6 +1077,14 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
       return githubAnonymous(pat).listOwnerRepos()
     },
 
+    async refreshRemoteRepos(): Promise<GithubRepoCache> {
+      return withBusy('刷新 GitHub 仓库', async () => {
+        const cache = await fetchRemoteReposCache()
+        emit({ type: 'snapshot-changed', reason: 'github-repos-refreshed' })
+        return cache
+      })
+    },
+
     async addRemoteRepo(owner: string, repo: string, localPath?: string) {
       const now = clock.now()
       const url = canonicalGitUrl(owner, repo)
@@ -1220,6 +1277,13 @@ export async function createBighubService(deps: ServiceDeps): Promise<BighubServ
     async deleteRemoteRepo(owner: string, repo: string) {
       const pat = await requirePat('repo.delete', '删除仓库所需 PAT')
       await githubAnonymous(pat).deleteRepo(owner, repo)
+      const cache = config().github.repoCache
+      if (cache) {
+        const repos = cache.repos.filter(
+          (entry) => !(entry.owner.toLowerCase() === owner.toLowerCase() && entry.name.toLowerCase() === repo.toLowerCase())
+        )
+        await configStore.update({ github: { repoCache: { ...cache, repos } } })
+      }
       emit({ type: 'snapshot-changed', reason: 'remote-repo-deleted' })
     },
 

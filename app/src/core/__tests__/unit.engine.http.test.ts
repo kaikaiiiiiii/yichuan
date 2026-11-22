@@ -75,7 +75,7 @@ function fakeSnapshot(state: FakeServiceState): AppSnapshot {
   return {
     app: { version: '0.0.0-test', startedAt: clock.now(), dataDir: 'C:\\data', httpUrl: 'http://127.0.0.1:1' },
     configured: { github: false, onedrive: false, relay: false, workspace: false },
-    github: { user: null },
+    github: { user: null, autoRefreshRepos: false, remoteRepos: null },
     onedrive: { account: null, authorizedAt: null },
     relay: {
       configured: false,

@@ -16,6 +16,8 @@ import { ErrorBanner } from './components/ErrorBanner'
 import { Sidebar } from './components/Sidebar'
 import { ObjectsScreen } from './screens/ObjectsScreen'
 import { ObjectDetailScreen } from './screens/ObjectDetailScreen'
+import { GithubReposScreen } from './screens/GithubReposScreen'
+import { GithubRepoDetailScreen } from './screens/GithubRepoDetailScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { TaskCenterScreen } from './screens/TaskCenterScreen'
 import { AppContext, type AppContextValue, type NotifyErrorOptions, type UiError, type View } from './state'
@@ -154,18 +156,19 @@ export function App() {
   )
 
   const openObject = useCallback((id: string): void => setView({ kind: 'object', id }), [])
+  const openGithubRepo = useCallback((fullName: string): void => setView({ kind: 'github', repo: fullName }), [])
   const openTaskCenter = useCallback((): void => setView({ kind: 'task-center' }), [])
   const openSettings = useCallback((): void => setView({ kind: 'settings' }), [])
   const openAddObject = useCallback((): void => setAddObjectOpen(true), [])
 
   // Esc is the expected way out of a right-side property drawer.
   useEffect(() => {
-    if (view.kind !== 'object') return
+    if (view.kind !== 'object' && view.kind !== 'github') return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || addObjectOpen) return
       // A dialog inside the drawer owns Escape; don't close both at once.
       if (document.querySelector('.modal-overlay')) return
-      setView({ kind: 'objects' })
+      setView(view.kind === 'github' ? { kind: 'github' } : { kind: 'objects' })
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -191,6 +194,7 @@ export function App() {
       dismissError,
       toast: showToast,
       openObject,
+      openGithubRepo,
       openTaskCenter,
       openSettings,
       openAddObject
@@ -206,6 +210,7 @@ export function App() {
     dismissError,
     showToast,
     openObject,
+    openGithubRepo,
     openTaskCenter,
     openSettings,
     openAddObject
@@ -237,6 +242,11 @@ export function App() {
 
   const selectedObject =
     view.kind === 'object' ? snapshot.objects.find((item) => item.id === view.id) ?? null : null
+  const selectedGithubRepo =
+    view.kind === 'github' && view.repo
+      ? snapshot.github.remoteRepos?.repos.find((item) => item.fullName === view.repo) ?? null
+      : null
+  const hasDrawer = selectedObject !== null || selectedGithubRepo !== null
 
   const renderFullScreen = () => {
     if (view.kind === 'task-center') return <TaskCenterScreen />
@@ -255,15 +265,26 @@ export function App() {
           {fullScreen ? (
             <div className="main-scroll">{fullScreen}</div>
           ) : (
-            <div className={`workspace${selectedObject ? ' has-drawer' : ''}`}>
+            <div className={`workspace${hasDrawer ? ' has-drawer' : ''}`}>
               <div className="workspace-main">
-                <ObjectsScreen />
+                {view.kind === 'github' ? <GithubReposScreen /> : <ObjectsScreen />}
               </div>
               {selectedObject ? (
                 <aside className="detail-drawer" aria-label={`${selectedObject.name} 属性`}>
                   <ObjectDetailScreen
                     object={selectedObject}
                     onClose={() => setView({ kind: 'objects' })}
+                  />
+                </aside>
+              ) : selectedGithubRepo ? (
+                <aside className="detail-drawer" aria-label={`${selectedGithubRepo.fullName} 属性`}>
+                  <GithubRepoDetailScreen
+                    repo={selectedGithubRepo}
+                    onClose={() => setView({ kind: 'github' })}
+                    onDeleted={() => {
+                      setView({ kind: 'github' })
+                      void reload()
+                    }}
                   />
                 </aside>
               ) : null}
