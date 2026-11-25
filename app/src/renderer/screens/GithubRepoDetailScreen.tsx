@@ -6,10 +6,13 @@
  * on GitHub.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { GithubRepo } from '../../core/types'
 import { api, openExternal } from '../api'
 import { useApp } from '../state'
+import { ContextMenu } from '../components/ContextMenu'
+import { CloneRepoDialog } from '../components/CloneRepoDialog'
+import { RemoteBranchesDialog } from '../components/RemoteBranchesDialog'
 
 function GithubMark({ size = 18 }: { size?: number }) {
   return (
@@ -29,7 +32,11 @@ export function GithubRepoDetailScreen({
   onDeleted: () => void
 }) {
   const app = useApp()
+  const sectionRef = useRef<HTMLElement | null>(null)
   const [confirm, setConfirm] = useState('')
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [cloneOpen, setCloneOpen] = useState(false)
+  const [branchesOpen, setBranchesOpen] = useState(false)
   const canDelete = confirm.trim() === repo.fullName && !app.busy.has('删除远端仓库')
   const fullName = repo.fullName.toLowerCase()
   const localObject = app.snapshot.objects.find(
@@ -56,7 +63,15 @@ export function GithubRepoDetailScreen({
   }
 
   return (
-    <section className="screen github-detail">
+    <section
+      className="screen github-detail"
+      ref={sectionRef}
+      onContextMenu={(event) => {
+        if ((event.target as HTMLElement).closest('input, textarea, .modal-overlay')) return
+        event.preventDefault()
+        setMenu({ x: event.clientX, y: event.clientY })
+      }}
+    >
       <header className="screen-header detail-header">
         <div className="detail-title-block">
           <div className="detail-title-row">
@@ -85,6 +100,18 @@ export function GithubRepoDetailScreen({
               跳到本地
             </button>
           ) : null}
+          <button
+            type="button"
+            className="icon-btn"
+            title="更多操作（右键也可打开）"
+            aria-label="更多操作"
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              setMenu({ x: rect.left, y: rect.bottom + 4 })
+            }}
+          >
+            ⋯
+          </button>
           <button type="button" className="btn" onClick={() => void openExternal(repo.htmlUrl)}>
             在 GitHub 打开
           </button>
@@ -148,6 +175,56 @@ export function GithubRepoDetailScreen({
           </button>
         </div>
       </section>
+
+      {menu ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          host={sectionRef.current}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              icon: '⤓',
+              label: '拉取到本地…',
+              onSelect: () => {
+                setMenu(null)
+                setCloneOpen(true)
+              }
+            },
+            {
+              icon: '⋔',
+              label: '查看远程所有分支…',
+              onSelect: () => {
+                setMenu(null)
+                setBranchesOpen(true)
+              }
+            }
+          ]}
+        />
+      ) : null}
+
+      {cloneOpen ? (
+        <CloneRepoDialog
+          owner={repo.owner}
+          repo={repo.name}
+          onClose={() => setCloneOpen(false)}
+          onCloned={(result) => {
+            setCloneOpen(false)
+            void app.reload()
+            if (result.object) app.openObject(result.object.id)
+            else if (result.task?.objectId) app.openObject(result.task.objectId)
+            else app.openTaskCenter()
+          }}
+        />
+      ) : null}
+
+      {branchesOpen ? (
+        <RemoteBranchesDialog
+          owner={repo.owner}
+          repo={repo.name}
+          onClose={() => setBranchesOpen(false)}
+        />
+      ) : null}
     </section>
   )
 }

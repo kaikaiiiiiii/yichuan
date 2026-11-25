@@ -130,6 +130,11 @@
   padding: 18px 18px 30px;
 }
 
+/* The remote-repo context menu is absolutely positioned inside this host. */
+.github-detail {
+  position: relative;
+}
+
 .detail-drawer .screen-header {
   margin-bottom: 12px;
 }
