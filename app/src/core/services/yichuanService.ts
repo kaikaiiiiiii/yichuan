@@ -970,7 +970,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   async function migrateTransports(): Promise<void> {
     for (const object of index.list()) {
       if (object.kind !== 'repo' || object.transport !== undefined) continue
-      if (object.remote !== null || (object.remotes?.length ?? 0) === 0) continue
+      // D79: a repo with *any* GitHub remote can use relay; only a repo with
+      // no GitHub route at all defaults to git.
+      const hasGithub = object.remote !== null || (object.remotes ?? []).some((remote) => remote.githubFullName !== null)
+      if (hasGithub || (object.remotes?.length ?? 0) === 0) continue
       try {
         await index.update(object.id, { transport: 'git' })
       } catch (error) {
@@ -997,13 +1000,47 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       }
     }
   }
-  /** D74: per-repo override wins; otherwise the global setting decides. */
-  function effectiveTransport(object: ObjectRecord | undefined): TransportMode {
-    // D75: the relay is a GitHub-only provider; any other remote is git-only.
-    if (object?.kind === 'repo' && !object.remote) return 'git'
+  /** D74/D79: per-repo override wins; otherwise the global setting decides. */
+  function effectiveTransport(object: ObjectRecord | undefined, targetUrl?: string | null): TransportMode {
+    // D75/D79: relay is GitHub-only. A non-GitHub target always falls back to
+    // git, regardless of the stored/global preference.
+    if (targetUrl && !parseGithubRemote(targetUrl)) return 'git'
     const own = object?.transport
     if (own === 'relay' || own === 'git') return own
     return config().transport
+  }
+
+  interface BranchRoute {
+    branch: string
+    remoteName: string | null
+    remoteUrl: string | null
+    remoteBranch: string
+    github: { owner: string; repo: string; url: string } | null
+  }
+
+  /**
+   * D79: the target of a branch operation is the remote its upstream lives on,
+   * not necessarily `object.remote` (which is the primary/default remote).
+   */
+  async function resolveBranchRoute(object: ObjectRecord, localBranch: string): Promise<BranchRoute> {
+    const upstreams = object.kind === 'repo' ? await git.upstreams(object.path).catch(() => []) : []
+    const mapping = upstreams.find((entry) => entry.name === localBranch) ?? null
+    const remoteView = mapping
+      ? object.remotes?.find((entry) => entry.name === mapping.remote) ?? null
+      : null
+    const fallbackUrl = object.remote?.url ?? object.remotes?.[0]?.url ?? null
+    const remoteUrl = remoteView?.url ?? fallbackUrl
+    const cleaned = remoteUrl ? sanitizeRemoteUrl(remoteUrl) : null
+    const parsed = cleaned ? parseGithubRemote(cleaned) : null
+    return {
+      branch: localBranch,
+      remoteName: remoteView?.name ?? mapping?.remote ?? object.remotes?.[0]?.name ?? null,
+      remoteUrl: cleaned,
+      remoteBranch: mapping?.branch ?? localBranch,
+      github: parsed
+        ? { owner: parsed.owner, repo: parsed.repo, url: canonicalGitUrl(parsed.owner, parsed.repo) }
+        : null
+    }
   }
   async function buildRepoRecord(inputPath: string): Promise<ObjectRecord> {
     const resolved = path.resolve(inputPath)
@@ -1896,7 +1933,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const task = await requireEngine().enqueue({
         kind: 'snapshot',
         objectId: object.id,
-        mode: request.mode === 'overlay' ? 'overlay' : 'mirror'
+        mode: request.mode === 'overlay' ? 'overlay' : 'mirror',
+        // Publish directories have no local git history to push directly; the
+        // relay builds the commit. The transport preference only applies to
+        // repo objects.
+        transport: 'relay'
       })
       emit({ type: 'snapshot-changed', reason: 'directory-publish' })
       return { task, object: updated }
@@ -1955,12 +1996,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (transport !== 'inherit' && transport !== 'relay' && transport !== 'git') {
         throw new YichuanError('invalid_request', '传输路径只能是 inherit / relay / git。', { action: 'none' })
       }
-      // D75: the relay cannot reach a non-GitHub remote.
-      if (transport !== 'git' && object.kind === 'repo' && !object.remote) {
-        throw new YichuanError('invalid_request', '该仓库的远端不是 GitHub，只能用 git 直接操作。', {
-          action: 'check_target'
-        })
-      }
+      // D79: saving a preference is always allowed. Operations targeting a
+      // non-GitHub remote fall back to git at execution time.
       const updated = await index.update(id, { transport })
       emit({ type: 'object-updated', object: updated })
       emit({ type: 'snapshot-changed', reason: 'transport' })
@@ -2016,7 +2053,51 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
     // --- tasks -------------------------------------------------------------
     async createTask(request: CreateTaskRequest) {
-      const task = await requireEngine().enqueue(request)
+      let next: CreateTaskRequest = request
+      if (request.objectId && (request.kind === 'push' || request.kind === 'fetch') && !request.target) {
+        const object = await refreshObjectById(request.objectId)
+        const localRef = fullRef(request.ref) ?? (object.currentBranch ? fullRef(object.currentBranch) : null)
+        const localBranch = localRef?.replace(/^refs\/heads\//u, '') ?? null
+        if (localBranch) {
+          const route = await resolveBranchRoute(object, localBranch)
+          if (route.github) {
+            const transport = effectiveTransport(object, route.remoteUrl)
+            if (transport === 'git' && object.currentBranch !== localBranch) {
+              throw new YichuanError(
+                'invalid_request',
+                `分支 ${localBranch} 当前设置为 git 直连，只能操作当前分支（当前为 ${object.currentBranch ?? '未知'}）。请先检出该分支，或改为 OD 中转。`,
+                { action: 'fix_local_repo' }
+              )
+            }
+            next = {
+              ...request,
+              target: { url: route.github.url, ref: `refs/heads/${route.remoteBranch}` },
+              transport,
+              localRef: localRef ?? undefined
+            }
+          } else {
+            // D79: non-GitHub remotes always use the local git command; it
+            // operates on the current branch/upstream, so refuse silently
+            // pushing a different branch.
+            if (object.currentBranch !== localBranch) {
+              throw new YichuanError(
+                'invalid_request',
+                `分支 ${localBranch} 的远端不是 GitHub，git 直连只能操作当前分支（当前为 ${object.currentBranch ?? '未知'}）。请先检出该分支。`,
+                { action: 'fix_local_repo' }
+              )
+            }
+            next = { ...request, transport: 'git' }
+          }
+        }
+      }
+      if (request.kind === 'snapshot' && request.objectId) {
+        const object = await refreshObjectById(request.objectId)
+        next = {
+          ...next,
+          transport: object.kind === 'repo' ? effectiveTransport(object, object.target?.url) : 'relay'
+        }
+      }
+      const task = await requireEngine().enqueue(next)
       emit({ type: 'snapshot-changed', reason: 'task-created' })
       return task
     },
@@ -2167,15 +2248,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         }
         throw new YichuanError('invalid_request', '发布目录不支持同步，请使用发布功能。', { action: 'none' })
       }
-      if (!object.remote) {
-        const other = object.remotes?.[0]
-        throw new YichuanError(
-          'invalid_request',
-          other
-            ? '该仓库的远端不是 GitHub，驿传只同步 GitHub 仓库。'
-            : '该对象尚未关联远端仓库。',
-          { action: 'check_target' }
-        )
+      if (!object.remote && (object.remotes?.length ?? 0) === 0) {
+        throw new YichuanError('invalid_request', '该对象尚未关联远端仓库。', { action: 'check_target' })
       }
       if (!(await git.isRepo(object.path).catch(() => false))) {
         throw new YichuanError('local_git', '本地目录不存在或不是 git 仓库，无法同步。', {
@@ -2184,18 +2258,29 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         })
       }
 
-      const probe = await probes.probe(object)
-      if (!probe.ok) {
-        throw new YichuanError('network', probe.error ?? '无法读取远端状态，请稍后重试。', { action: 'retry' })
+      // D79: only GitHub routes are probed through the GitHub API. A repo with
+      // no GitHub remote still syncs through the git transport.
+      let probe: ProbeResult
+      if (object.remote) {
+        probe = await probes.probe(object)
+        if (!probe.ok) {
+          throw new YichuanError('network', probe.error ?? '无法读取远端状态，请稍后重试。', { action: 'retry' })
+        }
+      } else {
+        probe = {
+          at: clock.now(),
+          ok: true,
+          error: null,
+          branches: await computeBranchStatuses({ object, git })
+        }
       }
 
       const wanted = options?.refs ? new Set(options.refs.map((ref) => fullRef(ref) ?? ref)) : null
-      // D70: 同步只覆盖"本地分支明确映射到远端某分支"的那些分支。
-      // 只有本地、只有远端、以及两边同名但本地没有建立映射的，都不参与同步。
+      // D70: sync only branches with an explicit local→remote mapping.
       let branches = probe.branches.filter(
-        (branch) => branch.upstream !== null && branch.localSha !== null && branch.remoteSha !== null
+        (branch) => branch.upstream !== null && branch.localSha !== null
       )
-      if (branches.length === 0 && probe.branches.filter((branch) => branch.upstream !== null).length === 0) {
+      if (branches.length === 0) {
         throw new YichuanError(
           'invalid_request',
           '该仓库没有已映射的分支：同步只覆盖建立了 upstream 的分支（git push -u 或 git branch --set-upstream-to）。',
@@ -2210,38 +2295,58 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
       const engineRef = requireEngine()
       const tasks: TaskRecord[] = []
-      const jump = object.remote
 
       for (const branch of branches) {
-        if (branch.relation === 'equal' || branch.relation === 'unknown') continue
+        const route = await resolveBranchRoute(object, branch.name)
         const remoteRef = `refs/heads/${branch.upstream ?? branch.name}`
-        const needsFetch = branch.relation === 'behind' || branch.relation === 'diverged'
-        if (needsFetch) {
+        // D79: a non-GitHub remote can only be driven by the local git command,
+        // which works on the checked-out branch and its upstream.
+        if (!route.github || effectiveTransport(object, route.remoteUrl) === 'git') {
+          if (!branch.isCurrent) {
+            if (wanted?.has(branch.ref)) {
+              throw new YichuanError(
+                'invalid_request',
+                `分支 ${branch.name} 只能走 git 直连，git 直连只能同步当前分支。请先检出 ${branch.name} 再同步。`,
+                { action: 'fix_local_repo' }
+              )
+            }
+            continue
+          }
+          tasks.push(
+            await engineRef.enqueue({ kind: 'fetch', objectId: object.id, transport: 'git' })
+          )
+          tasks.push(
+            await engineRef.enqueue({ kind: 'push', objectId: object.id, transport: 'git' })
+          )
+          continue
+        }
+
+        if (branch.relation === 'equal' || branch.relation === 'unknown') continue
+        const target = { url: route.github.url, ref: remoteRef }
+        if (branch.relation === 'behind' || branch.relation === 'diverged') {
           tasks.push(
             await engineRef.enqueue({
               kind: 'fetch',
               objectId: object.id,
-              target: { url: jump.url, ref: remoteRef },
+              target,
               ref: remoteRef,
-              mergeInto: branch.name
+              mergeInto: branch.name,
+              transport: effectiveTransport(object, route.remoteUrl)
             })
           )
         }
-      }
-      // D40/D47: pull first, then push — enqueue order is execution order
-      // because the engine queue is serial (D19).
-      for (const branch of branches) {
-        if (branch.relation !== 'ahead' && branch.relation !== 'diverged') continue
-        const remoteRef = `refs/heads/${branch.upstream ?? branch.name}`
-        tasks.push(
-          await engineRef.enqueue({
-            kind: 'push',
-            objectId: object.id,
-            target: { url: jump.url, ref: remoteRef },
-            ref: remoteRef,
-            localRef: branch.ref
-          })
-        )
+        if (branch.relation === 'ahead' || branch.relation === 'diverged') {
+          tasks.push(
+            await engineRef.enqueue({
+              kind: 'push',
+              objectId: object.id,
+              target,
+              ref: remoteRef,
+              localRef: branch.ref,
+              transport: effectiveTransport(object, route.remoteUrl)
+            })
+          )
+        }
       }
 
       emit({ type: 'snapshot-changed', reason: 'sync' })

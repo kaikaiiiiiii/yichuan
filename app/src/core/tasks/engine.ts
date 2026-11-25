@@ -1155,6 +1155,23 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     return options
   }
 
+  function configuredTransport(object: ObjectRecord | undefined): 'relay' | 'git' {
+    const own = object?.transport
+    if (own === 'relay' || own === 'git') return own
+    return deps.configStore.get().transport
+  }
+
+  function resolveTransport(
+    request: CreateTaskRequest,
+    object: ObjectRecord | undefined,
+    target: TaskTarget | null
+  ): 'relay' | 'git' {
+    if (request.transport === 'git' || request.transport === 'relay') return request.transport
+    if (!object) return 'relay'
+    if (target && !parseGithubRemote(target.url)) return 'git'
+    return configuredTransport(object)
+  }
+
   async function enqueue(request: CreateTaskRequest): Promise<TaskRecord> {
     if (!isRelayKind(request.kind)) {
       throw new YichuanError('invalid_request', `不支持的任务类型：${String(request.kind)}`, { action: 'none' })
@@ -1166,6 +1183,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     }
 
     const target = resolveTarget(request, object)
+    const transport = resolveTransport(request, object, target)
     const destinationOptions = await prepareDestination(request)
     const now = clock.now()
     const direction = isUplink(kind) ? 'uplink' : 'downlink'
@@ -1185,7 +1203,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     const task: TaskRecord = {
       id,
       kind,
-      transport: request.transport ?? 'relay',
+      transport,
       direction,
       objectId: object?.id ?? null,
       objectName: object?.name ?? request.label ?? (target ? `${target.owner}/${target.repo}` : '自检'),

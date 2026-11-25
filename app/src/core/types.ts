@@ -76,11 +76,13 @@ export interface BranchStatus {
   /** Local branch exists but the remote branch does not. */
   localOnly: boolean
   /**
-   * Explicit local→remote mapping (ranch.<name>.remote + .merge, D70).
+   * Explicit local→remote mapping (branch.<name>.remote + .merge, D70).
    * Remote branch name when the branch is tracked, null when it is not. Only
    * tracked branches take part in a sync.
    */
   upstream: string | null
+  /** Name of the git remote the upstream lives on (e.g. origin / github). */
+  upstreamRemote?: string | null
 }
 
 export interface ProbeResult {

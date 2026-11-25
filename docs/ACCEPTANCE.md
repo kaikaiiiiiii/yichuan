@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **141 tests / 141 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **142 tests / 142 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -165,5 +165,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | PAT · 无效 | 新建临时账号，提交伪造 PAT | 返回 `auth`「PAT 无效或已过期」；账号 `hasPat=false`，未写入凭据；删除临时账号后恢复 |
 | PAT · 缺失 | 临时空账号下对发布目录发起 publish | 返回 `not_configured`「尚未配置发布目录…missing: repo.push」，未创建任务 |
 | 分支 · 远端删除 | 对临时 clone 对象删除远端 `feature` 分支 | GitHub API 成功；远端分支列表只剩 `master` |
+| 传输路径 · 非 GitHub 回退 | 仓库 origin 指向本地裸库、另加 GitHub remote；保存独立 relay 后同步 `master`（upstream=origin） | 生成 `fetch`+`push` 两个 **git** 任务并 done；本地裸库 `master` 与工作区一致；独立设置可正常保存/切回 |
+| 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
+| 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **141/141**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify` 已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **142/142**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。

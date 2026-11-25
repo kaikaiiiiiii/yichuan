@@ -86,13 +86,21 @@ export async function inspectRepo(options: InspectRepoOptions): Promise<InspectR
     git.remotes(repoPath).catch(() => [])
   ])
   const origin = remotes.find((entry) => entry.name === 'origin') ?? remotes[0]
+  // D75/D79: keep the default remote when it is usable, but a GitHub remote is
+  // still a first-class route when `origin` points at a non-GitHub host.
+  const originGithub = origin ? parseGithubRemote(sanitizeRemoteUrl(origin.url)) : null
+  const githubRemote = originGithub
+    ? null
+    : remotes
+        .map((entry) => ({ name: entry.name, parsed: parseGithubRemote(sanitizeRemoteUrl(entry.url)) }))
+        .find((entry) => entry.parsed !== null) ?? null
   return {
     isRepo: true,
     currentBranch,
     headSha,
     branches,
     remotes,
-    remote: origin ? parseGithubRemote(sanitizeRemoteUrl(origin.url)) : null
+    remote: originGithub ?? githubRemote?.parsed ?? null
   }
 }
 
@@ -125,10 +133,10 @@ export async function buildBranchStatuses(options: BuildBranchStatusesOptions): 
   // D70: a branch takes part in a sync only when it has an explicit mapping
   // (`branch.<name>.remote` + `.merge`). The mapping may point at a remote
   // branch with a different name, so relations are computed against it.
-  const upstreamMap = new Map<string, string>()
+  const upstreamMap = new Map<string, { branch: string; remote: string }>()
   if (object.kind === 'repo') {
     for (const entry of await git.upstreams(object.path).catch(() => [])) {
-      upstreamMap.set(entry.name, entry.branch)
+      upstreamMap.set(entry.name, { branch: entry.branch, remote: entry.remote })
     }
   }
 
@@ -154,7 +162,8 @@ export async function buildBranchStatuses(options: BuildBranchStatusesOptions): 
   for (const ref of [...refs].sort()) {
     const local = localBranches.find((branch) => `refs/heads/${branch.name}` === ref)
     const localSha = local?.sha ?? null
-    const upstream = local ? (upstreamMap.get(local.name) ?? null) : null
+    const mapping = local ? (upstreamMap.get(local.name) ?? null) : null
+    const upstream = mapping?.branch ?? null
     // Tracked: compare against the mapped remote branch. Untracked: same name.
     const compareRef = upstream ? `refs/heads/${upstream}` : ref
     const remoteSha = remoteTips[compareRef] ?? null
@@ -171,7 +180,8 @@ export async function buildBranchStatuses(options: BuildBranchStatusesOptions): 
       isCurrent,
       remoteOnly: false,
       localOnly: false,
-      upstream
+      upstream,
+      upstreamRemote: mapping?.remote ?? null
     }
 
     if (localSha && remoteSha) {

@@ -142,6 +142,7 @@ Yichuan/
 | P24 | 添加目录与发布解耦 | `addDirectory(path)` 只看**当前目录下是否有 `.git`**（不向上找父仓库）：有则按 repo 对象登记，无则按普通目录登记。添加对话框不再选类型或填发布目标。普通目录详情提供 `initLocalGit`（原地 git init）和 `publishDirectory`（在发布对话框里填发布远端 URL；目标不存在时可创建空仓库，默认私有，再入 snapshot 任务）。发布会把目标写入 `.yic/publish`。 |
 | P25 | 非当前分支推送的目标提交 | `preparePush` 原来取 `HEAD` 作为 targetSha，批量同步非当前分支时会把当前分支 SHA 当成目标；relay 实际推的是目标分支，APP 对账因此报“run 成功但 ref 未达到目标”。改为 `git rev-parse <target ref>` 解析目标分支 SHA，bundle、targetSha 与对账统一使用它；新增 e2e 覆盖非当前分支推送且不移动当前分支。 |
 | P26 | 目录属性归目录（schema 2） | `index.json` 只保留 `id/path/transport/bases/lastProbe/timestamps`；`kind` 由直接 `.git` 标记决定，name 取 basename，remote/remotes/currentBranch 每次扫描 git，发布目标读写 `.yic/publish`。启动迁移旧 `target` 到 `.yic/publish` 并写 schema 2；`refresh`/`probe`/详情读取会重新扫描，另有 5s 的轻量 `.git`/`.yic/publish` 存在性 watcher。`.yic/.gitignore` 为 `*`，snapshot 排除 `.yic`。 |
+| P27 | 按 remote 决定传输路径（D79） | 保存 transport 永远允许；引擎 `resolveTransport` 按仓库偏好/全局选择，任务目标不是 GitHub 时强制 `git`。服务层按 `branch.<name>.remote` 解析分支路线：GitHub 分支显式传 GitHub target，非 GitHub 分支传 `transport: 'git'` 且只允许当前分支；`syncObject` 对非 GitHub 路线入队 pull+push 两个 git 任务，不再要求 GitHub 探测。`inspectRepo` 在 origin 非 GitHub 时选第一个 GitHub remote 作为主 remote，`BranchStatus.upstreamRemote` 保留真实路线。传输面板红字提示，不走顶部 ErrorBanner。 |
 
 ---
 

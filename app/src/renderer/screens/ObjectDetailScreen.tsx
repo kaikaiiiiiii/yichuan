@@ -619,8 +619,11 @@ function TransportPanel({ object }: { object: ObjectView }) {
   const own = object.transport !== undefined && object.transport !== 'inherit' ? object.transport : null
   const [independent, setIndependent] = useState(own !== null)
   const [mode, setMode] = useState<'relay' | 'git'>(own === 'git' ? 'git' : 'relay')
-  // D75: the relay only reaches GitHub remotes.
-  const relayAvailable = object.kind !== 'repo' || object.remote !== null
+
+  const remotes = object.remotes ?? []
+  const githubRemotes = remotes.filter((remote) => remote.githubFullName !== null)
+  const nonGithubRemotes = remotes.filter((remote) => remote.githubFullName === null)
+  const hasGithubRoute = object.kind !== 'repo' || object.remote !== null || githubRemotes.length > 0
 
   const save = (transport: 'inherit' | 'relay' | 'git'): void => {
     void app.run('保存传输路径', async () => {
@@ -648,7 +651,7 @@ function TransportPanel({ object }: { object: ObjectView }) {
           }}
         >
           <option value="inherit">使用全局设置</option>
-          <option value="independent" disabled={!relayAvailable}>代码库独立设置</option>
+          <option value="independent">代码库独立设置</option>
         </select>
       </div>
       {independent ? (
@@ -658,7 +661,6 @@ function TransportPanel({ object }: { object: ObjectView }) {
               type="radio"
               name={`transport-${object.id}`}
               checked={mode === 'relay'}
-              disabled={!relayAvailable}
               onChange={() => {
                 setMode('relay')
                 save('relay')
@@ -680,8 +682,14 @@ function TransportPanel({ object }: { object: ObjectView }) {
           </label>
         </div>
       ) : null}
-      {object.kind === 'repo' && !object.remote ? (
-        <p className="form-hint">远端不是 GitHub，只能用 git 直接操作。</p>
+      {object.kind === 'repo' && hasGithubRoute && nonGithubRemotes.length > 0 ? (
+        <p className="form-error">
+          该仓库包含非 GitHub 远端（{nonGithubRemotes.map((remote) => remote.name).join('、')}
+          ）：这些远端始终走 git 直连，只有 GitHub 远端会使用上面的传输设置。
+        </p>
+      ) : null}
+      {object.kind === 'repo' && !hasGithubRoute ? (
+        <p className="form-error">该仓库没有 GitHub 远端：无论选择哪种传输路径，实际都会退回 git 直连。</p>
       ) : null}
     </section>
   )
