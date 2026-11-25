@@ -155,10 +155,25 @@ export function App() {
     [notifyError]
   )
 
-  const openObject = useCallback((id: string): void => setView({ kind: 'object', id }), [])
-  const openGithubRepo = useCallback((fullName: string): void => setView({ kind: 'github', repo: fullName }), [])
+  const openObject = useCallback((id: string): void => {
+    setView((prev) =>
+      prev.kind === 'object' && prev.id === id ? { kind: 'objects' } : { kind: 'object', id }
+    )
+  }, [])
+  const openGithubRepo = useCallback((fullName: string): void => {
+    setView((prev) =>
+      prev.kind === 'github' && prev.repo === fullName
+        ? { kind: 'github' }
+        : { kind: 'github', repo: fullName }
+    )
+  }, [])
   const openTaskCenter = useCallback((): void => setView({ kind: 'task-center' }), [])
   const openSettings = useCallback((): void => setView({ kind: 'settings' }), [])
+  const closeDrawer = useCallback((): void => {
+    setView((prev) =>
+      prev.kind === 'object' ? { kind: 'objects' } : prev.kind === 'github' ? { kind: 'github' } : prev
+    )
+  }, [])
   const openAddObject = useCallback((): void => setAddObjectOpen(true), [])
   const switchAccount = useCallback(
     async (id: string): Promise<void> => {
@@ -277,7 +292,24 @@ export function App() {
           {fullScreen ? (
             <div className="main-scroll">{fullScreen}</div>
           ) : (
-            <div className={`workspace${hasDrawer ? ' has-drawer' : ''}`}>
+            <div
+              className={`workspace${hasDrawer ? ' has-drawer' : ''}`}
+              onClick={(event) => {
+                if (!hasDrawer) return
+                const target = event.target as HTMLElement | null
+                if (!target) return
+                // Keep clicks on the drawer, cards, controls, menus and dialogs
+                // from behaving like a click on empty space.
+                if (
+                  target.closest(
+                    '.detail-drawer, button, a, input, select, textarea, label, .context-menu, .modal-overlay, [role="menu"]'
+                  )
+                ) {
+                  return
+                }
+                closeDrawer()
+              }}
+            >
               <div className="workspace-main">
                 {view.kind === 'github' ? <GithubReposScreen /> : <ObjectsScreen />}
               </div>
