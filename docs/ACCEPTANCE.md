@@ -145,3 +145,25 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 
 | 多账号（D66） | 侧栏 `Github` 为分组标题 + 每账号一行；设置页顶部标签页可切换 / 改名 / `+` | `unit.engine.accounts`（5 项：新增/切换/改名/移除/未知 id）+ `unit.platform.accountsMigration`（3 项：旧凭据迁移） | **已实测**（2026-11-24，真实数据）：迁移后 `github.acc-legacy.pat.*` 共 9 项、`relay.acc-legacy.yicKey` 就位；CDP 读到侧栏 `Github / kaikaiiiiiii`，标签页 `GitHub 账号：kaikaiiiiiii · 凭据：默认 PAT（全部权限项） · 上次检查：刚刚`；改名后侧栏与标签页同步为「主力号」，清空后回退登录名 |
 | 空仓库首推（409） | 新建的 `<login>/yichuan-relay` 在**零提交**状态下部署不应失败 | `unit.platform.github`：`empty repo answers 409 on ref reads`、`replace mode sends no base_tree` | **已实测**（2026-11-24）：k6i 账号部署成功，`k6i/yichuan-relay` 版本 1、自检通过（19 ms）。修复点：Git Data API 在空库上连 blob 都返回 409，改用 Contents API 建第一个提交（`.yichuan-bootstrap`），随后被 `replace` 整树覆盖掉 |
+
+---
+
+## 6. 真实 PAT / OneDrive / GitHub 联测（2026-11-25）
+
+使用真实 PAT、真实 OneDrive 与 `kaikaiiiiiii/test.git` 做端到端测试；测试后远端只保留 `master`，本地 `D:\Coding\test` 保留为普通发布目录（`.yic/publish` 存在，无 `.git`）。
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 发布 · 首次创建 | 用真实 PAT 删除 `kaikaiiiiiii/test`；本地 `D:\Coding\test` 只留文件和 `.yic/publish`，无 `.git`；发布时填远端 URL + `master` + 创建仓库 | 任务 `20261125T123052-68ba9c` done；远端重建为 public；快照包含 `index.html`、`assets/app.js`，**不含 `.yic`**；本地 `.yic/publish` 写入 `lastUpdate` |
+| 发布 · 覆盖更新 | 修改 `index.html`、新增 `new.txt`、删除 `assets/app.js`，再次 mirror 发布 | 任务 `20261125T124004-c051c6` done；远端 `master` SHA 从 `a9985914…` 变为 `d30a3d65…`；经 relay 重新 clone 验证远端只剩 `index.html`、`new.txt`，被删文件消失，`.yic` 未泄漏 |
+| 分支 · 非当前分支首推 | relay clone 到临时仓库；在 `feature` 提交后切回 `master`，再推 `feature` | 任务 `20261125T123725-6e0cc1` done；远端 `feature` 等于本地 `f761fd4a…`，`master` 保持 `a9985914…` 未移动 |
+| 同步 · 异名映射 + 非当前分支 | 本地 `mapped` 映射到 `origin/feature`（`branch.mapped.merge=refs/heads/feature`），当前分支为 `master`，执行 sync | 任务 `20261125T123759-a5557e` 为 `push`，目标 `refs/heads/feature`、本地 ref `mapped`；done 后远端 `feature` 变为 `29f7c2d4…`，`master` 未动 |
+| 同步 · 拉取快进 | 本地 `feature` 落后远端一个提交，检出 `feature` 后执行 sync | 任务 `20261125T123843-e3335f` 为 `fetch`，done 后本地与远端 `feature` 均为 `29f7c2d4…`，note「已快进到远端最新」 |
+| `.git` 删除 | 删除临时 clone 的 `.git`，等待 watcher | 对象从 `kind=repo` 变为 `kind=dir`，`remote=null`；删除对象与目录成功 |
+| `.yic` 重新登记 | 移除本地测试对象后重新 `addDirectory(D:\Coding\test)` | 新对象 `kind=dir`，从 `.yic/publish` 恢复 target `kaikaiiiiiii/test`、`refs/heads/master`，`bases` 为空 |
+| PAT · 权限不足 | 切到 k6i 账号，用其 PAT 删除 `kaikaiiiiiii/test` | 返回 `auth` / HTTP 403「Must have admin rights to Repository」；远端未被删除；切回 `kaikaiiiiiii` 正常 |
+| PAT · 无效 | 新建临时账号，提交伪造 PAT | 返回 `auth`「PAT 无效或已过期」；账号 `hasPat=false`，未写入凭据；删除临时账号后恢复 |
+| PAT · 缺失 | 临时空账号下对发布目录发起 publish | 返回 `not_configured`「尚未配置发布目录…missing: repo.push」，未创建任务 |
+| 分支 · 远端删除 | 对临时 clone 对象删除远端 `feature` 分支 | GitHub API 成功；远端分支列表只剩 `master` |
+
+回归结果：`npm run typecheck` 通过；`npm test` **141/141**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify` 已清理。
