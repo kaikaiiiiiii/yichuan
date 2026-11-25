@@ -7,9 +7,10 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { test } from 'node:test'
+const ACCOUNT = 'acc-test'
 import { createPatManager, UNVERIFIABLE_DETAIL } from '../credentials/patManager'
 import { createSecretStore, SECRET_BACKEND_UNAVAILABLE } from '../credentials/secretStore'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import type {
   GithubApi,
   GithubClientFactory,
@@ -106,13 +107,13 @@ test('secretStore: unavailable backend never degrades to plaintext', async () =>
   assert.equal(await store.get('anything'), null)
   assert.deepEqual(await store.keys(), [])
   await assert.rejects(() => store.set('a', 'b'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'not_configured')
     assert.equal(err.message, SECRET_BACKEND_UNAVAILABLE)
     return true
   })
   await assert.rejects(() => store.remove('a'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'not_configured')
     return true
   })
@@ -126,7 +127,7 @@ test('secretStore: unavailable backend never degrades to plaintext', async () =>
 interface FakeBehaviour {
   user: GithubUser
   scopes: TokenScopes
-  authError?: BighubError
+  authError?: YichuanError
   listWorkflowRuns?: () => Promise<WorkflowRun[]>
   getFile?: () => Promise<{ sha: string; content: Buffer } | null>
   calls?: string[]
@@ -142,24 +143,24 @@ function makeGithubFactory(behaviours: Map<string, FakeBehaviour>): GithubClient
       token: options.token,
       async getAuthenticatedUser(): Promise<GithubUser> {
         calls.push('getAuthenticatedUser')
-        if (!behaviour) throw new BighubError('auth', 'bad token')
+        if (!behaviour) throw new YichuanError('auth', 'bad token')
         if (behaviour.authError) throw behaviour.authError
         return behaviour.user
       },
       async getTokenScopes(): Promise<TokenScopes> {
         calls.push('getTokenScopes')
-        if (!behaviour) throw new BighubError('auth', 'bad token')
+        if (!behaviour) throw new YichuanError('auth', 'bad token')
         return behaviour.scopes
       },
       async listWorkflowRuns(): Promise<WorkflowRun[]> {
         calls.push('listWorkflowRuns')
         if (behaviour?.listWorkflowRuns) return behaviour.listWorkflowRuns()
-        throw new BighubError('auth', 'no actions read')
+        throw new YichuanError('auth', 'no actions read')
       },
       async getFile(): Promise<{ sha: string; content: Buffer } | null> {
         calls.push('getFile')
         if (behaviour?.getFile) return behaviour.getFile()
-        throw new BighubError('auth', 'no contents read')
+        throw new YichuanError('auth', 'no contents read')
       }
     }
     return client as unknown as GithubApi
@@ -190,6 +191,7 @@ function managerFor(behaviours: Map<string, FakeBehaviour>, secretsMap: Map<stri
     }
   }
   return createPatManager({
+    accountId: ACCOUNT,
     secrets,
     githubFactory: makeGithubFactory(behaviours),
     clock: fixedClock(1_700_000_000_000),
@@ -217,7 +219,7 @@ test('patManager: classic PAT scope mapping + per-item storage', async () => {
   }
   assert.deepEqual(
     [...secrets.keys()].sort(),
-    PERMISSION_ITEMS.map((item) => SECRET_KEYS.patFor(item)).sort()
+    PERMISSION_ITEMS.map((item) => SECRET_KEYS.patFor(ACCOUNT, item)).sort()
   )
 
   // Default submission is a single PAT shared by every item; an explicit
@@ -234,7 +236,7 @@ test('patManager: classic PAT scope mapping + per-item storage', async () => {
   const second = await fineManager.submit('classic', 'repo.pull')
   assert.equal(coveredState(second.states, 'repo.pull'), true)
   assert.equal(second.states.find((state) => state.item === 'repo.pull')?.checkedAt, 1_700_000_000_000)
-  assert.equal(fineSecrets.get(SECRET_KEYS.patFor('repo.pull')), 'classic')
+  assert.equal(fineSecrets.get(SECRET_KEYS.patFor(ACCOUNT, 'repo.pull')), 'classic')
   assert.equal(fineSecrets.size, PERMISSION_ITEMS.length, 'per-item submit does not remove the other keys')
 })
 
@@ -245,7 +247,7 @@ test('patManager: resolve falls back to the github.read PAT', async () => {
   await manager.submit('read-pat', 'repo.push')
   assert.equal(await manager.resolve('repo.push'), 'read-pat')
   assert.equal(await manager.resolve('repo.delete'), 'read-pat', 'falls back to github.read')
-  secrets.delete(SECRET_KEYS.patFor('github.read'))
+  secrets.delete(SECRET_KEYS.patFor(ACCOUNT, 'github.read'))
   assert.equal(await manager.resolve('repo.delete'), null)
 })
 
@@ -276,7 +278,7 @@ test('patManager: fine-grained PAT probes reads and marks writes unverifiable', 
   // Even unverifiable rows are backed by the default PAT (one PAT by default),
   // while the report keeps them marked as unverified rather than guessed.
   for (const item of PERMISSION_ITEMS) {
-    assert.equal(secrets.get(SECRET_KEYS.patFor(item)), 'fine', `${item} is backed by the default PAT`)
+    assert.equal(secrets.get(SECRET_KEYS.patFor(ACCOUNT, item)), 'fine', `${item} is backed by the default PAT`)
     assert.equal(await manager.resolve(item), 'fine', `${item} resolves to the default PAT`)
   }
   // The probe used the first repo and only read endpoints.
@@ -288,7 +290,7 @@ test('patManager: fine-grained PAT probes reads and marks writes unverifiable', 
   const overrideSecrets = new Map<string, string>()
   const overrideManager = managerFor(behaviours, overrideSecrets, [{ owner: 'octocat', repo: 'hello-world' }])
   await overrideManager.submit('fine', 'repo.push')
-  assert.equal(overrideSecrets.get(SECRET_KEYS.patFor('repo.push')), 'fine')
+  assert.equal(overrideSecrets.get(SECRET_KEYS.patFor(ACCOUNT, 'repo.push')), 'fine')
   assert.equal(overrideSecrets.size, 1, 'explicit submit touches only the requested item')
 })
 
@@ -303,7 +305,7 @@ test('patManager: invalid PAT reported as auth; report(refresh) re-probes', asyn
   assert.equal(refreshCountAfter, refreshCountBefore + 1)
 
   await assert.rejects(() => manager.submit('unknown'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'auth')
     return true
   })
@@ -324,11 +326,11 @@ test('patManager: idempotent removeAll + invalidate drops dead PATs', async () =
   behaviours.set('pat-b', {
     user: OCTOCAT,
     scopes: { scopes: null, acceptedScopes: null, authenticated: false },
-    authError: new BighubError('auth', 'revoked')
+    authError: new YichuanError('auth', 'revoked')
   })
   await manager.invalidate('repo.pull')
-  assert.equal(secrets.has(SECRET_KEYS.patFor('repo.pull')), false)
-  assert.equal(secrets.has(SECRET_KEYS.patFor('repo.push')), true)
+  assert.equal(secrets.has(SECRET_KEYS.patFor(ACCOUNT, 'repo.pull')), false)
+  assert.equal(secrets.has(SECRET_KEYS.patFor(ACCOUNT, 'repo.push')), true)
   const statuses = await manager.statuses()
   assert.equal(statuses.find((state) => state.item === 'repo.pull')?.covered, false)
 

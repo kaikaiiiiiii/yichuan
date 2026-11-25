@@ -10,7 +10,7 @@ import type { ErrorClass, PermissionItem, TaskError, TaskPackageInfo, TaskRecord
 import { APP_VERSION } from '../../types'
 import type { ManifestAuthor, ManifestOd, ManifestOptions, ManifestTarget, TaskManifest } from '../../protocol'
 import { MANIFEST_SCHEMA, PKG_MANIFEST } from '../../protocol'
-import { BighubError, DEFAULT_ACTION, classifyNetworkError, isBighubError, toBighubError } from '../../errors'
+import { YichuanError, DEFAULT_ACTION, classifyNetworkError, isYichuanError, toYichuanError } from '../../errors'
 import { sealString } from '../../crypto/seal'
 import { sha256File } from '../../util/sha256'
 import { ensureDir, writeJsonAtomic } from '../../util/json'
@@ -105,14 +105,14 @@ export function errorFromRelayStatus(status: { error_class: ErrorClass | null; m
 }
 
 export function toTaskError(error: unknown, fallback: ErrorClass = 'internal'): TaskError {
-  if (isBighubError(error)) return error.toTaskError()
-  const normalized = toBighubError(error, fallback)
+  if (isYichuanError(error)) return error.toTaskError()
+  const normalized = toYichuanError(error, fallback)
   return normalized.toTaskError()
 }
 
-/** Convert any thrown value into a BighubError (never returns a raw Error). */
-export function ensureBighubError(error: unknown, fallback: ErrorClass = 'internal'): BighubError {
-  return isBighubError(error) ? error : toBighubError(error, fallback)
+/** Convert any thrown value into a YichuanError (never returns a raw Error). */
+export function ensureYichuanError(error: unknown, fallback: ErrorClass = 'internal'): YichuanError {
+  return isYichuanError(error) ? error : toYichuanError(error, fallback)
 }
 
 // ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ export async function resolvePat(ctx: KindContext, items: PermissionItem[]): Pro
       const pat = await ctx.deps.patManager.resolve(item)
       if (pat) return pat
     } catch (error) {
-      ctx.logger.debug('engine', `凭据解析失败：${item}`, { error: ensureBighubError(error).message })
+      ctx.logger.debug('engine', `凭据解析失败：${item}`, { error: ensureYichuanError(error).message })
     }
   }
   return null
@@ -134,7 +134,7 @@ export async function resolvePat(ctx: KindContext, items: PermissionItem[]): Pro
 
 /** Seal a string with the permanent relay key (D14/D4). */
 export async function sealWithRelayKey(ctx: KindContext, plaintext: string): Promise<string> {
-  const key = await ctx.deps.clients.kgKey()
+  const key = await ctx.deps.clients.yicKey()
   return sealString(key, plaintext)
 }
 
@@ -146,7 +146,7 @@ function requirePat(pat: string | null, item: PermissionItem): string {
     'github.read': '读取权限',
     'repo.pull': '拉取权限'
   }
-  throw new BighubError('not_configured', `尚未配置 GitHub ${names[item] ?? '凭据'}。请到 设置 → 账号 完成配置。`, {
+  throw new YichuanError('not_configured', `尚未配置 GitHub ${names[item] ?? '凭据'}。请到 设置 → 账号 完成配置。`, {
     action: 'open_settings',
     detail: `missing: ${item}`
   })
@@ -164,7 +164,7 @@ export async function requireDispatchPat(ctx: KindContext): Promise<string> {
 export interface RemoteShaReading {
   ok: boolean
   sha: string | null
-  error: BighubError | null
+  error: YichuanError | null
 }
 
 /**
@@ -185,7 +185,7 @@ export async function readRemoteSha(
     apiError = error
     ctx.logger.warn('engine', 'GitHub API 读取远端 ref 失败，退回 ls-remote', {
       ref: target.ref,
-      error: ensureBighubError(error).message
+      error: ensureYichuanError(error).message
     })
   }
 
@@ -195,12 +195,12 @@ export async function readRemoteSha(
     return { ok: true, sha: found?.sha ?? null, error: null }
   }
 
-  const cause = apiError ?? new BighubError('network', '無法读取远端 ref')
+  const cause = apiError ?? new YichuanError('network', '無法读取远端 ref')
   const normalized = classifyNetworkError(cause)
   return {
     ok: false,
     sha: null,
-    error: new BighubError(normalized.errorClass, '无法读取远端仓库状态，请检查网络后重试。', {
+    error: new YichuanError(normalized.errorClass, '无法读取远端仓库状态，请检查网络后重试。', {
       action: normalized.action,
       detail: normalized.detail
     })
@@ -278,7 +278,7 @@ export interface UplinkPackage {
  *
  * Note: the tar therefore contains the pre-fingerprint manifest (the
  * fingerprint cannot include itself). The authoritative manifest is always the
- * one carried in `KG_TASK`; the in-package copy exists so a package can
+ * one carried in `YIC_TASK`; the in-package copy exists so a package can
  * identify itself (IMPLEMENTATION P4).
  */
 export async function buildUplinkPackage(ctx: KindContext, task: TaskRecord, manifest: TaskManifest): Promise<UplinkPackage> {
@@ -294,7 +294,7 @@ export async function buildUplinkPackage(ctx: KindContext, task: TaskRecord, man
   const sha256 = await sha256File(pkgFile)
   const maxBytes = ctx.deps.configStore.get().advanced.maxPackageBytes
   if (maxBytes > 0 && stat.size > maxBytes) {
-    throw new BighubError('quota_exceeded', `任务包过大（${formatBytes(stat.size)}），超过上限 ${formatBytes(maxBytes)}。`, {
+    throw new YichuanError('quota_exceeded', `任务包过大（${formatBytes(stat.size)}），超过上限 ${formatBytes(maxBytes)}。`, {
       action: 'clear_quota',
       detail: `package ${stat.size} > max ${maxBytes}`
     })
@@ -323,7 +323,7 @@ export function formatBytes(bytes: number): string {
   return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
-/** Author identity for snapshot commits: git config, else the bighub default. */
+/** Author identity for snapshot commits: git config, else the yichuan default. */
 export async function resolveGitAuthor(ctx: KindContext, dir: string): Promise<ManifestAuthor> {
   const readConfig = async (key: string): Promise<string | null> => {
     const local = await ctx.deps.runner
@@ -336,8 +336,8 @@ export async function resolveGitAuthor(ctx: KindContext, dir: string): Promise<M
     if (global && global.code === 0 && global.stdout.trim().length > 0) return global.stdout.trim()
     return null
   }
-  const name = (await readConfig('user.name')) ?? 'Bighub'
-  const email = (await readConfig('user.email')) ?? 'bighub@localhost'
+  const name = (await readConfig('user.name')) ?? 'Yichuan'
+  const email = (await readConfig('user.email')) ?? 'yichuan@localhost'
   return { name, email }
 }
 
@@ -353,7 +353,7 @@ export async function resolveDefaultBranch(
     if (repo.defaultBranch) return `refs/heads/${repo.defaultBranch}`
   } catch (error) {
     ctx.logger.debug('engine', '读取默认分支失败，退回 ls-remote 推断', {
-      error: ensureBighubError(error).message
+      error: ensureYichuanError(error).message
     })
   }
   const branches = await ctx.deps.git.lsRemote(target.url).catch(() => null)

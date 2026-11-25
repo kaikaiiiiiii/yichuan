@@ -11,7 +11,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { test } from 'node:test'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import { createGraphClient } from '../onedrive/graph'
 import { createLoopbackAuthFlow } from '../onedrive/loopback'
 import { createOAuthClient, DEFAULT_OD_SCOPES } from '../onedrive/oauth'
@@ -140,12 +140,12 @@ test('onedrive oauth: PKCE authorization URL + code exchange + refresh', async (
   assert.equal(fake.requests[1]?.form.grant_type, 'refresh_token')
 
   await assert.rejects(() => oauth.exchangeCode(request, 'bad'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'auth')
     return true
   })
   await assert.rejects(() => oauth.refresh('bad-refresh'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'auth')
     return true
   })
@@ -154,7 +154,7 @@ test('onedrive oauth: PKCE authorization URL + code exchange + refresh', async (
 test('onedrive oauth: missing client id is not_configured', () => {
   const oauth = createOAuthClient({ clientId: '', tenant: 'common', loginBase: 'http://127.0.0.1:1' })
   assert.throws(() => oauth.createAuthorizationRequest('http://127.0.0.1:1/cb'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'not_configured')
     return true
   })
@@ -184,7 +184,7 @@ function stubOAuth(options: { failExchange?: boolean } = {}): StubOAuth {
       return request
     },
     async exchangeCode(): Promise<ODTokens> {
-      if (options.failExchange === true) throw new BighubError('auth', 'exchange failed')
+      if (options.failExchange === true) throw new YichuanError('auth', 'exchange failed')
       return TOKENS
     },
     async refresh(): Promise<ODTokens> {
@@ -227,7 +227,7 @@ test('onedrive loopback: state mismatch and timeout are auth errors', async () =
     timeoutMs: 5000
   })
   await assert.rejects(() => badState.authorize(), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'auth')
     assert.match(err.message, /校验失败|state/iu)
     return true
@@ -240,7 +240,7 @@ test('onedrive loopback: state mismatch and timeout are auth errors', async () =
     timeoutMs: 150
   })
   await assert.rejects(() => timeoutFlow.authorize(), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'auth')
     assert.match(err.message, /超时/u)
     return true
@@ -256,7 +256,7 @@ test('onedrive loopback: state mismatch and timeout are auth errors', async () =
     timeoutMs: 5000
   })
   await assert.rejects(() => failingOpener.authorize(), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'auth')
     return true
   })
@@ -328,7 +328,7 @@ function startFakeGraph(): Promise<{ base: string; state: GraphState; close: () 
       if (method === 'GET' && pathname === '/me/drive/special/approot') {
         jsonResponse(response, 200, {
           id: 'app-root',
-          name: 'Bighub',
+          name: 'Yichuan',
           webUrl: 'https://onedrive.example/approot',
           parentReference: { driveId: 'drive-1' }
         })
@@ -494,7 +494,7 @@ test('graph: account, quota, app folder, ensureFolder, list and stat', async (t)
   assert.deepEqual(folder, {
     driveId: 'drive-1',
     folderId: 'app-root',
-    name: 'Bighub',
+    name: 'Yichuan',
     webUrl: 'https://onedrive.example/approot'
   })
 
@@ -514,7 +514,7 @@ test('graph: account, quota, app folder, ensureFolder, list and stat', async (t)
   assert.deepEqual(root.map((item) => item.name).sort(), ['extra', 'in', 'out'])
   assert.ok(root.every((item) => item.isFolder))
   await assert.rejects(() => client.ensureFolder('a/b'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'invalid_request')
     return true
   })
@@ -556,7 +556,7 @@ test('graph: simple upload, chunked upload with progress, download with Range', 
   assert.ok(downloadProgress.length >= 2)
 
   await assert.rejects(() => client.downloadToFile('in/missing.bin', path.join(dir, 'x.bin')), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'target_not_found')
     return true
   })

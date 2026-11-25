@@ -16,7 +16,7 @@ import { isValidObjectId, isValidTxnId, newObjectId, newTxnId, txnIdTime } from 
 import { ensureDir, readJson, readJsonStrict, writeJsonAtomic } from '../util/json'
 import { createLogger } from '../util/logger'
 import { sha256Buffer, sha256File, sha256String } from '../util/sha256'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 
 async function tempDir(prefix: string): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), `${prefix}-`))
@@ -253,7 +253,7 @@ test('archive: pack / list / extract round trip', async () => {
   assert.equal(await fs.readFile(path.join(dest, 'sub', 'b.txt'), 'utf8'), 'beta')
 
   await assert.rejects(() => tool.list(path.join(dir, 'does-not-exist.tar')), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'local_git')
     return true
   })
@@ -371,12 +371,12 @@ test('git: bundleCreate / fetchBundle / fetchBundleIntoNewRepo / merge', async (
   assert.match(`${merge.stdout}${merge.stderr}`, /CONFLICT|Merge conflict/iu)
 
   await assert.rejects(() => git.bundleCreate(a, path.join(dir, 'nope.bundle'), 'not-a-rev'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'local_git')
     return true
   })
   await assert.rejects(() => git.fetchBundle(b, path.join(dir, 'missing.bundle'), []), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'local_git')
     return true
   })

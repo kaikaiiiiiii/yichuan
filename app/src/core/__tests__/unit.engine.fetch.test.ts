@@ -55,7 +55,7 @@ function kindContext(index: ObjectIndex): KindContext {
     git,
     index,
     clock,
-    paths: { packagesDir: path.join(os.tmpdir(), 'bighub-fetch-test-packages') }
+    paths: { packagesDir: path.join(os.tmpdir(), 'yichuan-fetch-test-packages') }
   } as unknown as TaskEngineDeps
   return { deps, clock, logger, appVersion: 'test' }
 }
@@ -64,6 +64,7 @@ function fetchTask(objectId: string, url: string): TaskRecord {
   return {
     id: '20261120T000000-aaaaaa',
     kind: 'fetch',
+    transport: 'relay',
     direction: 'downlink',
     objectId,
     objectName: 'proj',
@@ -96,6 +97,7 @@ function objectRecord(id: string, repoPath: string, url: string): ObjectRecord {
   return {
     id,
     kind: 'repo',
+    transport: 'relay',
     name: 'proj',
     path: repoPath,
     remote: { owner: 'me', repo: 'proj', url },
@@ -157,7 +159,7 @@ async function seedResultPackage(input: {
 }
 
 test('applyFetch: bundle + std remote-tracking refs + current-branch fast-forward (D49/D52)', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bighub-fetch-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-fetch-'))
   try {
     const remote = path.join(root, 'remote')
     const local = path.join(root, 'local')
@@ -196,7 +198,7 @@ test('applyFetch: bundle + std remote-tracking refs + current-branch fast-forwar
 })
 
 test('applyFetch: a merge conflict fails the task with merge_conflict (D52, applied.conflict)', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bighub-fetch-conflict-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-fetch-conflict-'))
   try {
     const remote = path.join(root, 'remote')
     const local = path.join(root, 'local')

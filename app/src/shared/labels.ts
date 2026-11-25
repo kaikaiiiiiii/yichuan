@@ -19,7 +19,8 @@ export const TASK_KIND_LABELS: Record<RelayKind, string> = {
   fetch: '拉取',
   snapshot: '发布',
   export: '导出',
-  doctor: '自检'
+  doctor: '自检',
+  download: '下载'
 }
 
 /** Task state as shown in the task center (DESIGN §5.1). */
@@ -80,7 +81,7 @@ export const ERROR_ACTION_LABELS: Record<ErrorAction, string> = {
   reauthorize: '重新授权',
   check_target: '检查目标',
   open_settings: '打开设置',
-  upgrade_relay: '升级替身',
+  deploy_relay: '重新部署替身',
   clear_quota: '清理配额',
   export_logs: '导出日志',
   fix_workspace: '设置工作目录',

@@ -48,7 +48,7 @@ test('uploadFile uses an upload session with multiple 320KiB-multiple chunks', a
 
 test('uploadFile accepts a local file path and reports its byte size', async () => {
   await withGraph(async (graph) => {
-    const root = tempDir('kg-od-')
+    const root = tempDir('yic-od-')
     try {
       const local = path.join(root, 'package.tar')
       fs.writeFileSync(local, randomBytes(700 * 1024))
@@ -64,7 +64,7 @@ test('uploadFile accepts a local file path and reports its byte size', async () 
 
 test('downloadToFile uses contiguous Range segments and verifies total bytes', async () => {
   await withGraph(async (graph) => {
-    const root = tempDir('kg-od-')
+    const root = tempDir('yic-od-')
     try {
       const payload = randomBytes(DOWNLOAD_CHUNK_BYTES * 2 + 999)
       graph.seed('in/payload.bin', payload)
@@ -92,7 +92,7 @@ test('downloadToFile uses contiguous Range segments and verifies total bytes', a
 
 test('downloadToFile retries a failed segment (resumable download)', async () => {
   await withGraph(async (graph) => {
-    const root = tempDir('kg-od-')
+    const root = tempDir('yic-od-')
     try {
       const payload = randomBytes(DOWNLOAD_CHUNK_BYTES + 4096)
       graph.seed('in/retry.bin', payload)

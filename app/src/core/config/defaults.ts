@@ -8,7 +8,7 @@
  */
 
 import { CONFIG_SCHEMA } from '../types'
-import type { AppConfig } from '../types'
+import type { AppConfig, GithubAccount, RelayConfig } from '../types'
 import { BUILTIN_OD_CLIENT_ID } from './builtin'
 
 export interface DefaultConfigOverrides {
@@ -36,15 +36,42 @@ export const ONEDRIVE_DEFAULTS = {
   loginBase: 'https://login.microsoftonline.com'
 } as const
 
+/** One relay state per account; the address itself is derived (D64/D66). */
+export function defaultRelayConfig(): RelayConfig {
+  return {
+    branch: 'main',
+    visibility: 'public',
+    version: null,
+    schema: null,
+    deployedAt: null,
+    deployedCommit: null,
+    lastSelfCheck: null
+  }
+}
+
+/** A brand-new GitHub account slot: no login, no PAT, empty relay. */
+export function defaultAccount(id: string, label = ''): GithubAccount {
+  return {
+    id,
+    label,
+    user: null,
+    permissions: [],
+    autoRefreshRepos: false,
+    repoCache: null,
+    relay: defaultRelayConfig(),
+    lastCheckedAt: null
+  }
+}
+
 export function defaultConfig(overrides: DefaultConfigOverrides = {}): AppConfig {
   return {
     schema: CONFIG_SCHEMA,
+    // D74: relay is the product's default; a repo can opt into plain git.
+    transport: 'relay',
     github: {
       apiBase: overrides.apiBase ?? 'https://api.github.com',
-      user: null,
-      permissions: [],
-      autoRefreshRepos: false,
-      repoCache: null
+      accounts: [],
+      activeAccountId: null
     },
     onedrive: {
       // D15/P16: the developer-owned shared app id is baked into the build and
@@ -57,17 +84,6 @@ export function defaultConfig(overrides: DefaultConfigOverrides = {}): AppConfig
       authorizedAt: null,
       scope: null,
       quota: null
-    },
-    relay: {
-      owner: null,
-      repo: null,
-      branch: 'main',
-      visibility: 'public',
-      version: null,
-      schema: null,
-      deployedAt: null,
-      deployedCommit: null,
-      lastSelfCheck: null
     },
     workspace: { root: null },
     notifications: { enabled: true },

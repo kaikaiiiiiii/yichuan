@@ -1,4 +1,4 @@
-# Bighub 实现说明 v0.1（P1）
+# Yichuan 实现说明 v0.1（P1）
 
 > 本文是实现阶段的事实记录：代码由哪些模块组成、共享契约在哪、文档里留白或互斥的地方我们**怎么裁决**。
 > 文档优先级：`DECISIONS.md` > `RELAY.md` / `DESIGN.md` / `FUNCTIONS.md` / `GUI.md` > `BUILD.md` 的实现细节 > 本文。
@@ -9,7 +9,7 @@
 ## 1. 代码结构
 
 ```
-Bighub/
+Yichuan/
 ├── AGENTS.md                工程约定（根目录唯一文档）
 ├── docs/                    全部规格文档（DECISIONS / DESIGN / … / 本文）
 ├── app/                     Electron 应用
@@ -19,34 +19,34 @@ Bighub/
 │   ├── resources/           图标等打包资源
 │   └── src/
 │       ├── main/            主进程：窗口 / 托盘 / 生命周期 / IPC 注册 / safeStorage 适配
-│       ├── preload/         contextBridge 暴露 `window.bighub`
+│       ├── preload/         contextBridge 暴露 `window.yichuan`
 │       ├── shared/          main ↔ preload ↔ renderer 的 IPC 契约（只放类型）
 │       ├── core/            服务内核（不 import electron，可在 node 里直接跑）
 │       │   ├── types.ts        领域类型 + 常量 + 状态词汇（纯类型，渲染层也 import）
 │       │   ├── protocol.ts     APP ↔ relay 线协议（manifest / status / 包布局 / OD 路径）
 │       │   ├── ports.ts        外部能力接口（GitHub / Graph / OAuth / 命令执行 / 密钥库…）
-│       │   ├── errors.ts       错误分类学与 BighubError
-│       │   ├── api.ts          BighubService 门面接口（唯一状态源的方法集）
+│       │   ├── errors.ts       错误分类学与 YichuanError
+│       │   ├── api.ts          YichuanService 门面接口（唯一状态源的方法集）
 │       │   ├── util/           纯工具：ids、json 原子读写、logger、sha256、路径、exec、archive、git
-│       │   ├── crypto/         KG_KEY 生成 / ChaCha20-Poly1305 封装
+│       │   ├── crypto/         YIC_KEY 生成 / ChaCha20-Poly1305 封装
 │       │   ├── config/         config.json 读写、默认值、迁移
 │       │   ├── credentials/    凭据库（按权限项）、safeStorage 后端适配在 main
 │       │   ├── github/         GitHub API 客户端（含 dispatch / run / secret / Git Data API / sealed box）
 │       │   ├── onedrive/       Graph 客户端（上传会话 / 区间下载 / 列目录）+ OAuth 回环
-│       │   ├── relaydeploy/    替身模板装载、四步部署、自检
+│       │   ├── relaydeploy/    替身模板装载、单动作部署（覆盖）、自检
 │       │   ├── objects/        本地索引、工作目录扫描、本地 git 检查、探测
 │       │   ├── tasks/          任务引擎：打包 → 上传 → dispatch → 轮询 → 对账 → 应用 → 清理
 │       │   │   └── kinds/      四种任务在 APP 侧的处理器（push / fetch / snapshot / export）
-│       │   ├── services/       BighubService 实现（唯一状态源）+ 本地 HTTP server
+│       │   ├── services/       YichuanService 实现（唯一状态源）+ 本地 HTTP server
 │       │   ├── testing/        测试替身：假 GitHub / 假 Graph / 内存密钥库 / 临时目录 / e2e harness
 │       │   └── __tests__/      node:test 单测 + 端到端测试
 │       └── renderer/        React 界面（只读快照 + 事件）
 └── relay/                   替身模板（整目录注入替身库）
-    ├── .github/workflows/kg.yml
+    ├── .github/workflows/yic.yml
     ├── relay/
     │   ├── version.mjs         RELAY_VERSION / MANIFEST_SCHEMA 声明
-    │   ├── main.mjs            入口：解析 KG_TASK、校验、分发、日志纪律
-    │   ├── crypto.mjs          KG_KEY 解封（ChaCha20-Poly1305）
+    │   ├── main.mjs            入口：解析 YIC_TASK、校验、分发、日志纪律
+    │   ├── crypto.mjs          YIC_KEY 解封（ChaCha20-Poly1305）
     │   ├── od.mjs              Graph 读写：上传会话、区间下载、幂等删除
     │   ├── git.mjs             git 薄封装（clone/fetch/bundle/push/archive）
     │   ├── archive.mjs         tar 解包/打包（系统 tar）
@@ -60,16 +60,17 @@ Bighub/
 
 ---
 
-## 2. 数据落盘（%APPDATA%/Bighub/）
+## 2. 数据落盘（%APPDATA%/Yichuan/）
 
 | 文件 | 内容 | 备注 |
 |---|---|---|
 | `config.json` | `AppConfig`（**无凭据**）；`github.repoCache` 保存远端仓库列表缓存与 `fetchedAt`，`github.autoRefreshRepos` 控制每日刷新 | 原子写（tmp + rename），带 `schema` |
-| `index.json` | 本地对象索引（git 仓库 / 普通目录）；仓库记录含 `remoteCount` 与 `remotes` 缓存，普通目录含可选 `target` | 原子写；旧记录启动后补读 remotes |
+| `index.json` | schema 2：只保存 `id/path + transport + bases/lastProbe + timestamps`；`kind`、`name`、git 信息、发布目标都不落盘 | 原子写；启动时扫描目录重建视图 |
+| `<发布目录>/.yic/publish` | 发布目标：`remote` / `branch` / `lastUpdate` 三行文本；`.yic/.gitignore` 内容为 `*` | 由目录自己持有，snapshot 排除 `.yic` |
 | `tasks.json` | 任务记录（输入 + 派生状态快照） | 已完成保留 999 条（D59） |
 | `secrets.json` | 经 `safeStorage` 加密后的密文 | 密钥库后端在 main；内核只认 `SecretBackend` |
 | `service.json` | 本地 HTTP 端口 + 令牌 | 0600；令牌不回传渲染层 |
-| `runtime/` | Electron 的 userData（Chromium 缓存 / Local Storage） | `app.setPath('userData', %APPDATA%/Bighub/runtime)`，与配置文件隔离 |
+| `runtime/` | Electron 的 userData（Chromium 缓存 / Local Storage） | `app.setPath('userData', %APPDATA%/Yichuan/runtime)`，与配置文件隔离 |
 | `logs/app.jsonl` | 结构化日志 | 环形保留（默认 2000 行） |
 | `packages/<txn>/` | 任务包 / bundle 临时文件 | 任务结束后删除 |
 
@@ -80,7 +81,7 @@ Bighub/
 
 ## 3. 任务引擎
 
-**唯一状态源**：`services/BighubServiceImpl`。渲染层只拿 `AppSnapshot` + `ServiceEvent`。
+**唯一状态源**：`services/YichuanServiceImpl`。渲染层只拿 `AppSnapshot` + `ServiceEvent`。
 **状态是派生的**（DESIGN §5.1）：`tasks.json` 只持久化「任务被创建」及输入；每次对账从三个源重推：
 
 1. **OD 上的文件**：`in/<txn>.tar` 是否还在、`out/<txn>.tar` 是否出现；结果包里的 `status.json`。
@@ -118,15 +119,15 @@ Bighub/
 | P1 | RELAY.md 用 zip；BUILD 说系统工具不一致时改 tar | **统一用 tar**（成员路径见 `protocol.ts`）。Windows 10+ 自带 `bsdtar`，runner 有 GNU tar；两侧行为一致，无需额外压缩库。 |
 | P2 | DESIGN §4.3「先写状态、后写结果包」+ §4.4 `status/` 目录；RELAY §6「下行只写一个小包」 | 以 **RELAY §6 + D36** 为准：**下行一次写一个结果包**，`status.json` 在包内；不设 `status/` 目录。上行不写 OD。DESIGN §4.3 / §4.4 已按此修订。 |
 | P3 | D53 说 dispatch 返回 run id；现实中 `workflow_dispatch` 常返回 204 | 客户端优先读响应体 `workflow_run_id`/`run_url`；没有则按 `dispatch 时间窗 + event=workflow_dispatch + 未被认领` 兜底匹配（BUILD 风险 #2 的处置）。匹配结果回写任务记录，**不靠 run 名字**。 |
-| P4 | DESIGN §4.2「上行 manifest 在包里」；RELAY §3 `KG_TASK` 就是 manifest | `KG_TASK` **始终是完整 manifest**（自包含，D33），上行包内再放一份 `manifest.json` 供包自证；没有额外 OD 传输。 |
+| P4 | DESIGN §4.2「上行 manifest 在包里」；RELAY §3 `YIC_TASK` 就是 manifest | `YIC_TASK` **始终是完整 manifest**（自包含，D33），上行包内再放一份 `manifest.json` 供包自证；没有额外 OD 传输。 |
 | P5 | D13 短期 OD 凭据 | APP 每次任务前用 refresh token 换 access token，**封装后**放进 manifest；过期/失效由对账重发（重新封装）。 |
-| P6 | D49 标准远端跟踪 ref | 应用结果时 `git fetch <bundle> +refs/heads/*:refs/remotes/origin/*`；`bighub` 自己另记 `bases`（索引里的基点），remote 配置不改写。 |
+| P6 | D49 标准远端跟踪 ref | 应用结果时 `git fetch <bundle> +refs/heads/*:refs/remotes/origin/*`；`yichuan` 自己另记 `bases`（索引里的基点），remote 配置不改写。 |
 | P7 | RELAY §4.1 depth 浅取未验证（BUILD 风险 #4） | relay 先 `fetch --depth`，基点对象仍缺失则**降级全量取该 ref**，日志记一行 `depth_fallback`。 |
 | P8 | D34 扫描遇 `.git` 剪枝 | 扫描器遇到 `.git` 目录/文件即视为仓库并停止下钻；linked worktree（`.git` 是文件且指向 worktrees）跳过。 |
 | P9 | GitHub secret 写入需要 libsodium sealed box | 主进程/内核不引 npm 运行时依赖的约束下，**内置一份最小 NaCl sealed-box 实现**（`core/github/sodium.ts`，X25519 用 node:crypto，XSalsa20-Poly1305 纯 TS），用 libsodium 生成的向量做单测。见 §7。 |
 | P10 | F01「按权限项分别保存 PAT」 | 密钥库键为 `github.pat.<item>`。**默认只有一份 PAT**：录入时写入全部权限项，设置页的权限项默认折叠，展开后可为单项「补录」另一份 PAT（只覆盖该项）。探测：classic token 读 `x-oauth-scopes`，fine-grained token 用能力端点探测；无法无副作用验证的写权限显示「未验证」，但仍由默认 PAT 支撑。 |
 | P11 | GUI.md 六个状态词 | `SyncBadge` 枚举 + 渲染层文案表；`syncing` 由未完成任务的 `objectId` 派生。 |
-| P12 | 本地 HTTP 令牌（DESIGN §2.1） | `service.json` 生成随机 32 字节令牌；仅监听 `127.0.0.1`；除健康检查 `GET /api/ping`（只返回版本/端口/path 无关信息）外，所有路由要求 `x-bighub-token`；HTTP 服务由 **核心服务**（`core/services/httpServer.ts`）在 `init()` 时启动、`dispose()` 时停止——它属于 APP 服务的一部分（D20），主进程只负责生命周期与展示。 |
+| P12 | 本地 HTTP 令牌（DESIGN §2.1） | `service.json` 生成随机 32 字节令牌；仅监听 `127.0.0.1`；除健康检查 `GET /api/ping`（只返回版本/端口/path 无关信息）外，所有路由要求 `x-yichuan-token`；HTTP 服务由 **核心服务**（`core/services/httpServer.ts`）在 `init()` 时启动、`dispose()` 时停止——它属于 APP 服务的一部分（D20），主进程只负责生命周期与展示。 |
 | P13 | BUILD §2 把 `http.ts` 放在 main/ | 实现放在 `core/services/httpServer.ts`（可在 node 里直接测）；`main/` 只保留生命周期与 IPC。属于同一职责，位置按"内核可单测"原则调整。 |
 | P14 | OD OAuth 回环地址 | 浏览器侧 redirect URI 用 **`http://localhost:<随机端口>/callback`**，服务器仍只绑 `127.0.0.1`。原因：Entra 只对 `localhost` 回环忽略端口（RFC 8252），且门户不允许添加 `http://127.0.0.1` 形式的重定向 URI。应用注册需登记 `http://localhost/callback`。 |
 | P15 | OD 授权 scope | 默认 `Files.ReadWrite.AppFolder User.Read offline_access`。`User.Read` 供设置页显示账号（Graph `/me`）；`Files.ReadWrite.AppFolder` 仅个人 Microsoft 账号可用——工作/学校账号的 OneDrive 不在 v1 范围（见 ONEDRIVE_SETUP.md §0）。 |
@@ -134,12 +135,13 @@ Bighub/
 | P17 | Windows 原生目录选择器崩溃 | 现象：部署/设置工作目录期间 `electron.exe` 在 `explorerframe.dll_unloaded` 崩溃（Windows 11 26200 + Electron 45.4.1，BEX64/c0000005）。处理：目录选择改为**同步 API**（对话框在 UI 线程，窗口不会在对话框存活期间被隐藏/销毁）、单飞防重入、先恢复并聚焦父窗口、只在 `defaultPath` 存在时传入、去掉 `createDirectory`；对话框 open/close/error 写入本地日志。JS 未捕获异常/未处理拒绝也改为记录并提示，不再静默退出。 |
 | P18 | 替身仓库默认分支 | 旧实现建库时 `autoInit:true` 会生成 `master`，而部署/派发用 `main`，workflow 不在默认分支上会导致 `workflow_dispatch` 不可用。现在建库用 `autoInit:false`（首推分支即默认分支），并在部署到已有仓库时取仓库真实的 `defaultBranch`（兼容旧版已建的 `master` 仓库），pin 与自检都用该分支。 |
 | P19 | Electron 下的 ChaCha20-Poly1305 | Electron 45.4.1 的 Node 使用 BoringSSL，`crypto.getCiphers()` 中没有 `chacha20-poly1305`，`createCipheriv` 直接抛 `Unknown cipher`；系统 Node/OpenSSL 与 Actions runner 都有。Relay 协议固定该算法，因此 APP 侧改为纯 JS AEAD（`crypto/chacha20poly1305.ts`，复用已测试的 Poly1305），并用 RFC 8439 向量、`node:crypto` 随机向量和 relay 双向解密互操作验证。 |
-| P20 | 替身模板 workflow 路径与首检 | ① workflow 原写 `node relay/relay/main.mjs`，但模板根是 `relay/`，部署后代码实际在 `relay/main.mjs`；已改为 `node relay/main.mjs` 并更新模板测试。② 全新 AppFolder 没有 `in/`、`out/`；个人 OneDrive 对 `POST /special/approot/children` 会返回 `400 invalidRequest`，而**向子路径 PUT 内容会自动创建父目录**。APP/relay 创建目录改为：PUT 一个零字节 `.bighub-folder` 标记，再 DELETE 标记（目录保留）。③ ≤1 MiB 的结果/状态包改用普通 PUT，避免 upload session 的首包竞态；upload session 路径保留给大包。④ relay 失败事件增加 HTTP status（不记录 URL/路径/token），便于定位 `od_error`。 |
+| P20 | 替身模板 workflow 路径与首检 | ① workflow 原写 `node relay/relay/main.mjs`，但模板根是 `relay/`，部署后代码实际在 `relay/main.mjs`；已改为 `node relay/main.mjs` 并更新模板测试。② 全新 AppFolder 没有 `in/`、`out/`；个人 OneDrive 对 `POST /special/approot/children` 会返回 `400 invalidRequest`，而**向子路径 PUT 内容会自动创建父目录**。APP/relay 创建目录改为：PUT 一个零字节 `.yichuan-folder` 标记，再 DELETE 标记（目录保留）。③ ≤1 MiB 的结果/状态包改用普通 PUT，避免 upload session 的首包竞态；upload session 路径保留给大包。④ relay 失败事件增加 HTTP status（不记录 URL/路径/token），便于定位 `od_error`。 |
 | P21 | 代码库网格 + 右侧属性抽屉 | 侧栏改为纯导航（代码库 / 任务中心 / 设置）；对象列表移到工作区的普通圆角矩形卡片网格（名称大字置顶，图标+远端小字在下，底部署上次检查；多 remote 显示“多个远端”）；选中对象不再整屏替换，而是在 `workspace` 右侧渲染 `detail-drawer`，网格保持可见并高亮选中卡片。`ObjectRecord.remoteCount` 在新增/扫描时写入，旧索引启动后后台补读；窄窗口（≤1080px）抽屉改为固定覆盖；`Esc` / `×` 关闭。原详情页组件保留，增加 `onClose` 与抽屉内排版。 |
 | P22 | Github 代码库 + 远端仓库缓存 | 侧栏新增 `Github 代码库`（原`代码库`改名`本地库`）。`GET /user/repos?affiliation=owner` 的结果写入 `config.github.repoCache`（`fetchedAt + repos`），打开页面只读缓存；标题右侧刷新 icon 手动拉取。`config.github.autoRefreshRepos` 控制每日更新：服务启动后及每小时检查缓存是否超过 24h，过期则后台刷新。远端仓库属性抽屉提供“在 GitHub 打开”和删除仓库（输入 `owner/repo` 确认）；设置危险区域只保留清空 OD 任务包。删除成功后同时从缓存移除该仓库。 |
 | P23 | 本地 remote 列表 + 本地/远端跳转 | `ObjectRecord.remotes` 缓存 `git remote -v` 行（`name/url/githubFullName`），新增时写入、旧索引启动后台补读；详情打开时再经 `listObjectRemotes` 实时读一次。本地仓库属性抽屉新增“远端路径”卡片列出全部 remote（长 URL ellipsis + title 全文）。任一本机 remote 与 Github 代码库缓存中的 `owner/repo` 匹配时，本地详情显示“跳到远端”，远端详情显示“跳到本地”；只切换 `View`，不发起网络请求。 |
-| P24 | 添加目录与发布解耦 | `addDirectory(path)` 只看**当前目录下是否有 `.git`**（不向上找父仓库）：有则按 repo 对象登记，无则按 `dir` 且 `target=null` 登记。添加对话框不再选类型或填发布目标。普通目录详情提供 `initLocalGit`（原地 git init 并转为 repo）和 `publishDirectory`（在发布对话框里填目标；目标不存在时可创建空仓库，默认私有，再入 snapshot 任务）。`PublishDialog` 在无 target 时显示 owner/repo/ref + 创建选项；覆盖/追加选择仍在发布时确认。 |
+| P24 | 添加目录与发布解耦 | `addDirectory(path)` 只看**当前目录下是否有 `.git`**（不向上找父仓库）：有则按 repo 对象登记，无则按普通目录登记。添加对话框不再选类型或填发布目标。普通目录详情提供 `initLocalGit`（原地 git init）和 `publishDirectory`（在发布对话框里填发布远端 URL；目标不存在时可创建空仓库，默认私有，再入 snapshot 任务）。发布会把目标写入 `.yic/publish`。 |
 | P25 | 非当前分支推送的目标提交 | `preparePush` 原来取 `HEAD` 作为 targetSha，批量同步非当前分支时会把当前分支 SHA 当成目标；relay 实际推的是目标分支，APP 对账因此报“run 成功但 ref 未达到目标”。改为 `git rev-parse <target ref>` 解析目标分支 SHA，bundle、targetSha 与对账统一使用它；新增 e2e 覆盖非当前分支推送且不移动当前分支。 |
+| P26 | 目录属性归目录（schema 2） | `index.json` 只保留 `id/path/transport/bases/lastProbe/timestamps`；`kind` 由直接 `.git` 标记决定，name 取 basename，remote/remotes/currentBranch 每次扫描 git，发布目标读写 `.yic/publish`。启动迁移旧 `target` 到 `.yic/publish` 并写 schema 2；`refresh`/`probe`/详情读取会重新扫描，另有 5s 的轻量 `.git`/`.yic/publish` 存在性 watcher。`.yic/.gitignore` 为 `*`，snapshot 排除 `.yic`。 |
 
 ---
 
@@ -155,7 +157,7 @@ Bighub/
 | 替身部署 | `core/relaydeploy/` | `createTemplateLoader`, `createRelayDeployer` |
 | 索引 | `core/objects/` | `createObjectIndex`, `scanWorkspace`, `inspectRepo`, `probeObject` |
 | 任务引擎 | `core/tasks/` | `createTaskEngine`, `createTaskStore`, kinds 处理器 |
-| 门面 | `core/services/` | `createBighubService` |
+| 门面 | `core/services/` | `createYichuanService` |
 | 主进程 | `main/` | `createWindow`, `createTray`, `createLocalServer`, IPC 注册 |
 | 渲染层 | `renderer/` | 屏 1–5 |
 | 替身 | `relay/` | 见 RELAY.md |
@@ -180,7 +182,7 @@ Bighub/
 
 - 长期凭据只在 APP：`safeStorage` 加密落盘；渲染层拿不到任何明文（IPC 白名单只回状态）。
 - 替身只拿一次性凭据：manifest 里的目标凭据与 OD access token 都是 ChaCha20-Poly1305 密文（D4/D13/D14）。
-- KG_KEY：32 字节，由 APP 生成；写入替身库 secret（libsodium sealed box，P9）；**永不打印**。
+- YIC_KEY：32 字节，由 APP 生成；写入替身库 secret（libsodium sealed box，P9）；**永不打印**。
 - 日志：只记 txn / kind / 字节 / 耗时 / 错误类别（RELAY §8）；路径、提交信息、密文都不进 Actions 日志。
 - 本地 HTTP：仅回环 + 令牌；无 CORS 放行；写操作要 POST。
 - 渲染层：`contextIsolation: true`、`nodeIntegration: false`、CSP 禁止内联脚本。
@@ -189,5 +191,5 @@ Bighub/
 
 ## 8. P1 范围之外（但已留好接缝）
 
-`kg` CLI（P2：消费本机 HTTP API 即可）、并发（引擎已按多任务建模）、多账号（凭据键可加前缀）、
+`yic` CLI（P2：消费本机 HTTP API 即可）、并发（引擎已按多任务建模）、多账号（凭据键可加前缀）、
 LFS/submodule/partial clone（明确不支持并报错）、通知进阶、深色模式等（GUI.md §10 已明确不做）。

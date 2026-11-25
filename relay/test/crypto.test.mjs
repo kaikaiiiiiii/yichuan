@@ -1,6 +1,6 @@
 /**
  * Envelope tests: base64(nonce12 || ciphertext || tag16), ChaCha20-Poly1305,
- * KG_KEY 32 bytes (RELAY.md §5 / protocol.ts).
+ * YIC_KEY 32 bytes (RELAY.md §5 / protocol.ts).
  */
 
 import test from 'node:test'
@@ -59,7 +59,7 @@ test('tampered ciphertext is rejected', () => {
   assert.throws(() => openSealed(key, sealed.toString('base64')), /could not be opened/)
 })
 
-test('a different KG_KEY cannot open the envelope', () => {
+test('a different YIC_KEY cannot open the envelope', () => {
   const sealed = seal(makeKey(), 'secret value')
   assert.throws(() => openSealed(makeKey(), sealed), /could not be opened/)
 })

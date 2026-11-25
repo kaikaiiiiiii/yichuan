@@ -7,7 +7,7 @@
  *  退出
  *
  * Left click shows the window. Closing the window hides it here (D25), so this
- * menu is the only way back apart from launching Bighub again (second-instance).
+ * menu is the only way back apart from launching Yichuan again (second-instance).
  */
 
 import { Menu, Tray, nativeImage } from 'electron'
@@ -30,7 +30,7 @@ export interface AppTray {
 export function createTray(options: CreateTrayOptions): AppTray {
   const image = nativeImage.createFromPath(options.iconPath)
   const tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image)
-  tray.setToolTip('Bighub')
+  tray.setToolTip('驿传')
 
   let taskCount = 0
 
@@ -61,7 +61,7 @@ export function createTray(options: CreateTrayOptions): AppTray {
       if (next === taskCount) return
       taskCount = next
       tray.setContextMenu(buildMenu())
-      tray.setToolTip(taskCount > 0 ? `Bighub · ${taskCount} 个任务进行中` : 'Bighub')
+      tray.setToolTip(taskCount > 0 ? `驿传 · ${taskCount} 个任务进行中` : '驿传')
     },
     destroy(): void {
       if (!tray.isDestroyed()) tray.destroy()

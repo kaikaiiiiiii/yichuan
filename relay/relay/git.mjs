@@ -31,7 +31,7 @@ let hooksDir = null
 /** Empty hooks directory: relay must never execute target-repo hooks. */
 function emptyHooksDir() {
   if (!hooksDir) {
-    hooksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bighub-relay-hooks-'))
+    hooksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yichuan-relay-hooks-'))
     process.on('exit', () => {
       try {
         fs.rmSync(hooksDir, { recursive: true, force: true })
@@ -187,7 +187,7 @@ export async function fetchFull(cwd, remote, refspec, options = {}) {
   return fetchRef(cwd, remote, refspec, { ...options, depth: null })
 }
 
-export async function fetchBundle(cwd, bundlePath, srcRef, destRef = 'refs/kg/push') {
+export async function fetchBundle(cwd, bundlePath, srcRef, destRef = 'refs/yic/push') {
   await exec(['fetch', '--no-tags', bundlePath, `+${srcRef}:${destRef}`], { cwd })
 }
 
@@ -279,7 +279,7 @@ export async function checkoutOrphan(cwd, branch) {
 export async function commitDeterministic(cwd, message, options = {}) {
   const author = options.author && typeof options.author.name === 'string' && typeof options.author.email === 'string'
     ? options.author
-    : { name: 'bighub', email: 'bighub@users.noreply.github.com' }
+    : { name: 'yichuan', email: 'yichuan@users.noreply.github.com' }
   const date = options.date || '1970-01-01T00:00:00Z'
   const args = ['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-q', '-m', message]
   if (options.allowEmpty) args.push('--allow-empty')

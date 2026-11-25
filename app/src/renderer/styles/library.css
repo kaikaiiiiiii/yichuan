@@ -1,6 +1,9 @@
 /* Code library (screen 1): folder-shaped object cards + property drawer. */
 
 .library {
+  /* Positioning host for the card context menu (D67): the menu is a child,
+     so it scrolls with the cards instead of floating over the viewport. */
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -378,4 +381,42 @@
   .library-grid {
     grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   }
+}
+
+/* Drag & drop placeholder (D72): same box as a card, appended to the grid. */
+.library-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 112px;
+  border: 1.5px dashed var(--accent, #2563eb);
+  border-radius: 12px;
+  background: var(--accent-weak, #e9f0ff);
+  color: var(--accent-strong, #1d4ed8);
+  pointer-events: none;
+}
+
+.library-drop-plus {
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+.library-drop-count {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-strong, #1d4ed8);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
 }

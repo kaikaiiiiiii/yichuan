@@ -1,5 +1,5 @@
 /**
- * Filesystem layout under `%APPDATA%/Bighub/` (IMPLEMENTATION.md §2,
+ * Filesystem layout under `%APPDATA%/Yichuan/` (IMPLEMENTATION.md §2,
  * IMPLEMENTATION.md §5 `createPaths`).
  *
  * `main` passes the production data directory (and the packaged relay template
@@ -12,7 +12,7 @@ import * as path from 'node:path'
 import type { AppPaths } from '../ports'
 
 export interface CreatePathsOptions {
-  /** Overrides `%APPDATA%/Bighub` (tests, portable mode). */
+  /** Overrides `%APPDATA%/Yichuan` (tests, portable mode). */
   dataDir?: string
   /**
    * Where the relay template is read from. Dev: `<repo>/relay`; packaged:
@@ -21,19 +21,19 @@ export interface CreatePathsOptions {
   relayTemplateDir?: string
 }
 
-/** Default data directory: `%APPDATA%/Bighub` on Windows, XDG-ish elsewhere. */
+/** Default data directory: `%APPDATA%/Yichuan` on Windows, XDG-ish elsewhere. */
 export function defaultDataDir(): string {
-  const override = process.env.BIGHUB_DATA_DIR
+  const override = process.env.YICHUAN_DATA_DIR
   if (override && override.trim().length > 0) return path.resolve(override.trim())
   if (process.platform === 'win32') {
     const appData = process.env.APPDATA
-    if (appData && appData.length > 0) return path.join(appData, 'Bighub')
-    return path.join(os.homedir(), 'AppData', 'Roaming', 'Bighub')
+    if (appData && appData.length > 0) return path.join(appData, 'Yichuan')
+    return path.join(os.homedir(), 'AppData', 'Roaming', 'Yichuan')
   }
-  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Bighub')
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Yichuan')
   const xdg = process.env.XDG_CONFIG_HOME
-  if (xdg && xdg.length > 0) return path.join(xdg, 'Bighub')
-  return path.join(os.homedir(), '.config', 'Bighub')
+  if (xdg && xdg.length > 0) return path.join(xdg, 'Yichuan')
+  return path.join(os.homedir(), '.config', 'Yichuan')
 }
 
 /** Dev-mode relay template: `<repo>/relay` relative to the app directory. */

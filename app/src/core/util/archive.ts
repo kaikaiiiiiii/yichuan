@@ -8,7 +8,7 @@
  */
 
 import * as path from 'node:path'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import type { ArchiveTool, CommandResult, CommandRunner } from '../ports'
 import { ensureDir } from './json'
 
@@ -16,7 +16,7 @@ export function createArchiveTool(runner: CommandRunner): ArchiveTool {
   const tar = async (args: string[], what: string): Promise<CommandResult> => {
     const result = await runner.run('tar', args, { timeoutMs: 30 * 60 * 1000 })
     if (result.code !== 0) {
-      throw new BighubError('local_git', `本地打包工具执行失败（${what}）。`, {
+      throw new YichuanError('local_git', `本地打包工具执行失败（${what}）。`, {
         detail: `tar ${args.join(' ')} (exit ${result.code}): ${result.stderr.trim().slice(0, 2000)}`
       })
     }

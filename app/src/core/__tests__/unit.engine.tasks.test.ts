@@ -36,6 +36,7 @@ import type {
   WorkflowRun
 } from '../types'
 import { defaultConfig } from '../config/defaults'
+import { RELAY_REPO_NAME } from '../relaydeploy/deployer'
 import type { AppConfig } from '../types'
 import { createClock } from '../util/clock'
 import { createPaths } from '../util/paths'
@@ -99,7 +100,7 @@ function makeRun(id: number, conclusion: WorkflowRun['conclusion'], at: number, 
     updatedAt: at,
     runStartedAt: at,
     event: 'workflow_dispatch',
-    name: 'kg',
+    name: 'yic',
     displayTitle: null
   }
 }
@@ -121,16 +122,14 @@ function deepMerge(base: Record<string, unknown>, patch: Record<string, unknown>
 }
 
 async function createHarness(): Promise<Harness> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bighub-engine-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-engine-'))
   const paths = createPaths({ dataDir: dir })
   const clock = createClock()
   const config = defaultConfig()
   config.advanced.pollIntervalMs = 50
   config.advanced.uploadVisibilityTimeoutMs = 500
   config.advanced.runLookupGraceMs = 1000
-  config.relay.owner = 'me'
-  config.relay.repo = 'relay'
-  config.relay.branch = 'main'
+
 
   const repoPath = path.join(dir, 'work', 'proj')
   await fs.mkdir(repoPath, { recursive: true })
@@ -163,6 +162,10 @@ async function createHarness(): Promise<Harness> {
     currentBranch: async () => 'main',
     headSha: async () => gitState.head,
     branches: async () => [{ name: 'main', sha: gitState.head, current: true }],
+    upstreams: async () => [],
+    pushRemote: async () => ({ code: 0, stdout: '', stderr: '' }),
+    pullRemote: async () => ({ code: 0, stdout: '', stderr: '' }),
+    setUpstream: async () => undefined,
     remotes: async () => [{ name: 'origin', url: 'https://github.com/me/proj.git' }],
     revListCount: async (_p: string, range: string) => gitState.counts[range] ?? 1,
     mergeBase: async () => null,
@@ -248,7 +251,7 @@ async function createHarness(): Promise<Harness> {
   const graph = {
     getAccount: async () => ({ id: 'acc', displayName: 'Me', email: 'me@example.com' }),
     getQuota: async () => ({ used: 1, total: 100, remaining: 99 }),
-    ensureAppFolder: async () => ({ driveId: 'd', folderId: 'f', name: 'Bighub', webUrl: null }),
+    ensureAppFolder: async () => ({ driveId: 'd', folderId: 'f', name: 'Yichuan', webUrl: null }),
     ensureFolder: async () => undefined,
     list: async () => [],
     stat: async (odPath: string) => {
@@ -293,7 +296,7 @@ async function createHarness(): Promise<Harness> {
     },
     keys: async () => [...secrets.keys()]
   }
-  secrets.set('relay.kgKey', generateRelayKey())
+  secrets.set('relay.yicKey', generateRelayKey())
 
   const patManager: PatManager = {
     submit: async () => ({ checkedAt: clock.now(), states: [], user: null }),
@@ -340,8 +343,8 @@ async function createHarness(): Promise<Harness> {
     github: () => githubApi,
     graph: async () => graph,
     odAccessToken: async () => 'od-access-token',
-    relayPin: () => ({ owner: config.relay.owner, repo: config.relay.repo, branch: config.relay.branch, configured: true }),
-    kgKey: async () => secrets.get('relay.kgKey') as string
+    relayPin: () => ({ owner: 'me', repo: RELAY_REPO_NAME, branch: 'main', configured: true }),
+    yicKey: async () => secrets.get('relay.yicKey') as string
   }
 
   const deps: TaskEngineDeps = {
@@ -539,7 +542,6 @@ test('doctor: success writes selfcheck sink and config.relay.lastSelfCheck', asy
     assert.equal(harness.selfChecks[0]?.ok, true)
     assert.equal(harness.selfChecks[0]?.version, '3')
     assert.equal(harness.selfChecks[0]?.schema, 1)
-    assert.equal(harness.config.relay.lastSelfCheck?.ok, true)
   } finally {
     await harness.dispose()
   }

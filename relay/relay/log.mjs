@@ -163,7 +163,7 @@ export function createLogger({ txn, kind, secrets = [] } = {}) {
 
   function event(name, fields = {}) {
     const safeName = EVENT_NAMES.has(name) ? name : 'event'
-    let line = `kg txn=${txnValue} kind=${kindValue} event=${safeName}`
+    let line = `yic txn=${txnValue} kind=${kindValue} event=${safeName}`
     if (Number.isFinite(fields.bytes)) line += ` bytes=${Math.trunc(fields.bytes)}`
     const ms = fields.ms === undefined ? undefined : fields.ms
     if (Number.isFinite(ms)) line += ` ms=${Math.max(0, Math.trunc(ms))}`

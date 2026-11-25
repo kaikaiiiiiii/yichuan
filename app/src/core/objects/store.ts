@@ -1,10 +1,11 @@
 /**
- * Local object index (DESIGN.md §4.5, D27–D29/D34).
+ * Local object index (DESIGN.md §4.5, D27–D29/D34/D78).
  *
- * `index.json` is the answer to "which repos and publish directories does this
- * machine manage?". It is a plain JSON document, written atomically, and it is
- * deliberately dumb: no derived state, no probes — everything that can be
- * recomputed lives outside (see `lastProbe`, which is a cache).
+ * `index.json` is the answer to "which directories does this machine manage?".
+ * Schema 2 stores only the path identity plus APP-owned data (transport choice,
+ * probe/base cache, timestamps). Directory attributes (`kind`, name, remotes,
+ * current branch) and the publish target are read from the directory itself
+ * (`.git` / `.yic/publish`) on every scan.
  *
  * Invariants:
  *  - one object per normalized local path,
@@ -19,12 +20,40 @@ import * as path from 'node:path'
 import type { AppPaths, Clock, ObjectIndex } from '../ports'
 import type { ObjectRecord } from '../types'
 import { INDEX_SCHEMA } from '../types'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import { ensureDir, readJsonStrict, writeJsonAtomic } from '../util/json'
 
 interface IndexDocument {
   schema: number
-  objects: ObjectRecord[]
+  objects: StoredObjectRecord[]
+}
+
+/**
+ * The index only records *which directories* are managed plus APP-owned data
+ * (transport override, probe/base cache). Directory attributes (`kind`,
+ * remotes, current branch, name) and publish targets are read from the
+ * directory every time (`.git` / `.yic/publish`).
+ */
+interface StoredObjectRecord {
+  id: string
+  path: string
+  transport?: ObjectRecord['transport']
+  bases?: Record<string, string>
+  lastProbe?: ObjectRecord['lastProbe']
+  addedAt: number
+  lastActivityAt: number
+}
+
+function toStored(record: ObjectRecord): StoredObjectRecord {
+  return {
+    id: record.id,
+    path: record.path,
+    ...(record.transport !== undefined ? { transport: record.transport } : {}),
+    bases: { ...record.bases },
+    lastProbe: record.lastProbe,
+    addedAt: record.addedAt,
+    lastActivityAt: record.lastActivityAt
+  }
 }
 
 /** Normalized path used for all path identity comparisons. */
@@ -66,7 +95,6 @@ function coerceRecord(value: unknown): ObjectRecord | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Record<string, unknown>
   if (typeof raw.id !== 'string' || raw.id.length === 0) return null
-  if (raw.kind !== 'repo' && raw.kind !== 'dir') return null
   if (typeof raw.path !== 'string') return null
   const now = Date.now()
   const remote = (raw.remote ?? null) as ObjectRecord['remote']
@@ -78,9 +106,12 @@ function coerceRecord(value: unknown): ObjectRecord | null {
       if (typeof sha === 'string') bases[key] = sha
     }
   }
+  // Index schema 1 stored directory attributes in the index; schema 2 does
+  // not. Keep whatever was loaded for one migration pass, then the service
+  // re-inspects the directory and the derived fields are not written back.
   return {
     id: raw.id,
-    kind: raw.kind,
+    kind: raw.kind === 'repo' ? 'repo' : 'dir',
     name: typeof raw.name === 'string' && raw.name.length > 0 ? raw.name : path.basename(raw.path),
     path: raw.path,
     remote,
@@ -108,10 +139,13 @@ function coerceRecord(value: unknown): ObjectRecord | null {
       : {}),
     bases,
     currentBranch: typeof raw.currentBranch === 'string' ? raw.currentBranch : null,
+    ...(raw.transport === 'inherit' || raw.transport === 'relay' || raw.transport === 'git'
+      ? { transport: raw.transport }
+      : {}),
     addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : now,
     lastActivityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : now,
     lastProbe: (raw.lastProbe ?? null) as ObjectRecord['lastProbe'],
-    credentialMode: raw.credentialMode === 'anonymous' ? 'anonymous' : 'account',
+    credentialMode: 'account',
     remoteKey:
       typeof raw.remoteKey === 'string'
         ? raw.remoteKey
@@ -151,14 +185,14 @@ export function createObjectIndex(
 
   async function persist(): Promise<void> {
     await ensureDir(path.dirname(file))
-    await writeJsonAtomic(file, { schema: INDEX_SCHEMA, objects } satisfies IndexDocument)
+    await writeJsonAtomic(file, { schema: INDEX_SCHEMA, objects: objects.map(toStored) } satisfies IndexDocument)
   }
 
   // Serialize writes: engine tick + drive may update different objects at the
   // same time; two concurrent atomic renames of index.json can fail on Windows.
   let writeChain: Promise<void> = Promise.resolve()
   function persistSerialized(): Promise<void> {
-    const snapshot: IndexDocument = { schema: INDEX_SCHEMA, objects: objects.slice() }
+    const snapshot: IndexDocument = { schema: INDEX_SCHEMA, objects: objects.map(toStored) }
     const run = writeChain.then(async () => {
       await ensureDir(path.dirname(file))
       await writeJsonAtomic(file, snapshot)
@@ -217,17 +251,17 @@ export function createObjectIndex(
     async add(record: ObjectRecord): Promise<ObjectRecord> {
       const existingByPath = index.findByPath(record.path)
       if (existingByPath) {
-        throw new BighubError('invalid_request', `该路径已登记（${existingByPath.name}），请勿重复添加。`, {
+        throw new YichuanError('invalid_request', `该路径已登记（${existingByPath.name}）。`, {
           detail: `path: ${record.path}`
         })
       }
       if (objects.some((entry) => entry.id === record.id)) {
-        throw new BighubError('invalid_request', '对象标识冲突，请重试。', { detail: `id: ${record.id}` })
+        throw new YichuanError('invalid_request', '对象标识冲突，请重试。', { detail: `id: ${record.id}` })
       }
       if (record.kind === 'repo' && record.remote) {
         const existing = index.findByRemote(record.remote.owner, record.remote.repo)
         if (existing && existing.kind === 'repo') {
-          throw new BighubError('invalid_request', `该仓库已登记（${existing.name}），请勿重复添加。`, {
+          throw new YichuanError('invalid_request', `该仓库已登记（${existing.name}）。`, {
             detail: `remote: ${record.remote.owner}/${record.remote.repo}`
           })
         }
@@ -245,7 +279,7 @@ export function createObjectIndex(
     async update(id: string, patch: Partial<ObjectRecord>): Promise<ObjectRecord> {
       const position = objects.findIndex((entry) => entry.id === id)
       if (position < 0) {
-        throw new BighubError('invalid_request', '对象不存在或已被移除。', { detail: `id: ${id}` })
+        throw new YichuanError('invalid_request', '对象不存在或已被移除。', { detail: `id: ${id}` })
       }
       const current = objects[position] as ObjectRecord
       const next: ObjectRecord = { ...current, ...patch, id: current.id }
@@ -257,7 +291,7 @@ export function createObjectIndex(
     async remove(id: string): Promise<void> {
       const position = objects.findIndex((entry) => entry.id === id)
       if (position < 0) {
-        throw new BighubError('invalid_request', '对象不存在或已被移除。', { detail: `id: ${id}` })
+        throw new YichuanError('invalid_request', '对象不存在或已被移除。', { detail: `id: ${id}` })
       }
       objects.splice(position, 1)
       await persistSerialized()

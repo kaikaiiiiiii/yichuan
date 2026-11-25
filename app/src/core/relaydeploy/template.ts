@@ -2,7 +2,7 @@
  * Relay template loader (RELAY.md §11, DECISIONS D35).
  *
  * The relay template is a directory tree copied verbatim into the user's relay
- * repo: `.github/workflows/kg.yml` plus `relay/**` (zero-dependency ESM).
+ * repo: `.github/workflows/yic.yml` plus `relay/**` (zero-dependency ESM).
  *
  * Source priority: the dev checkout's `relay/` directory when it looks like a
  * template; otherwise the packaged `resources/relay-template` (electron-builder
@@ -12,7 +12,7 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import type { Logger, RelayTemplate, RelayTemplateLoader, TemplateFile } from '../ports'
 
 export interface TemplateLoaderOptions {
@@ -81,13 +81,13 @@ function parseVersion(text: string, what: string): number {
     ? /RELAY_VERSION\s*=\s*(\d+)/u.exec(text)
     : /MANIFEST_SCHEMA\s*=\s*(\d+)/u.exec(text)
   if (match === null || match[1] === undefined) {
-    throw new BighubError('not_configured', `替身模板缺少 ${what === 'version' ? 'RELAY_VERSION' : 'MANIFEST_SCHEMA'} 声明。`, {
+    throw new YichuanError('not_configured', `替身模板缺少 ${what === 'version' ? 'RELAY_VERSION' : 'MANIFEST_SCHEMA'} 声明。`, {
       detail: `${VERSION_FILE} does not declare ${what === 'version' ? 'RELAY_VERSION' : 'MANIFEST_SCHEMA'}`
     })
   }
   const value = Number.parseInt(match[1], 10)
   if (!Number.isFinite(value) || value <= 0) {
-    throw new BighubError('not_configured', '替身模板版本号不合法。', { detail: `${what}=${match[1]}` })
+    throw new YichuanError('not_configured', '替身模板版本号不合法。', { detail: `${what}=${match[1]}` })
   }
   return value
 }
@@ -101,7 +101,7 @@ export function createTemplateLoader(options: TemplateLoaderOptions): RelayTempl
       const packaged = path.join(options.resourcesDir, 'relay-template')
       if (await looksLikeTemplate(packaged)) return packaged
     }
-    throw new BighubError('not_configured', '替身模板缺失，无法部署替身。请重新安装 Bighub 或检查资源目录。', {
+    throw new YichuanError('not_configured', '替身模板缺失，无法部署替身。请重新安装 Yichuan 或检查资源目录。', {
       action: 'open_settings',
       detail: `looked in: ${options.devDir}${options.resourcesDir ? `, ${path.join(options.resourcesDir, 'relay-template')}` : ''}`
     })
@@ -118,7 +118,7 @@ export function createTemplateLoader(options: TemplateLoaderOptions): RelayTempl
       try {
         versionText = await fs.readFile(versionPath, 'utf8')
       } catch (err) {
-        throw new BighubError('not_configured', '替身模板缺少 relay/version.mjs，无法部署替身。', {
+        throw new YichuanError('not_configured', '替身模板缺少 relay/version.mjs，无法部署替身。', {
           detail: err instanceof Error ? err.message : String(err)
         })
       }
@@ -128,7 +128,7 @@ export function createTemplateLoader(options: TemplateLoaderOptions): RelayTempl
         files
       }
       if (files.length === 0) {
-        throw new BighubError('not_configured', '替身模板内容为空，无法部署替身。', { detail: baseDir })
+        throw new YichuanError('not_configured', '替身模板内容为空，无法部署替身。', { detail: baseDir })
       }
       options.logger?.debug('relay-template', 'loaded', {
         baseDir,

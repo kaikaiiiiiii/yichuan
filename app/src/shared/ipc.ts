@@ -3,9 +3,9 @@
  *
  * This module is the only place where the three runtimes agree on:
  *  - the channel names,
- *  - the whitelisted `BighubService` methods and their argument / result types,
+ *  - the whitelisted `YichuanService` methods and their argument / result types,
  *  - the structured error envelope (the renderer must show class + action),
- *  - the `window.bighub` bridge shape.
+ *  - the `window.yichuan` bridge shape.
  *
  * It deliberately imports **types only**: the preload bundle stays tiny and the
  * renderer never gets a code path into `core/`.
@@ -34,7 +34,9 @@ import type {
   AddDirRequest,
   AddRepoRequest,
   CloneRequest,
+  AccountView,
   CredentialStatusView,
+  RemoteBranchView,
   ExportLogsResult,
   LocalServiceInfo,
   OnedriveAuthResult,
@@ -48,15 +50,21 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** `ipcMain.handle` / `ipcRenderer.invoke`: one whitelisted service call. */
-export const IPC_INVOKE = 'bighub:invoke'
+export const IPC_INVOKE = 'yichuan:invoke'
 /** main → renderer push channel: `ServiceEvent` + synthetic navigate events. */
-export const IPC_EVENT = 'bighub:event'
+export const IPC_EVENT = 'yichuan:event'
 /** main → renderer: "go to this screen" (tray menu, notifications). */
-export const IPC_NAVIGATE = 'bighub:navigate'
+export const IPC_NAVIGATE = 'yichuan:navigate'
 /** shell.openExternal with an http(s) whitelist. */
-export const IPC_OPEN_EXTERNAL = 'bighub:open-external'
+export const IPC_OPEN_EXTERNAL = 'yichuan:open-external'
+/** shell.openPath — open a local folder/file in the OS file manager. */
+export const IPC_OPEN_PATH = 'yichuan:open-path'
+/** Open a terminal at a directory. */
+export const IPC_OPEN_TERMINAL = 'yichuan:open-terminal'
+/** File manager / terminal names for the current OS. */
+export const IPC_PLATFORM = 'yichuan:platform'
 /** Native directory picker; resolves to an absolute path or null. */
-export const IPC_PICK_DIRECTORY = 'bighub:pick-directory'
+export const IPC_PICK_DIRECTORY = 'yichuan:pick-directory'
 
 // ---------------------------------------------------------------------------
 // Renderer-visible events
@@ -78,7 +86,7 @@ export type RendererEvent = ServiceEvent | { type: 'navigate'; target: NavigateT
  * instead (`IpcInvokeResult`). The renderer rehydrates it into `IpcError`.
  */
 export interface IpcErrorPayload {
-  name: 'BighubError'
+  name: 'YichuanError'
   /** ERROR_CLASSES entry (types.ts). */
   class: ErrorClass
   /** User-facing Chinese message, as written by the service. */
@@ -99,7 +107,7 @@ export type IpcInvokeResult<T = unknown> =
 // ---------------------------------------------------------------------------
 
 /**
- * One entry per `BighubService` method the renderer may call. `params` is a
+ * One entry per `YichuanService` method the renderer may call. `params` is a
  * tuple (so `invoke` can be variadic and fully typed), `result` is the resolved
  * promise type of the service method.
  *
@@ -111,6 +119,12 @@ export interface IpcMethodMap {
   settings: { params: []; result: SettingsView }
   updateSettings: { params: [patch: SettingsPatch]; result: SettingsView }
 
+  listAccounts: { params: []; result: AccountView[] }
+  listAvatars: { params: []; result: Record<string, string> }
+  addAccount: { params: [label?: string]; result: AccountView[] }
+  renameAccount: { params: [id: string, label: string]; result: AccountView[] }
+  switchAccount: { params: [id: string]; result: AccountView[] }
+  removeAccount: { params: [id: string]; result: AccountView[] }
   submitPat: { params: [pat: string, item?: PermissionItem]; result: PermissionReport }
   removePat: { params: []; result: void }
   credentialStatus: { params: []; result: CredentialStatusView }
@@ -118,17 +132,15 @@ export interface IpcMethodMap {
   signOutOnedrive: { params: []; result: void }
   getQuota: { params: []; result: { used: number; total: number; remaining: number } | null }
 
-  deployRelay: {
-    params: [options?: { owner?: string; repo?: string; visibility?: 'public' | 'private' }]
-    result: RelaySummary
-  }
-  upgradeRelay: { params: []; result: RelaySummary }
+  deployRelay: { params: []; result: RelaySummary }
   relayStatus: { params: [refresh?: boolean]; result: RelaySummary }
   runSelfCheck: { params: []; result: SelfCheckResult }
 
   listObjects: { params: []; result: ObjectRecord[] }
   addRepo: { params: [request: AddRepoRequest]; result: ObjectRecord }
   addDirectory: { params: [request: import('../core/api').AddDirectoryRequest]; result: ObjectRecord }
+  addDropped: { params: [paths: string[]]; result: import('../core/api').AddDroppedResult }
+  setObjectTransport: { params: [id: string, transport: import('../core/types').ObjectTransport]; result: ObjectRecord }
   initLocalGit: { params: [id: string]; result: ObjectRecord }
   publishDirectory: {
     params: [id: string, request: import('../core/api').PublishDirectoryRequest]
@@ -136,10 +148,10 @@ export interface IpcMethodMap {
   }
   addDir: { params: [request: AddDirRequest]; result: ObjectRecord }
   listRemoteRepos: { params: []; result: GithubRepo[] }
+  listRemoteBranches: { params: [owner: string, repo: string]; result: RemoteBranchView[] }
   refreshRemoteRepos: { params: []; result: import('../core/types').GithubRepoCache }
   addRemoteRepo: { params: [owner: string, repo: string, localPath?: string]; result: ObjectRecord }
   removeObject: { params: [id: string]; result: void }
-  renameObject: { params: [id: string, name: string]; result: ObjectRecord }
   scanWorkspace: { params: []; result: ScanCandidate[] }
   setWorkspace: { params: [root: string | null]; result: void }
   probeObject: { params: [id: string]; result: ProbeResponse }
@@ -147,6 +159,7 @@ export interface IpcMethodMap {
   listObjectRemotes: { params: [id: string]; result: import('../core/types').RemoteView[] }
 
   createTask: { params: [request: CreateTaskRequest]; result: TaskRecord }
+  pullFilesToLocal: { params: [request: { owner: string; repo: string; ref: string; destination: string }]; result: ObjectRecord }
   cloneRemote: { params: [request: CloneRequest]; result: TaskRecord }
   retryTask: { params: [id: string]; result: TaskRecord }
   getTask: { params: [id: string]; result: TaskRecord | null }
@@ -176,6 +189,12 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'snapshot',
   'settings',
   'updateSettings',
+  'listAccounts',
+  'listAvatars',
+  'addAccount',
+  'renameAccount',
+  'switchAccount',
+  'removeAccount',
   'submitPat',
   'removePat',
   'credentialStatus',
@@ -183,20 +202,21 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'signOutOnedrive',
   'getQuota',
   'deployRelay',
-  'upgradeRelay',
   'relayStatus',
   'runSelfCheck',
   'listObjects',
   'addRepo',
   'addDirectory',
+  'addDropped',
+  'setObjectTransport',
   'initLocalGit',
   'publishDirectory',
   'addDir',
   'listRemoteRepos',
+  'listRemoteBranches',
   'refreshRemoteRepos',
   'addRemoteRepo',
   'removeObject',
-  'renameObject',
   'scanWorkspace',
   'setWorkspace',
   'probeObject',
@@ -204,6 +224,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'listObjectRemotes',
   'createTask',
   'cloneRemote',
+  'pullFilesToLocal',
   'retryTask',
   'getTask',
   'listTasks',
@@ -224,14 +245,14 @@ export interface PickDirectoryOptions {
 }
 
 // ---------------------------------------------------------------------------
-// The `window.bighub` bridge
+// The `window.yichuan` bridge
 // ---------------------------------------------------------------------------
 
 /**
  * The only API the renderer can touch. `invoke` maps 1:1 onto the whitelist
  * above; errors come back as envelopes so class/action survive the IPC hop.
  */
-export interface BighubBridge {
+export interface YichuanBridge {
   invoke<M extends IpcMethod>(
     method: M,
     ...params: IpcParams<M>
@@ -240,12 +261,20 @@ export interface BighubBridge {
   onEvent(listener: (event: RendererEvent) => void): () => void
   /** Open an http(s) url in the system browser. */
   openExternal(url: string): Promise<void>
+  /** Open a local path with the OS default handler (folder → Explorer). */
+  openPath(path: string): Promise<void>
+  /** Open a terminal whose working directory is path. */
+  openTerminal(path: string): Promise<void>
+  /** Absolute path of a dragged File; empty string when Electron cannot resolve it. */
+  pathForFile(file: File): string
+  /** File manager / terminal display names for this OS. */
+  platform(): Promise<{ os: 'win32' | 'darwin' | 'linux'; fileManagerLabel: string; terminalLabel: string }>
   /** Native folder picker; null when the user cancels. */
   pickDirectory(options?: PickDirectoryOptions): Promise<string | null>
 }
 
 declare global {
   interface Window {
-    bighub: BighubBridge
+    yichuan: YichuanBridge
   }
 }

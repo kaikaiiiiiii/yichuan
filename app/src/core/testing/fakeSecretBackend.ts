@@ -14,7 +14,7 @@
 
 import type { SecretBackend, SecretStore } from '../ports'
 
-const PREFIX = 'bighub-test-v1:'
+const PREFIX = 'yichuan-test-v1:'
 
 function xorBytes(input: Buffer, key: Buffer): Buffer {
   if (key.length === 0) throw new Error('fake secret backend: empty key')
@@ -26,7 +26,7 @@ function xorBytes(input: Buffer, key: Buffer): Buffer {
 }
 
 /** Reversible XOR+base64 backend; `available` is true like a healthy key chain. */
-export function createFakeSecretBackend(key: string = 'bighub-fake-backend-key'): SecretBackend {
+export function createFakeSecretBackend(key: string = 'yichuan-fake-backend-key'): SecretBackend {
   const keyBytes = Buffer.from(key, 'utf8')
   return {
     available: true,

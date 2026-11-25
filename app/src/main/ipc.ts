@@ -6,15 +6,16 @@
  *     `shared/ipc.ts` (`IPC_METHODS`); anything else is rejected. The renderer
  *     cannot reach `init` / `dispose` / `subscribe` or any secret material.
  *  2. **Structured errors.** Errors travel as
- *     `{ ok:false, error:{ name:'BighubError', class, message, action } }`
+ *     `{ ok:false, error:{ name:'YichuanError', class, message, action } }`
  *     because Electron would otherwise flatten a thrown Error to its message,
  *     losing the class + action the GUI needs to pick the right banner button.
  */
 
 import { existsSync } from 'node:fs'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { openInFileManager, openInTerminal, platformInfo } from './platform'
 import type {
-  BighubService,
+  YichuanService,
   AddDirRequest,
   AddDirectoryRequest,
   AddRepoRequest,
@@ -22,14 +23,18 @@ import type {
   PublishDirectoryRequest,
   TaskListFilter
 } from '../core/api'
-import { BighubError, isBighubError, toBighubError } from '../core/errors'
-import type { CreateTaskRequest, PermissionItem, ServiceEvent, SettingsPatch } from '../core/types'
+import { YichuanError, isYichuanError, toYichuanError } from '../core/errors'
+import type {
+  ObjectTransport, CreateTaskRequest, PermissionItem, ServiceEvent, SettingsPatch } from '../core/types'
 import {
   IPC_EVENT,
   IPC_INVOKE,
   IPC_METHODS,
   IPC_NAVIGATE,
   IPC_OPEN_EXTERNAL,
+  IPC_OPEN_PATH,
+  IPC_OPEN_TERMINAL,
+  IPC_PLATFORM,
   IPC_PICK_DIRECTORY,
   type IpcErrorPayload,
   type IpcInvokeResult,
@@ -39,7 +44,7 @@ import {
 } from '../shared/ipc'
 
 export interface RegisterIpcOptions {
-  service: BighubService
+  service: YichuanService
   /**
    * Getter rather than the instance: the window is created after the service,
    * and events must never be sent to a window that has been destroyed.
@@ -59,13 +64,13 @@ export interface IpcRegistration {
 }
 
 function toErrorPayload(error: unknown): IpcErrorPayload {
-  const bighub = isBighubError(error) ? error : toBighubError(error)
+  const yichuan = isYichuanError(error) ? error : toYichuanError(error)
   return {
-    name: 'BighubError',
-    class: bighub.errorClass,
-    message: bighub.message || '发生未知错误。',
-    action: bighub.action,
-    ...(bighub.detail ? { detail: bighub.detail } : {})
+    name: 'YichuanError',
+    class: yichuan.errorClass,
+    message: yichuan.message || '发生未知错误。',
+    action: yichuan.action,
+    ...(yichuan.detail ? { detail: yichuan.detail } : {})
   }
 }
 
@@ -74,9 +79,9 @@ function isMethod(value: unknown): value is IpcMethod {
 }
 
 /** Call one whitelisted service method with the positional argument array. */
-async function dispatch(service: BighubService, method: unknown, args: unknown[]): Promise<unknown> {
+async function dispatch(service: YichuanService, method: unknown, args: unknown[]): Promise<unknown> {
   if (!isMethod(method)) {
-    throw new BighubError('invalid_request', `未知的 IPC 方法：${String(method)}`)
+    throw new YichuanError('invalid_request', `未知的 IPC 方法：${String(method)}`)
   }
   switch (method) {
     case 'snapshot':
@@ -85,6 +90,18 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.settings()
     case 'updateSettings':
       return service.updateSettings(args[0] as SettingsPatch)
+    case 'listAvatars':
+      return service.listAvatars()
+    case 'listAccounts':
+      return service.listAccounts()
+    case 'addAccount':
+      return service.addAccount(args[0] as string | undefined)
+    case 'renameAccount':
+      return service.renameAccount(args[0] as string, args[1] as string)
+    case 'switchAccount':
+      return service.switchAccount(args[0] as string)
+    case 'removeAccount':
+      return service.removeAccount(args[0] as string)
     case 'submitPat':
       return service.submitPat(args[0] as string, args[1] as PermissionItem | undefined)
     case 'removePat':
@@ -98,11 +115,7 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
     case 'getQuota':
       return service.getQuota()
     case 'deployRelay':
-      return service.deployRelay(
-        args[0] as { owner?: string; repo?: string; visibility?: 'public' | 'private' } | undefined
-      )
-    case 'upgradeRelay':
-      return service.upgradeRelay()
+      return service.deployRelay()
     case 'relayStatus':
       return service.relayStatus(args[0] as boolean | undefined)
     case 'runSelfCheck':
@@ -111,6 +124,10 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.listObjects()
     case 'addRepo':
       return service.addRepo(args[0] as AddRepoRequest)
+    case 'setObjectTransport':
+      return service.setObjectTransport(args[0] as string, args[1] as ObjectTransport)
+    case 'addDropped':
+      return service.addDropped(args[0] as string[])
     case 'addDirectory':
       return service.addDirectory(args[0] as AddDirectoryRequest)
     case 'initLocalGit':
@@ -119,6 +136,8 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.publishDirectory(args[0] as string, args[1] as PublishDirectoryRequest)
     case 'addDir':
       return service.addDir(args[0] as AddDirRequest)
+    case 'listRemoteBranches':
+      return service.listRemoteBranches(args[0] as string, args[1] as string)
     case 'listRemoteRepos':
       return service.listRemoteRepos()
     case 'refreshRemoteRepos':
@@ -127,8 +146,6 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.addRemoteRepo(args[0] as string, args[1] as string, args[2] as string | undefined)
     case 'removeObject':
       return service.removeObject(args[0] as string)
-    case 'renameObject':
-      return service.renameObject(args[0] as string, args[1] as string)
     case 'scanWorkspace':
       return service.scanWorkspace()
     case 'setWorkspace':
@@ -141,6 +158,8 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       return service.listObjectRemotes(args[0] as string)
     case 'createTask':
       return service.createTask(args[0] as CreateTaskRequest)
+    case 'pullFilesToLocal':
+      return service.pullFilesToLocal(args[0] as { owner: string; repo: string; ref: string; destination: string })
     case 'cloneRemote':
       return service.cloneRemote(args[0] as CloneRequest)
     case 'retryTask':
@@ -172,7 +191,7 @@ async function dispatch(service: BighubService, method: unknown, args: unknown[]
       // Exhaustiveness: adding a method to the map without handling it here is
       // a compile error, not a runtime hole.
       const exhaustive: never = method
-      throw new BighubError('invalid_request', `未实现的 IPC 方法：${String(exhaustive)}`)
+      throw new YichuanError('invalid_request', `未实现的 IPC 方法：${String(exhaustive)}`)
     }
   }
 }
@@ -223,9 +242,23 @@ export function registerIpc(options: RegisterIpcOptions): IpcRegistration {
     await shell.openExternal(target)
   })
 
-  ipcMain.handle(IPC_PICK_DIRECTORY, async (_event, raw: unknown): Promise<string | null> => {
+  ipcMain.handle(IPC_OPEN_PATH, async (_event, raw: unknown): Promise<void> => {
+    const target = typeof raw === 'string' ? raw : ''
+    if (target.length === 0) return
+    await openInFileManager(target)
+  })
+
+    ipcMain.handle(IPC_OPEN_TERMINAL, async (_event, raw: unknown): Promise<void> => {
+      const target = typeof raw === 'string' ? raw : ''
+      if (target.length === 0) return
+      openInTerminal(target)
+    })
+
+    ipcMain.handle(IPC_PLATFORM, async (): Promise<unknown> => platformInfo())
+
+    ipcMain.handle(IPC_PICK_DIRECTORY, async (_event, raw: unknown): Promise<string | null> => {
     if (directoryPickerOpen) {
-      throw new BighubError('invalid_request', '目录选择窗口已打开，请先完成或取消它。', {
+      throw new YichuanError('invalid_request', '目录选择窗口已打开，请先完成或取消它。', {
         detail: 'directory picker already open'
       })
     }

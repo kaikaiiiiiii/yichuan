@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { BighubError, classifyNetworkError, isBighubError } from '../errors'
+import { YichuanError, classifyNetworkError, isYichuanError } from '../errors'
 import type {
   DownloadResult,
   GraphClient,
@@ -86,7 +86,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
   const graphBase = options.graphBase.replace(/\/+$/u, '')
   const uploadChunkSize = alignChunk(options.chunkSize ?? DEFAULT_UPLOAD_CHUNK)
   const downloadChunkSize = Math.max(GRAPH_CHUNK_ALIGN, options.downloadChunkSize ?? DEFAULT_DOWNLOAD_CHUNK)
-  const userAgent = options.userAgent ?? 'bighub/0.1'
+  const userAgent = options.userAgent ?? 'yichuan/0.1'
   const approot = `${graphBase}/me/drive/special/approot`
 
   const headers = (extra?: Record<string, string>): Record<string, string> => ({
@@ -95,15 +95,15 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     ...(extra ?? {})
   })
 
-  const mapHttpError = (status: number, bodyText: string): BighubError => {
+  const mapHttpError = (status: number, bodyText: string): YichuanError => {
     const detail = `HTTP ${status}: ${bodyText.replace(/\s+/gu, ' ').trim().slice(0, 500)}`
     if (status === 401 || status === 403) {
-      return new BighubError('auth', 'OneDrive 授权已失效或权限不足，请重新授权。', {
+      return new YichuanError('auth', 'OneDrive 授权已失效或权限不足，请重新授权。', {
         action: 'reauthorize',
         detail
       })
     }
-    return new BighubError('od_error', 'OneDrive 请求失败，请稍后重试。', { detail })
+    return new YichuanError('od_error', 'OneDrive 请求失败，请稍后重试。', { detail })
   }
 
   const send = async (
@@ -120,8 +120,8 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
         redirect: 'follow'
       })
     } catch (err) {
-      if (isBighubError(err)) throw err
-      throw new BighubError('od_error', 'OneDrive 网络请求失败，请检查网络后重试。', {
+      if (isYichuanError(err)) throw err
+      throw new YichuanError('od_error', 'OneDrive 网络请求失败，请检查网络后重试。', {
         detail: err instanceof Error ? err.message : String(err),
         cause: err
       })
@@ -245,7 +245,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     await response.text()
     const uploaded = await stat(itemPath)
     if (uploaded === null || uploaded.size !== buffer.length) {
-      throw new BighubError('od_error', '上传后校验文件大小失败，请重试。', {
+      throw new YichuanError('od_error', '上传后校验文件大小失败，请重试。', {
         detail: `expected ${buffer.length}, got ${uploaded?.size ?? 'missing'}`
       })
     }
@@ -265,7 +265,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     const session = asRecord(sessionResponse.body)
     const uploadUrl = asString(session?.uploadUrl)
     if (uploadUrl === null || uploadUrl.length === 0) {
-      throw new BighubError('od_error', 'OneDrive 未返回上传会话地址，请重试。', {
+      throw new YichuanError('od_error', 'OneDrive 未返回上传会话地址，请重试。', {
         detail: 'createUploadSession response missing uploadUrl'
       })
     }
@@ -278,7 +278,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
         const buffer = Buffer.alloc(length)
         const read = await handle.read(buffer, 0, length, transferred)
         if (read.bytesRead !== length) {
-          throw new BighubError('od_error', '读取待上传文件失败。', {
+          throw new YichuanError('od_error', '读取待上传文件失败。', {
             detail: `expected ${length} bytes at ${transferred}, got ${read.bytesRead}`
           })
         }
@@ -306,13 +306,13 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
             if (!retryable) throw mapHttpError(response.status, text)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           } catch (err) {
-            if (isBighubError(err)) throw err
+            if (isYichuanError(err)) throw err
             lastDetail = err instanceof Error ? err.message : String(err)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           }
         }
         if (!chunkOk) {
-          throw new BighubError('od_error', 'OneDrive 分块上传失败，请重试。', { detail: lastDetail })
+          throw new YichuanError('od_error', 'OneDrive 分块上传失败，请重试。', { detail: lastDetail })
         }
         hash.update(buffer)
         transferred += length
@@ -323,7 +323,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     }
     const uploaded = await stat(itemPath)
     if (uploaded === null || uploaded.size !== size) {
-      throw new BighubError('od_error', '上传后校验文件大小失败，请重试。', {
+      throw new YichuanError('od_error', '上传后校验文件大小失败，请重试。', {
         detail: `expected ${size}, got ${uploaded?.size ?? 'missing'}`
       })
     }
@@ -338,7 +338,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     const cleaned = itemPath.replace(/^\/+|\/+$/gu, '')
     const item = await stat(cleaned)
     if (item === null) {
-      throw new BighubError('target_not_found', 'OneDrive 上的文件不存在。', { detail: cleaned })
+      throw new YichuanError('target_not_found', 'OneDrive 上的文件不存在。', { detail: cleaned })
     }
     const size = item.size
     await ensureDir(path.dirname(destPath))
@@ -376,13 +376,13 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
             if (!retryable) throw mapHttpError(response.status, text)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           } catch (err) {
-            if (isBighubError(err)) throw err
+            if (isYichuanError(err)) throw err
             lastDetail = err instanceof Error ? err.message : String(err)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           }
         }
         if (chunk === null) {
-          throw new BighubError('od_error', 'OneDrive 分段下载失败，请重试。', { detail: lastDetail })
+          throw new YichuanError('od_error', 'OneDrive 分段下载失败，请重试。', { detail: lastDetail })
         }
         if (chunk.length === 0) break
         // A server that ignores Range answers 200 with the whole body; restart
@@ -400,7 +400,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
       await handle.close().catch(() => undefined)
     }
     if (offset < size) {
-      throw new BighubError('od_error', 'OneDrive 下载内容不完整，请重试。', {
+      throw new YichuanError('od_error', 'OneDrive 下载内容不完整，请重试。', {
         detail: `expected ${size} bytes, got ${offset}`
       })
     }
@@ -435,18 +435,18 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
       const cleaned = folderPath.replace(/^\/+|\/+$/gu, '')
       if (cleaned.length === 0) return
       if (cleaned.includes('/')) {
-        throw new BighubError('invalid_request', 'OneDrive 目前只支持单层文件夹。', { detail: cleaned })
+        throw new YichuanError('invalid_request', 'OneDrive 目前只支持单层文件夹。', { detail: cleaned })
       }
       const existing = await stat(cleaned)
       if (existing !== null) {
         if (existing.isFolder) return
-        throw new BighubError('od_error', 'OneDrive 上已存在同名文件，无法创建文件夹。', { detail: cleaned })
+        throw new YichuanError('od_error', 'OneDrive 上已存在同名文件，无法创建文件夹。', { detail: cleaned })
       }
       // Graph creates missing parent folders for a plain PUT, while a direct
       // POST /children can answer 400/invalidRequest for AppFolder (observed on
       // personal OneDrive). Create the folder via a throwaway zero-byte file,
       // then remove the file; the folder itself remains.
-      const marker = `${cleaned}/.bighub-folder`
+      const marker = `${cleaned}/.yichuan-folder`
       const response = await send(`${approot}:/${encodeGraphPath(marker)}:/content`, {
         method: 'PUT',
         headers: headers({ 'Content-Type': 'application/octet-stream', 'Content-Length': '0' }),
@@ -474,11 +474,11 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     async uploadFile(itemPath: string, sourcePath: string, onProgress?): Promise<UploadResult> {
       const cleaned = itemPath.replace(/^\/+|\/+$/gu, '')
       if (cleaned.length === 0) {
-        throw new BighubError('invalid_request', 'OneDrive 上传路径为空。', { detail: 'empty path' })
+        throw new YichuanError('invalid_request', 'OneDrive 上传路径为空。', { detail: 'empty path' })
       }
       const statResult = await fs.stat(sourcePath)
       if (!statResult.isFile()) {
-        throw new BighubError('invalid_request', '待上传的不是文件。', { detail: sourcePath })
+        throw new YichuanError('invalid_request', '待上传的不是文件。', { detail: sourcePath })
       }
       if (statResult.size <= SIMPLE_UPLOAD_LIMIT) {
         const result = await uploadSimple(cleaned, sourcePath)
@@ -495,7 +495,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     async delete(itemPath: string): Promise<boolean> {
       const cleaned = itemPath.replace(/^\/+|\/+$/gu, '')
       if (cleaned.length === 0) {
-        throw new BighubError('invalid_request', 'OneDrive 删除路径为空。', { detail: 'empty path' })
+        throw new YichuanError('invalid_request', 'OneDrive 删除路径为空。', { detail: 'empty path' })
       }
       return deleteItem(cleaned)
     },

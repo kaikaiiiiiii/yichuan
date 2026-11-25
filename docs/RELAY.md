@@ -22,10 +22,10 @@
 
 ```
 <relay-repo>/
-├── .github/workflows/kg.yml
+├── .github/workflows/yic.yml
 └── relay/
     ├── main.mjs          入口：解析输入、校验、分发
-    ├── crypto.mjs        解封 KG_KEY
+    ├── crypto.mjs        解封 YIC_KEY
     ├── od.mjs            Graph 读写（上传会话 / 区间下载）
     ├── git.mjs           git 操作的薄封装
     └── kinds/
@@ -44,7 +44,7 @@
 ## 2. 触发与输入
 
 ```yaml
-name: kg
+name: yic
 on:
   workflow_dispatch:
     inputs:
@@ -62,8 +62,8 @@ jobs:
       - uses: actions/checkout@v5
       - run: node relay/main.mjs
         env:
-          KG_TASK: ${{ inputs.task }}
-          KG_KEY: ${{ secrets.KG_KEY }}
+          YIC_TASK: ${{ inputs.task }}
+          YIC_KEY: ${{ secrets.YIC_KEY }}
 ```
 
 `timeout-minutes` must be under the job, not at the workflow top level; a top-level
@@ -78,7 +78,7 @@ on GitHub-hosted runners. Replace an already-deployed relay with 设置 → 替�
 
 ## 3. manifest
 
-`KG_TASK` 就是这份 JSON。
+`YIC_TASK` 就是这份 JSON。
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
@@ -98,7 +98,7 @@ on GitHub-hosted runners. Replace an already-deployed relay with 设置 → 替�
 
 ---
 
-## 4. 四个任务类型
+## 4. 任务类型
 
 ### 4.1 push（上行）
 
@@ -162,17 +162,34 @@ on GitHub-hosted runners. Replace an already-deployed relay with 设置 → 替�
 5. 上传到 od.out
 ```
 
+### 4.5 download（下行）
+
+**方向**：替身 → APP（结果包走 OD）。**通用的单文件取回**，与 git 无关。
+
+```
+1. 解封 od.token
+2. fetch options.url（仅 https；上限 4 GiB；60s **无数据**超时，不是总时长）
+3. payload/file.bin = 响应体
+4. 打包 out.tar（file.bin + status.json + log.txt）
+5. 上传到 od.out
+```
+
+- `target` 为 `null`（和其它 kind 不同，不校验 git 目标）。
+- 失败分类：非 2xx / 空响应 → `target_not_found`；超限或非 https → `internal`；网络异常/断流 → `network`。
+- **新增 kind 时必须同时改两处**：`KIND_MODULES`（分发）与 `DOWNLINK_KINDS` / `UPLINK_KINDS`（manifest 校验）。只改前者会得到 `unsupported_kind: task kind is not supported by this relay`，因为校验用的是 `KNOWN_KINDS`。
+- APP 侧只负责把 `payload/file.bin` 写到任务给的 `destination`（先写 `.part` 再 rename）。
+- 第一个调用方是头像缓存（D68），但这个 kind 本身不认识"头像"。
 ---
 
 ## 5. 凭据与密钥
 
 | 项 | 说明 |
 |---|---|
-| `KG_KEY` | 替身仓库唯一的长期 secret，32 字节 |
+| `YIC_KEY` | 替身仓库唯一的长期 secret，32 字节 |
 | 每个任务的密文 | 目标仓库凭据 + OD 短期凭据，各自独立封装 |
 | 算法 | **ChaCha20-Poly1305**，12 字节 nonce 前置，base64 输出 |
 
-Node 内置 `crypto` 直接支持该算法，不需要 libsodium。密文只对持有 `KG_KEY` 的一方有意义——**因此替身实例必须是用户自己的仓库**，用别人的替身等于把凭据交给对方。
+Node 内置 `crypto` 直接支持该算法，不需要 libsodium。密文只对持有 `YIC_KEY` 的一方有意义——**因此替身实例必须是用户自己的仓库**，用别人的替身等于把凭据交给对方。
 
 ---
 
@@ -223,8 +240,8 @@ Node 内置 `crypto` 直接支持该算法，不需要 libsodium。密文只对�
 | `non_fast_forward` | 远端已变，推送被拒 | 先拉取 |
 | `package_corrupt` | 哈希不符或解包失败 | 重发 |
 | `od_error` | OD 读写失败 | 重试 |
-| `unsupported_schema` | 版本不认识 | 升级替身 |
-| `unsupported_kind` | 类型不认识 | 升级替身 |
+| `unsupported_schema` | 版本不认识 | 重新部署替身 |
+| `unsupported_kind` | 类型不认识 | 重新部署替身 |
 | `timeout` | 触及时限 | 拆分任务 |
 | `internal` | 其它 | 导出日志 |
 
@@ -262,7 +279,7 @@ Actions 日志**只允许**出现：任务标识、任务类型、字节数、�
 
 1. **建库**：在用户账号下建仓库（公开或私有）
 2. **注入**：推入 workflow 与 `relay/` 代码，锁定版本
-3. **配密**：写入唯一 secret `KG_KEY`
+3. **配密**：写入唯一 secret `YIC_KEY`
 4. **自检**：发一个自检任务，确认整条链路通
 
 ---

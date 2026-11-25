@@ -9,6 +9,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { RELAY_VERSION } from '../protocol'
 import { createE2eHarness } from '../testing/harness'
 
 test('e2e doctor: relay self-check returns a result package and updates the last self-check', { timeout: 120_000 }, async () => {
@@ -28,7 +29,7 @@ test('e2e doctor: relay self-check returns a result package and updates the last
     assert.equal(h.fakeGithub.registrations.length, 1)
     const registration = h.fakeGithub.registrations[0]
     assert.ok(registration)
-    assert.equal(registration.repo, 'bighub-relay')
+    assert.equal(registration.repo, 'yichuan-relay')
     const manifest = JSON.parse(registration.manifestJson ?? '{}') as {
       kind: string
       target: unknown
@@ -56,17 +57,18 @@ test('e2e doctor: relay self-check returns a result package and updates the last
 
     // The parsed self-check is persisted in config.relay.lastSelfCheck (F06).
     const config = await h.configStore.load()
-    assert.ok(config.relay.lastSelfCheck, 'lastSelfCheck was not written')
-    assert.equal(config.relay.lastSelfCheck?.ok, true)
-    assert.equal(config.relay.lastSelfCheck?.version, '1')
-    assert.equal(config.relay.lastSelfCheck?.schema, 1)
+    const relay = config.github.accounts[0]?.relay
+    assert.ok(relay?.lastSelfCheck, 'lastSelfCheck was not written')
+    assert.equal(relay?.lastSelfCheck?.ok, true)
+    assert.equal(relay?.lastSelfCheck?.version, String(RELAY_VERSION))
+    assert.equal(relay?.lastSelfCheck?.schema, 1)
 
     // Relay log discipline: version info only, no secrets.
     const output = h.relayExecutor.outputOf(final.runId as number)
     assert.ok(output)
     assert.equal(output.code, 0, `relay exited ${String(output.code)}: ${output.stderr}`)
     const combined = `${output.stdout}\n${output.stderr}`
-    assert.equal(combined.includes(h.kgKey), false)
+    assert.equal(combined.includes(h.yicKey), false)
     assert.equal(combined.includes('od-token'), false)
   } finally {
     await h.cleanup()

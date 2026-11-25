@@ -14,7 +14,7 @@ import * as path from 'node:path'
 import type { AppPaths, Clock, TaskStore } from '../ports'
 import type { TaskRecord } from '../types'
 import { TASKS_SCHEMA } from '../types'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import { ensureDir, readJsonStrict, writeJsonAtomic } from '../util/json'
 
 interface TasksDocument {
@@ -113,7 +113,7 @@ export function createTaskStore(paths: AppPaths, clock: Clock, options: TaskStor
 
     async add(task: TaskRecord): Promise<void> {
       if (tasks.some((entry) => entry.id === task.id)) {
-        throw new BighubError('invalid_request', '任务标识重复，请重试。', { detail: `id: ${task.id}` })
+        throw new YichuanError('invalid_request', '任务标识重复，请重试。', { detail: `id: ${task.id}` })
       }
       tasks.push(task)
       await persistSerialized()
@@ -122,7 +122,7 @@ export function createTaskStore(paths: AppPaths, clock: Clock, options: TaskStor
     async update(id: string, patch: Partial<TaskRecord>): Promise<TaskRecord> {
       const position = tasks.findIndex((task) => task.id === id)
       if (position < 0) {
-        throw new BighubError('invalid_request', '任务不存在或已被清理。', { detail: `id: ${id}` })
+        throw new YichuanError('invalid_request', '任务不存在或已被清理。', { detail: `id: ${id}` })
       }
       const current = tasks[position] as TaskRecord
       const next: TaskRecord = {

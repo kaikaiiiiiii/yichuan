@@ -3,12 +3,12 @@
  *
  * Startup order:
  *   single-instance lock → paths/logger/clock/runner/safeStorage →
- *   createBighubService + init (config/index/tasks + loopback HTTP) →
+ *   createYichuanService + init (config/index/tasks + loopback HTTP) →
  *   IPC handlers → window → tray → notifier → event wiring.
  *
  * Lifecycle rules:
  *  - closing the window hides it (D25); the service keeps running,
- *  - `--minimized` starts hidden without stealing focus (D26, for `kg`),
+ *  - `--minimized` starts hidden without stealing focus (D26, for `yic`),
  *  - quitting with unfinished tasks asks for confirmation (GUI.md §9) — the
  *    wording makes clear the task keeps running on GitHub and will be
  *    reconciled on the next start (D22),
@@ -17,10 +17,10 @@
 
 import { app, dialog, shell, BrowserWindow } from 'electron'
 import * as path from 'node:path'
-import type { BighubService } from '../core/api'
+import type { YichuanService } from '../core/api'
 import type { Logger } from '../core/ports'
 import type { ServiceEvent, TaskRecord, TaskState } from '../core/types'
-import { createBighubService } from '../core/services/bighubService'
+import { createYichuanService } from '../core/services/yichuanService'
 import { createClock } from '../core/util/clock'
 import { createCommandRunner } from '../core/util/exec'
 import { createLogger } from '../core/util/logger'
@@ -35,16 +35,16 @@ const TERMINAL_STATES: readonly TaskState[] = ['done', 'failed', 'invalid']
 const MINIMIZED_FLAG = '--minimized'
 
 // Chromium's cache/local-storage must not live next to config.json/tasks.json.
-// Our data directory is %APPDATA%/Bighub (BUILD.md §1); give Electron its own
+// Our data directory is %APPDATA%/Yichuan (BUILD.md §1); give Electron its own
 // runtime subdirectory so the two never mix (Windows paths are case-insensitive
 // and the default userData would otherwise be the very same folder).
-app.setPath('userData', path.join(app.getPath('appData'), 'Bighub', 'runtime'))
+app.setPath('userData', path.join(app.getPath('appData'), 'Yichuan', 'runtime'))
 
 let mainWindow: BrowserWindow | null = null
 let appTray: AppTray | null = null
 let ipcRegistration: IpcRegistration | null = null
 let notifier: AppNotifier | null = null
-let service: BighubService | null = null
+let service: YichuanService | null = null
 let appLogger: Logger | null = null
 let fatalDialogShown = false
 let quitting = false
@@ -64,7 +64,7 @@ function logFatal(kind: 'uncaughtException' | 'unhandledRejection', error: unkno
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
   const stack = error instanceof Error ? error.stack?.slice(0, 4000) : undefined
   appLogger?.error('app', kind, { message, stack })
-  if (appLogger === null) console.error(`[bighub] ${kind}: ${message}`)
+  if (appLogger === null) console.error(`[yichuan] ${kind}: ${message}`)
 }
 
 process.on('unhandledRejection', (reason: unknown) => {
@@ -76,7 +76,7 @@ process.on('uncaughtException', (error: Error) => {
   if (app.isReady() && !fatalDialogShown && !quitting) {
     fatalDialogShown = true
     dialog.showErrorBox(
-      'Bighub 内部错误',
+      'Yichuan 内部错误',
       `${error.message}\n\n已写入日志。可在 设置 → 诊断 → 导出日志 中获取详细信息。`
     )
   }
@@ -119,7 +119,7 @@ async function requestQuit(): Promise<void> {
         buttons: ['仍然退出', '返回'],
         defaultId: 1,
         cancelId: 1,
-        title: '退出 Bighub',
+        title: '退出 Yichuan',
         message: `还有 ${running.length} 个任务在进行中`,
         detail:
           '任务会继续在 GitHub 上执行，但本机将不再跟踪它，下次启动时会自动对账。'
@@ -153,7 +153,7 @@ async function requestQuit(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  app.setAppUserModelId('app.bighub.desktop')
+  app.setAppUserModelId('app.yichuan.desktop')
 
   const paths: MainAppPaths = createAppPaths(app)
   ensureAppDirs(paths)
@@ -165,12 +165,12 @@ async function bootstrap(): Promise<void> {
     mirrorToConsole: !app.isPackaged
   })
   appLogger = logger
-  logger.info('app', 'Bighub 启动', { version: app.getVersion(), packaged: app.isPackaged, dataDir: paths.dataDir })
+  logger.info('app', 'Yichuan 启动', { version: app.getVersion(), packaged: app.isPackaged, dataDir: paths.dataDir })
 
   const runner = createCommandRunner()
   const secretBackend = createSafeStorageBackend()
 
-  const currentService = await createBighubService({
+  const currentService = await createYichuanService({
     paths,
     clock,
     logger,
@@ -245,7 +245,7 @@ async function bootstrap(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 if (!app.requestSingleInstanceLock()) {
-  // Another Bighub already owns the port / credentials (DESIGN §2.1).
+  // Another Yichuan already owns the port / credentials (DESIGN §2.1).
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -272,7 +272,7 @@ if (!app.requestSingleInstanceLock()) {
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)
       try {
-        dialog.showErrorBox('Bighub 启动失败', message)
+        dialog.showErrorBox('Yichuan 启动失败', message)
       } finally {
         quitting = true
         app.quit()

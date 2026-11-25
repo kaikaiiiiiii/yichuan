@@ -82,11 +82,6 @@ export async function applyDoctor(ctx: KindContext, task: TaskRecord, result: Re
   } catch (error) {
     ctx.logger.warn('engine', '自检结果写入回调失败', { error: error instanceof Error ? error.message : String(error) })
   }
-  try {
-    await ctx.deps.configStore.update({ relay: { lastSelfCheck: selfCheck } })
-  } catch (error) {
-    ctx.logger.warn('engine', '自检结果写入配置失败', { error: error instanceof Error ? error.message : String(error) })
-  }
 
   return {
     state: 'done',

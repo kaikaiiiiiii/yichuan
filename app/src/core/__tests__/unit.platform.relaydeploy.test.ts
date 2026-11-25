@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { test } from 'node:test'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import { openBox } from '../github/sodium'
 import type {
   GithubApi,
@@ -21,6 +21,7 @@ import type {
   RelayTemplateLoader,
   SecretStore
 } from '../ports'
+const ACCOUNT = 'acc-test'
 import { createRelayDeployer } from '../relaydeploy/deployer'
 import { createTemplateLoader } from '../relaydeploy/template'
 import { SECRET_KEYS } from '../types'
@@ -41,14 +42,14 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-const WORKFLOW_YML = 'name: kg\non:\n  workflow_dispatch:\n    inputs:\n      task:\n        required: true\n'
+const WORKFLOW_YML = 'name: yic\non:\n  workflow_dispatch:\n    inputs:\n      task:\n        required: true\n'
 
 async function makeTemplate(base: string): Promise<void> {
   await ensureDir(path.join(base, '.github', 'workflows'))
   await ensureDir(path.join(base, 'relay', 'kinds'))
   await ensureDir(path.join(base, 'relay', 'test'))
   await ensureDir(path.join(base, 'node_modules'))
-  await fs.writeFile(path.join(base, '.github', 'workflows', 'kg.yml'), WORKFLOW_YML, 'utf8')
+  await fs.writeFile(path.join(base, '.github', 'workflows', 'yic.yml'), WORKFLOW_YML, 'utf8')
   await fs.writeFile(
     path.join(base, 'relay', 'version.mjs'),
     'export const RELAY_VERSION = 3\nexport const MANIFEST_SCHEMA = 1\n',
@@ -78,9 +79,9 @@ test('template loader: reads the dev template tree, excludes tests/node_modules'
   assert.equal(template.schema, 1)
   assert.deepEqual(
     template.files.map((file) => file.path),
-    ['.github/workflows/kg.yml', 'relay/kinds/doctor.mjs', 'relay/main.mjs', 'relay/version.mjs']
+    ['.github/workflows/yic.yml', 'relay/kinds/doctor.mjs', 'relay/main.mjs', 'relay/version.mjs']
   )
-  const workflow = template.files.find((file) => file.path === '.github/workflows/kg.yml')
+  const workflow = template.files.find((file) => file.path === '.github/workflows/yic.yml')
   assert.equal(workflow?.content.toString('utf8'), WORKFLOW_YML)
   assert.equal(workflow?.executable, true)
   // Cached: repeated load returns the same object.
@@ -100,7 +101,7 @@ test('template loader: resources/relay-template fallback and missing-template er
 
   const missing = createTemplateLoader({ devDir: path.join(dir, 'nope'), resourcesDir: path.join(dir, 'also-nope') })
   await assert.rejects(() => missing.load(), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'not_configured')
     assert.match(err.message, /替身模板/u)
     return true
@@ -118,7 +119,7 @@ test('template loader: loads the real repository relay/ template when present', 
   const template = await loader.load()
   assert.ok(template.version > 0, 'RELAY_VERSION parsed from relay/version.mjs')
   assert.ok(template.schema > 0, 'MANIFEST_SCHEMA parsed from relay/version.mjs')
-  assert.ok(template.files.some((file) => file.path === '.github/workflows/kg.yml'))
+  assert.ok(template.files.some((file) => file.path === '.github/workflows/yic.yml'))
   assert.ok(template.files.some((file) => file.path === 'relay/main.mjs'))
   assert.ok(template.files.every((file) => !file.path.includes('node_modules') && !file.path.endsWith('.test.mjs')))
 })
@@ -134,7 +135,7 @@ const TEMPLATE: RelayTemplate = {
   version: 3,
   schema: 1,
   files: [
-    { path: '.github/workflows/kg.yml', content: Buffer.from(WORKFLOW_YML), executable: true },
+    { path: '.github/workflows/yic.yml', content: Buffer.from(WORKFLOW_YML), executable: true },
     { path: 'relay/version.mjs', content: Buffer.from('export const RELAY_VERSION = 3\nexport const MANIFEST_SCHEMA = 1\n') },
     { path: 'relay/main.mjs', content: Buffer.from('export const main = 1\n') }
   ]
@@ -143,7 +144,7 @@ const TEMPLATE: RelayTemplate = {
 interface FakeState {
   repos: Map<string, { private: boolean; htmlUrl: string; defaultBranch?: string }>
   createCalls: Array<Record<string, unknown>>
-  upsertCalls: Array<{ owner: string; repo: string; branch: string; files: Array<{ path: string; mode?: string }>; message: string }>
+  upsertCalls: Array<{ owner: string; repo: string; branch: string; files: Array<{ path: string; mode?: string }>; message: string; replace?: boolean }>
   secretWrites: Array<{ name: string; sealed: string }>
   refs: Array<{ ref: string; sha: string; type: 'branch' | 'tag' }>
   files: Map<string, Buffer>
@@ -164,7 +165,7 @@ function makeFakeGithubFactory(state: FakeState): GithubClientFactory {
       },
       async getRepo(owner: string, repo: string) {
         const found = state.repos.get(repoKey(owner, repo))
-        if (found === undefined) throw new BighubError('target_not_found', 'repo missing')
+        if (found === undefined) throw new YichuanError('target_not_found', 'repo missing')
         return {
           owner,
           name: repo,
@@ -193,8 +194,8 @@ function makeFakeGithubFactory(state: FakeState): GithubClientFactory {
           permissions: null
         }
       },
-      async upsertFiles(owner: string, repo: string, branch: string, files: Array<{ path: string; mode?: string }>, message: string) {
-        state.upsertCalls.push({ owner, repo, branch, files, message })
+      async upsertFiles(owner: string, repo: string, branch: string, files: Array<{ path: string; mode?: string }>, message: string, opts?: { replace?: boolean }) {
+        state.upsertCalls.push({ owner, repo, branch, files, message, replace: opts?.replace })
         state.commitCounter += 1
         return { commitSha: `commit-${state.commitCounter}` }
       },
@@ -236,7 +237,7 @@ function makeFakeSecrets(store: Map<string, string>): SecretStore {
 function makeFakePatManager(store: Map<string, string>, missing?: PermissionItem): PatManager {
   const resolve = async (item: PermissionItem): Promise<string | null> => {
     if (missing !== undefined && item === missing) return null
-    const key = SECRET_KEYS.patFor(item)
+    const key = SECRET_KEYS.patFor(ACCOUNT, item)
     return store.get(key) ?? `pat-${item}`
   }
   return {
@@ -256,7 +257,7 @@ interface DeployerHarness {
   state: FakeState
   secrets: Map<string, string>
   savedPins: Array<Record<string, unknown>>
-  pin: { owner: string | null; repo: string | null; branch: string; visibility: 'public' | 'private' }
+  pin: { branch: string; visibility: 'public' | 'private' }
 }
 
 function makeHarness(options: { pin?: Partial<DeployerHarness['pin']>; missingPat?: PermissionItem; templateLoader?: RelayTemplateLoader } = {}): DeployerHarness {
@@ -272,8 +273,6 @@ function makeHarness(options: { pin?: Partial<DeployerHarness['pin']>; missingPa
   const secrets = new Map<string, string>()
   const savedPins: Array<Record<string, unknown>> = []
   const pin: DeployerHarness['pin'] = {
-    owner: options.pin?.owner ?? null,
-    repo: options.pin?.repo ?? null,
     branch: options.pin?.branch ?? 'main',
     visibility: options.pin?.visibility ?? 'public'
   }
@@ -286,6 +285,7 @@ function makeHarness(options: { pin?: Partial<DeployerHarness['pin']>; missingPa
     file: 'memory'
   }
   const deployer = createRelayDeployer({
+    accountId: ACCOUNT,
     templateLoader: options.templateLoader ?? { load: async () => TEMPLATE },
     githubFactory: makeFakeGithubFactory(state),
     patManager: makeFakePatManager(secrets, options.missingPat),
@@ -294,8 +294,6 @@ function makeHarness(options: { pin?: Partial<DeployerHarness['pin']>; missingPa
     getPin: () => pin,
     savePin: async (saved) => {
       savedPins.push({ ...saved })
-      pin.owner = saved.owner
-      pin.repo = saved.repo
       pin.branch = saved.branch
       pin.visibility = saved.visibility
     },
@@ -315,41 +313,40 @@ test('relay deployer: relayKey generated once and kept in the secret store', asy
   const key = await harness.deployer.relayKey()
   assert.equal(Buffer.from(key, 'base64').length, 32)
   assert.equal(await harness.deployer.relayKey(), key)
-  assert.equal(harness.secrets.get(SECRET_KEYS.relayKey), key)
+  assert.equal(harness.secrets.get(SECRET_KEYS.relayKeyFor(ACCOUNT)), key)
 })
 
-test('relay deployer: deploy creates repo, injects template, writes sealed KG_KEY, saves pin', async () => {
+test('relay deployer: deploy creates repo, injects template, writes sealed YIC_KEY, saves pin', async () => {
   const harness = makeHarness()
   const result = await harness.deployer.deploy()
 
   assert.equal(result.owner, 'octocat')
-  assert.equal(result.repo, 'bighub-relay')
+  assert.equal(result.repo, 'yichuan-relay')
   assert.equal(result.branch, 'main')
   assert.equal(result.commitSha, 'commit-1')
-  assert.equal(result.repoUrl, 'https://github.com/octocat/bighub-relay')
+  assert.equal(result.repoUrl, 'https://github.com/octocat/yichuan-relay')
   assert.equal(result.createdAt, 1_700_000_000_000)
 
   assert.equal(harness.state.createCalls.length, 1)
-  assert.equal(harness.state.createCalls[0]?.name, 'bighub-relay')
+  assert.equal(harness.state.createCalls[0]?.name, 'yichuan-relay')
   assert.equal(harness.state.createCalls[0]?.private, false)
 
   const upsert = harness.state.upsertCalls[0]
   assert.equal(upsert?.branch, 'main')
-  assert.ok(upsert?.files.some((file) => file.path === '.github/workflows/kg.yml'))
+  assert.equal(upsert?.replace, true, 're-deploying overwrites the tree instead of merging (D64)')
+  assert.ok(upsert?.files.some((file) => file.path === '.github/workflows/yic.yml'))
   assert.match(upsert?.message ?? '', /v3/u)
   assert.ok(!(upsert?.message ?? '').includes('pat-'), 'commit message must not leak PATs')
 
   assert.equal(harness.state.secretWrites.length, 1)
-  assert.equal(harness.state.secretWrites[0]?.name, 'KG_KEY')
-  const relayKey = harness.secrets.get(SECRET_KEYS.relayKey)
+  assert.equal(harness.state.secretWrites[0]?.name, 'YIC_KEY')
+  const relayKey = harness.secrets.get(SECRET_KEYS.relayKeyFor(ACCOUNT))
   assert.ok(relayKey !== undefined)
   const opened = openBox(SEALED_SK, harness.state.secretWrites[0]?.sealed ?? '')
-  assert.equal(opened.toString('utf8'), relayKey, 'KG_KEY sealed with libsodium sealed box')
+  assert.equal(opened.toString('utf8'), relayKey, 'YIC_KEY sealed with libsodium sealed box')
 
   assert.equal(harness.savedPins.length, 1)
   assert.deepEqual(harness.savedPins[0], {
-    owner: 'octocat',
-    repo: 'bighub-relay',
     branch: 'main',
     visibility: 'public',
     version: 3,
@@ -359,28 +356,28 @@ test('relay deployer: deploy creates repo, injects template, writes sealed KG_KE
   })
 })
 
-test('relay deployer: reuses an existing repo and honours visibility/repo overrides', async () => {
+test('relay deployer: an existing repo is reused and the path is never configurable', async () => {
   const existing = makeHarness()
-  existing.state.repos.set('octocat/bighub-relay', { private: false, htmlUrl: 'https://github.com/octocat/bighub-relay' })
-  await existing.deployer.deploy()
+  existing.state.repos.set('octocat/yichuan-relay', { private: false, htmlUrl: 'https://github.com/octocat/yichuan-relay' })
+  const result = await existing.deployer.deploy()
   assert.equal(existing.state.createCalls.length, 0, 'existing repo reused')
   assert.equal(existing.state.upsertCalls.length, 1)
+  assert.equal(result.owner, 'octocat')
+  assert.equal(result.repo, 'yichuan-relay', 'the path is always <login>/yichuan-relay')
 
-  const fresh = makeHarness()
-  const result = await fresh.deployer.deploy({ repo: 'custom-relay', visibility: 'private', owner: 'someuser' })
-  assert.equal(result.owner, 'someuser')
-  assert.equal(result.repo, 'custom-relay')
+  const fresh = makeHarness({ pin: { visibility: 'private' } })
+  await fresh.deployer.deploy()
   assert.equal(fresh.state.createCalls[0]?.private, true)
-  assert.equal(fresh.pin.visibility, 'private')
+  assert.equal(fresh.state.createCalls[0]?.name, 'yichuan-relay')
 })
 
 test('relay deployer: an existing repo deploys to its real default branch (master repo)', async () => {
   const harness = makeHarness()
   // Repos created by older builds were auto-initialised on `master`; pushing
   // the workflow to a non-default `main` would make workflow_dispatch fail.
-  harness.state.repos.set('octocat/bighub-relay', {
+  harness.state.repos.set('octocat/yichuan-relay', {
     private: false,
-    htmlUrl: 'https://github.com/octocat/bighub-relay',
+    htmlUrl: 'https://github.com/octocat/yichuan-relay',
     defaultBranch: 'master'
   })
   const result = await harness.deployer.deploy()
@@ -392,33 +389,18 @@ test('relay deployer: an existing repo deploys to its real default branch (maste
 test('relay deployer: missing permission is a clear not_configured error', async () => {
   const harness = makeHarness({ missingPat: 'relay.secret' })
   await assert.rejects(() => harness.deployer.deploy(), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'not_configured')
     assert.match(err.message, /权限/u)
     return true
   })
 })
 
-test('relay deployer: upgrade re-injects without creating a repo; requires a pin', async () => {
-  const harness = makeHarness({ pin: { owner: 'octocat', repo: 'bighub-relay' } })
-  harness.state.repos.set('octocat/bighub-relay', { private: false, htmlUrl: 'https://github.com/octocat/bighub-relay' })
-  const result = await harness.deployer.upgrade()
-  assert.equal(result.commitSha, 'commit-1')
-  assert.equal(harness.state.createCalls.length, 0)
-  assert.equal(harness.state.upsertCalls.length, 1)
-  assert.equal(harness.savedPins[0]?.commit, 'commit-1')
 
-  const empty = makeHarness()
-  await assert.rejects(() => empty.deployer.upgrade(), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
-    assert.equal(err.errorClass, 'not_configured')
-    return true
-  })
-})
 
 test('relay deployer: status reads live version/schema/commit from GitHub', async () => {
-  const harness = makeHarness({ pin: { owner: 'octocat', repo: 'bighub-relay' } })
-  harness.state.repos.set('octocat/bighub-relay', { private: false, htmlUrl: 'https://github.com/octocat/bighub-relay' })
+  const harness = makeHarness()
+  harness.state.repos.set('octocat/yichuan-relay', { private: false, htmlUrl: 'https://github.com/octocat/yichuan-relay' })
   harness.state.refs = [{ ref: 'refs/heads/main', sha: 'sha-live', type: 'branch' }]
   harness.state.files.set(
     'relay/version.mjs',
@@ -428,15 +410,16 @@ test('relay deployer: status reads live version/schema/commit from GitHub', asyn
   const summary: RelaySummary = await harness.deployer.status()
   assert.equal(summary.configured, true)
   assert.equal(summary.owner, 'octocat')
-  assert.equal(summary.repo, 'bighub-relay')
+  assert.equal(summary.repo, 'yichuan-relay')
   assert.equal(summary.version, 4)
   assert.equal(summary.schema, 2)
   assert.equal(summary.deployedCommit, 'sha-live')
-  assert.equal(summary.repoUrl, 'https://github.com/octocat/bighub-relay')
+  assert.equal(summary.repoUrl, 'https://github.com/octocat/yichuan-relay')
   assert.equal(summary.visibility, 'public')
 
   const unconfigured = makeHarness()
   const emptyStatus = await unconfigured.deployer.status()
   assert.equal(emptyStatus.configured, false)
-  assert.equal(emptyStatus.owner, null)
+  assert.equal(emptyStatus.owner, 'octocat', 'address is derived even before the repo exists')
+  assert.equal(emptyStatus.repo, 'yichuan-relay')
 })

@@ -11,11 +11,11 @@ import path from 'node:path'
 import { RELAY_ROOT } from './helpers.mjs'
 import { MANIFEST_SCHEMA, RELAY_VERSION } from '../relay/version.mjs'
 
-const WORKFLOW = path.join(RELAY_ROOT, '.github', 'workflows', 'kg.yml')
+const WORKFLOW = path.join(RELAY_ROOT, '.github', 'workflows', 'yic.yml')
 const RUNTIME_DIR = path.join(RELAY_ROOT, 'relay')
 
 test('version.mjs declares the protocol version/schema the APP mirrors', () => {
-  assert.equal(RELAY_VERSION, 1)
+  assert.equal(RELAY_VERSION, 2)
   assert.equal(MANIFEST_SCHEMA, 1)
 })
 
@@ -41,7 +41,7 @@ test('the template contains exactly the documented runtime modules', () => {
 
 test('the workflow matches RELAY.md §2: one string input, checkout, node entry', () => {
   const text = fs.readFileSync(WORKFLOW, 'utf8')
-  assert.match(text, /^name: kg$/m)
+  assert.match(text, /^name: yic$/m)
   assert.match(text, /^on:\n {2}workflow_dispatch:/m)
   assert.match(text, /^ {4}inputs:\n(?: {6}[A-Za-z0-9_-]+:\n(?: {8}.*\n)*)+/m)
 
@@ -54,11 +54,11 @@ test('the workflow matches RELAY.md §2: one string input, checkout, node entry'
   assert.match(text, /^ {4}timeout-minutes: 350$/m)
   assert.match(text, /uses: actions\/checkout@v5/)
   assert.match(text, /run: node relay\/main\.mjs/)
-  assert.match(text, /KG_TASK: \$\{\{ inputs\.task \}\}/)
-  assert.match(text, /KG_KEY: \$\{\{ secrets\.KG_KEY \}\}/)
+  assert.match(text, /YIC_TASK: \$\{\{ inputs\.task \}\}/)
+  assert.match(text, /YIC_KEY: \$\{\{ secrets\.YIC_KEY \}\}/)
   // The manifest must never be echoed back into the log.
-  assert.equal(/echo .*KG_TASK/.test(text), false)
-  assert.equal(/echo .*KG_KEY/.test(text), false)
+  assert.equal(/echo .*YIC_TASK/.test(text), false)
+  assert.equal(/echo .*YIC_KEY/.test(text), false)
 })
 
 test('runtime modules never import the Electron app or npm packages', () => {

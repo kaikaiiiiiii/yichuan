@@ -30,7 +30,7 @@ import {
 const RESULT_PHASES = ['download', 'exec', 'upload', 'done']
 
 test('schema=999 is rejected as unsupported_schema and still writes a status package', async (t) => {
-  const root = tempDir('kg-reject-schema-')
+  const root = tempDir('yic-reject-schema-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -57,7 +57,7 @@ test('schema=999 is rejected as unsupported_schema and still writes a status pac
 })
 
 test('unknown kind is rejected as unsupported_kind and still writes a status package', async (t) => {
-  const root = tempDir('kg-reject-kind-')
+  const root = tempDir('yic-reject-kind-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -79,7 +79,7 @@ test('unknown kind is rejected as unsupported_kind and still writes a status pac
 })
 
 test('a package whose sha256 does not match is rejected as package_corrupt (no OD write)', async (t) => {
-  const root = tempDir('kg-reject-corrupt-')
+  const root = tempDir('yic-reject-corrupt-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -111,8 +111,8 @@ test('a package whose sha256 does not match is rejected as package_corrupt (no O
   assert.equal(graph.exists(`in/${txn}.tar`), true, 'an unvalidated package is left for the APP to clean up')
 })
 
-test('a package whose manifest.json disagrees with KG_TASK is package_corrupt', async (t) => {
-  const root = tempDir('kg-reject-inner-')
+test('a package whose manifest.json disagrees with YIC_TASK is package_corrupt', async (t) => {
+  const root = tempDir('yic-reject-inner-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -142,8 +142,8 @@ test('a package whose manifest.json disagrees with KG_TASK is package_corrupt', 
   assert.match(result.stdout, /error_class=package_corrupt/)
 })
 
-test('a downlink task with a corrupt KG_TASK structure fails without inventing a package', async (t) => {
-  const root = tempDir('kg-reject-structure-')
+test('a downlink task with a corrupt YIC_TASK structure fails without inventing a package', async (t) => {
+  const root = tempDir('yic-reject-structure-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()

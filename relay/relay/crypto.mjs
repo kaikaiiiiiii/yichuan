@@ -1,9 +1,9 @@
 /**
- * KG_KEY unsealing (RELAY.md §5, protocol.ts §"sealed envelope").
+ * YIC_KEY unsealing (RELAY.md §5, protocol.ts §"sealed envelope").
  *
  * Envelope: base64(nonce[12] || ciphertext || tag[16]) with
  * ChaCha20-Poly1305 (Node's built-in cipher, i.e. RFC 8439 AEAD).
- * KG_KEY is 32 bytes, base64 encoded, and never leaves the process.
+ * YIC_KEY is 32 bytes, base64 encoded, and never leaves the process.
  *
  * `openSealed` is deliberately strict: a wrong key or a tampered tag must fail
  * the authentication check (the caller maps that to `internal` — a mismatch
@@ -18,14 +18,14 @@ export const SEAL_NONCE_BYTES = 12
 export const SEAL_TAG_BYTES = 16
 export const RELAY_KEY_BYTES = 32
 
-/** Decode and validate KG_KEY. Throws `internal` when malformed/missing. */
+/** Decode and validate YIC_KEY. Throws `internal` when malformed/missing. */
 export function decodeKey(keyBase64) {
   if (typeof keyBase64 !== 'string' || keyBase64.length === 0) {
-    throw new RelayError('internal', 'KG_KEY is missing')
+    throw new RelayError('internal', 'YIC_KEY is missing')
   }
   const key = Buffer.from(keyBase64, 'base64')
   if (key.length !== RELAY_KEY_BYTES) {
-    throw new RelayError('internal', 'KG_KEY must decode to 32 bytes')
+    throw new RelayError('internal', 'YIC_KEY must decode to 32 bytes')
   }
   return key
 }

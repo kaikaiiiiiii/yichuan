@@ -29,7 +29,7 @@ function run(id: number, createdAt: number, overrides: Partial<WorkflowRun> = {}
     updatedAt: createdAt,
     runStartedAt: createdAt,
     event: 'workflow_dispatch',
-    name: 'kg',
+    name: 'yic',
     displayTitle: null,
     ...overrides
   }

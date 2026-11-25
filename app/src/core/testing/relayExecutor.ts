@@ -3,7 +3,7 @@
  *
  * The fake GitHub server's `onDispatch` hook calls `dispatch(manifest, runId)`,
  * which spawns `node <repo>/relay/relay/main.mjs` with the exact environment the
- * workflow provides (`KG_TASK`, `KG_KEY`, `KG_GRAPH_BASE`). When the child
+ * workflow provides (`YIC_TASK`, `YIC_KEY`, `KG_GRAPH_BASE`). When the child
  * exits, the matching fake `workflow_run` is marked `completed` with
  * `success`/`failure` so the APP's run reconciliation sees a real conclusion.
  *
@@ -40,7 +40,7 @@ export interface RelayExecutorOptions {
   /** Fake Graph base URL (also passed as `KG_GRAPH_BASE`). */
   graphUrl: string
   /** The relay's long-term secret (32 bytes, base64). */
-  kgKey: string
+  yicKey: string
   /** Fake GitHub state whose runs get their conclusion updated. */
   githubRunState: FakeGithubState
   /** Called after a run finishes (never awaited on the dispatch path). */
@@ -84,8 +84,8 @@ export function createLocalRelayExecutor(options: RelayExecutorOptions): LocalRe
     for (const [key, value] of Object.entries(process.env)) {
       if (value !== undefined) env[key] = value
     }
-    env.KG_TASK = JSON.stringify(manifest)
-    env.KG_KEY = options.kgKey
+    env.YIC_TASK = JSON.stringify(manifest)
+    env.YIC_KEY = options.yicKey
     env.KG_GRAPH_BASE = options.graphUrl
     // The relay must never hang waiting for credentials on a terminal.
     env.GIT_TERMINAL_PROMPT = '0'

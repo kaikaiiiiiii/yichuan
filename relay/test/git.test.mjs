@@ -65,7 +65,7 @@ test('sanitize scrubs URL userinfo and Authorization values from git output', ()
 })
 
 test('lsRemoteRef reads a branch and distinguishes empty repositories', async () => {
-  const root = tempDir('kg-git-')
+  const root = tempDir('yic-git-')
   try {
     const seed = seedRemote(root)
     assert.equal(await lsRemoteRef(seed.url, 'refs/heads/main'), seed.sha)
@@ -79,7 +79,7 @@ test('lsRemoteRef reads a branch and distinguishes empty repositories', async ()
 })
 
 test('bundle create/fetch + --force-with-lease push succeeds on a fast-forward', async () => {
-  const root = tempDir('kg-git-')
+  const root = tempDir('yic-git-')
   try {
     const seed = seedRemote(root)
     writeFiles(seed.work, { 'b.txt': 'B' })
@@ -95,10 +95,10 @@ test('bundle create/fetch + --force-with-lease push succeeds on a fast-forward',
     await remoteAdd(work, 'origin', seed.url)
     await fetchRef(work, 'origin', '+refs/heads/main:refs/remotes/origin/main', { depth: 2 })
     assert.equal(await catFileExists(work, seed.sha), true)
-    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/kg/push')
-    assert.equal(await revParse(work, 'refs/kg/push'), tip)
+    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/yic/push')
+    assert.equal(await revParse(work, 'refs/yic/push'), tip)
 
-    await pushRef(work, 'origin', 'refs/kg/push', 'refs/heads/main', { leaseBase: seed.sha })
+    await pushRef(work, 'origin', 'refs/yic/push', 'refs/heads/main', { leaseBase: seed.sha })
     assert.equal(refOfBare(seed.bare), tip)
   } finally {
     rm(root)
@@ -106,7 +106,7 @@ test('bundle create/fetch + --force-with-lease push succeeds on a fast-forward',
 })
 
 test('--force-with-lease fails with non_fast_forward when the remote moved first', async () => {
-  const root = tempDir('kg-git-')
+  const root = tempDir('yic-git-')
   try {
     const seed = seedRemote(root)
     writeFiles(seed.work, { 'b.txt': 'B' })
@@ -119,8 +119,8 @@ test('--force-with-lease fails with non_fast_forward when the remote moved first
     await initBare(work)
     await remoteAdd(work, 'origin', seed.url)
     await fetchRef(work, 'origin', '+refs/heads/main:refs/remotes/origin/main', { depth: 2 })
-    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/kg/push')
-    assert.equal(await revParse(work, 'refs/kg/push'), localTip)
+    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/yic/push')
+    assert.equal(await revParse(work, 'refs/yic/push'), localTip)
 
     // ...meanwhile another writer advances the remote with a different commit.
     const other = path.join(root, 'other')
@@ -135,7 +135,7 @@ test('--force-with-lease fails with non_fast_forward when the remote moved first
 
     let failure = null
     try {
-      await pushRef(work, 'origin', 'refs/kg/push', 'refs/heads/main', { leaseBase: seed.sha })
+      await pushRef(work, 'origin', 'refs/yic/push', 'refs/heads/main', { leaseBase: seed.sha })
     } catch (error) {
       failure = error
     }
@@ -149,7 +149,7 @@ test('--force-with-lease fails with non_fast_forward when the remote moved first
 })
 
 test('plain push rejects a diverged remote as non_fast_forward', async () => {
-  const root = tempDir('kg-git-')
+  const root = tempDir('yic-git-')
   try {
     const seed = seedRemote(root)
     writeFiles(seed.work, { 'local.txt': 'local' })
@@ -161,7 +161,7 @@ test('plain push rejects a diverged remote as non_fast_forward', async () => {
     await initBare(work)
     await remoteAdd(work, 'origin', seed.url)
     await fetchRef(work, 'origin', '+refs/heads/main:refs/remotes/origin/main')
-    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/kg/push')
+    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/yic/push')
 
     // Remote advances divergently (different file), relay did not fetch it.
     const otherWork = path.join(root, 'other')
@@ -175,7 +175,7 @@ test('plain push rejects a diverged remote as non_fast_forward', async () => {
 
     let failure = null
     try {
-      await pushRef(work, 'origin', 'refs/kg/push', 'refs/heads/main', {})
+      await pushRef(work, 'origin', 'refs/yic/push', 'refs/heads/main', {})
     } catch (error) {
       failure = error
     }
@@ -187,7 +187,7 @@ test('plain push rejects a diverged remote as non_fast_forward', async () => {
 })
 
 test('depth=1 fetch can miss the base; --unshallow then recovers it', async () => {
-  const root = tempDir('kg-git-')
+  const root = tempDir('yic-git-')
   try {
     const seed = seedRemote(root)
     writeFiles(seed.work, { 'b.txt': 'B' })
@@ -212,7 +212,7 @@ test('depth=1 fetch can miss the base; --unshallow then recovers it', async () =
 
     let bundleFailure = null
     try {
-      await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/kg/push')
+      await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/yic/push')
     } catch (error) {
       bundleFailure = error
     }
@@ -222,17 +222,17 @@ test('depth=1 fetch can miss the base; --unshallow then recovers it', async () =
     await fetchRef(work, 'origin', '+refs/heads/main:refs/remotes/origin/main', { unshallow: true })
     assert.equal(await isShallow(work), false)
     assert.equal(await catFileExists(work, seed.sha), true)
-    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/kg/push')
-    assert.equal(await revParse(work, 'refs/kg/push'), bTip)
+    await fetchBundle(work, bundlePath, 'refs/heads/main', 'refs/yic/push')
+    assert.equal(await revParse(work, 'refs/yic/push'), bTip)
   } finally {
     rm(root)
   }
 })
 
 test('commitDeterministic yields the same sha for the same inputs and no current time', async () => {
-  const root = tempDir('kg-git-')
+  const root = tempDir('yic-git-')
   try {
-    const author = { name: 'Big Hub', email: 'bighub@example.com' }
+    const author = { name: 'Big Hub', email: 'yichuan@example.com' }
     const date = '2026-01-01T00:00:00.000Z'
     const shas = []
     for (const name of ['a', 'b']) {
@@ -242,8 +242,8 @@ test('commitDeterministic yields the same sha for the same inputs and no current
       await commitDeterministic(repo, 'snapshot', { author, date })
       shas.push(await revParse(repo, 'HEAD'))
       const show = gitOk(repo, ['show', '-s', '--format=%an|%ae|%at|%cn|%ce|%ct|%s'])
-      assert.match(show, /Big Hub\|bighub@example\.com\|/)
-      assert.match(show, /bighub@example\.com\|[\d]+\|Big Hub\|bighub@example\.com\|/)
+      assert.match(show, /Big Hub\|yichuan@example\.com\|/)
+      assert.match(show, /yichuan@example\.com\|[\d]+\|Big Hub\|yichuan@example\.com\|/)
       // 2026-01-01T00:00:00Z
       assert.match(show, /\|1767225600\|/)
     }
@@ -254,7 +254,7 @@ test('commitDeterministic yields the same sha for the same inputs and no current
 })
 
 test('archiveTar works in a bare clone (export relies on it)', async () => {
-  const root = tempDir('kg-git-')
+  const root = tempDir('yic-git-')
   try {
     const seed = seedRemote(root, 'target.git', { 'README.md': 'hello export\n' })
     const work = path.join(root, 'work.git')

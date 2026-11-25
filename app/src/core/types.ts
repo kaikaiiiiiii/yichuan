@@ -16,7 +16,7 @@ export const APP_VERSION = '0.1.0'
 
 /** On-disk schemas. Bump + add a migration when a persisted shape changes. */
 export const CONFIG_SCHEMA = 1
-export const INDEX_SCHEMA = 1
+export const INDEX_SCHEMA = 2
 export const TASKS_SCHEMA = 1
 export const LOG_SCHEMA = 1
 export const SERVICE_SCHEMA = 1
@@ -75,6 +75,12 @@ export interface BranchStatus {
   remoteOnly: boolean
   /** Local branch exists but the remote branch does not. */
   localOnly: boolean
+  /**
+   * Explicit local→remote mapping (ranch.<name>.remote + .merge, D70).
+   * Remote branch name when the branch is tracked, null when it is not. Only
+   * tracked branches take part in a sync.
+   */
+  upstream: string | null
 }
 
 export interface ProbeResult {
@@ -85,34 +91,42 @@ export interface ProbeResult {
   branches: BranchStatus[]
 }
 
+/**
+ * Runtime view of one managed directory. Most fields are recomputed from the
+ * directory itself: `kind` from a direct `.git` marker, `remote`/`remotes`/
+ * `currentBranch` from git, `name` from the basename, and `target` from
+ * `.yic/publish`. Only `id`, `path`, `transport` (APP behavior setting),
+ * `bases`/`lastProbe` (APP cache) and timestamps are owned by the APP.
+ */
 export interface ObjectRecord {
   id: string
   kind: ObjectKind
-  /** Display name, user-renameable (GUI.md §2.1). */
+  /** Display name, always the directory basename (D78). */
   name: string
   /** Absolute local path. */
   path: string
-  /** Origin remote of a git repo; for a publish dir, its target repo. */
+  /** Origin remote of a git repo; derived from git, never persisted. */
   remote: RemoteInfo | null
   /**
    * Number of git remotes seen at the last inspection (repos only).
-   * `undefined` on legacy records until a startup hydration reads git config;
-   * the UI then shows `多个远端` when it is greater than 1.
+   * Derived from git, never persisted.
    */
   remoteCount?: number
-  /** Cached `git remote -v` rows; refreshed on add and at startup. */
+  /** Cached `git remote -v` rows; refreshed from git, never persisted. */
   remotes?: RemoteView[]
-  /** Only for `dir` objects: publish destination + branch. */
+  /** Publish destination + branch, read from/written to `.yic/publish`. */
   target: PublishTarget | null
   /**
    * Last known remote SHA per full ref (`refs/heads/main` → sha).
-   * This is the "基点" of DESIGN.md §4.5 and D49: bighub's own memory of the
+   * This is the "基点" of DESIGN.md §4.5 and D49: yichuan's own memory of the
    * remote, updated by probe / fetch / successful push. It is NOT the git
    * remote-tracking refs (those are written by `git fetch <bundle>`).
    */
   bases: Record<string, string>
   /** Current branch name at last inspection (git repos only). */
   currentBranch: string | null
+  /** D74: inherit (default) follows the global transport setting. */
+  transport?: ObjectTransport
   addedAt: number
   lastActivityAt: number
   lastProbe: ProbeResult | null
@@ -137,7 +151,7 @@ export interface ScanCandidate {
 // ---------------------------------------------------------------------------
 
 /** Relay kinds (RELAY.md §4) plus `doctor`, the self-check kind. */
-export const RELAY_KINDS = ['push', 'fetch', 'snapshot', 'export', 'doctor'] as const
+export const RELAY_KINDS = ['push', 'fetch', 'snapshot', 'export', 'doctor', 'download'] as const
 export type RelayKind = (typeof RELAY_KINDS)[number]
 
 export type TaskDirection = 'uplink' | 'downlink'
@@ -205,7 +219,7 @@ export const ERROR_ACTIONS = [
   'reauthorize',
   'check_target',
   'open_settings',
-  'upgrade_relay',
+  'deploy_relay',
   'clear_quota',
   'export_logs',
   'fix_workspace',
@@ -255,6 +269,8 @@ export interface TaskRecord {
   /** Task identity: sortable, human readable, globally unique (D31). */
   id: string
   kind: RelayKind
+  /** D74: git means the task ran a local git command, not the relay. */
+  transport: TransportMode
   direction: TaskDirection
   objectId: string | null
   objectName: string
@@ -301,6 +317,14 @@ export interface CreateTaskRequest {
   label?: string
   /** F15: absolute destination directory for a fetch task that creates a repo. */
   destination?: string
+  /** D68: absolute https URL for a download task. */
+  url?: string
+  /** D70: local branch a fetched remote branch should be merged into. */
+  mergeInto?: string
+  /** D70: local ref to package for a differently-named mapping. */
+  localRef?: string
+  /** D74: transport chosen for this task. */
+  transport?: TransportMode
 }
 
 // ---------------------------------------------------------------------------
@@ -384,7 +408,7 @@ export interface PermissionMeta {
   purpose: string
   /** GitHub fine-grained / classic permission hint. */
   githubHint: string
-  /** True when bighub can work without it (public pull only). */
+  /** True when yichuan can work without it (public pull only). */
   optional: boolean
 }
 
@@ -445,7 +469,7 @@ export const PERMISSION_META: readonly PermissionMeta[] = [
   {
     item: 'relay.secret',
     label: '写入替身密钥',
-    purpose: '部署/升级替身时写 KG_KEY secret',
+    purpose: '部署/升级替身时写 YIC_KEY secret',
     githubHint: 'Secrets: write（Actions secrets）',
     optional: false
   },
@@ -488,19 +512,39 @@ export interface PermissionReport {
 }
 
 // ---------------------------------------------------------------------------
-// Config — persisted at %APPDATA%/Bighub/config.json (BUILD.md §1/M1)
+// Config — persisted at %APPDATA%/Yichuan/config.json (BUILD.md §1/M1)
 // ---------------------------------------------------------------------------
+
+/**
+ * One GitHub identity the user manages (F01/D66). Accounts exist so a single
+ * human can hold several GitHub logins: each carries its own PATs, its own
+ * `<login>/yichuan-relay` and its own remote-repo cache. Local libraries are
+ * **not** scoped to an account.
+ */
+export interface GithubAccount {
+  /** Stable local id. Never derived from the login: logins can be renamed. */
+  id: string
+  /** User-editable display name (sidebar row / settings tab). */
+  label: string
+  user: GithubUser | null
+  /** Last permission probe result (D43) for this account's PATs. */
+  permissions: PermissionState[]
+  /** Refresh this account's cached repository list at most once per day. */
+  autoRefreshRepos: boolean
+  /** Last `GET /user/repos` snapshot for this account; never holds credentials. */
+  repoCache: GithubRepoCache | null
+  /** Relay state for this account: always `<login>/yichuan-relay` (D64). */
+  relay: RelayConfig
+  /** When the PATs were last probed, for the "上次检查" line. */
+  lastCheckedAt: number | null
+}
 
 export interface GithubConfig {
   /** Override only for tests / GitHub Enterprise style proxies. */
   apiBase: string
-  user: GithubUser | null
-  /** Last permission probe result (D43). */
-  permissions: PermissionState[]
-  /** Refresh the cached repository list at most once per day. */
-  autoRefreshRepos: boolean
-  /** Last `GET /user/repos` snapshot; never contains credentials. */
-  repoCache: GithubRepoCache | null
+  accounts: GithubAccount[]
+  /** Which account the GitHub screens and remote lookups currently use. */
+  activeAccountId: string | null
 }
 
 export interface OnedriveConfig {
@@ -530,8 +574,6 @@ export interface SelfCheckResult {
 }
 
 export interface RelayConfig {
-  owner: string | null
-  repo: string | null
   branch: string
   visibility: 'public' | 'private'
   /** Injected template version (RELAY version, an integer). */
@@ -570,9 +612,10 @@ export interface AdvancedConfig {
 
 export interface AppConfig {
   schema: number
+  /** How library operations move bytes (D74). Per-object overrides live on the record. */
+  transport: TransportMode
   github: GithubConfig
   onedrive: OnedriveConfig
-  relay: RelayConfig
   workspace: WorkspaceConfig
   notifications: NotificationConfig
   advanced: AdvancedConfig
@@ -588,12 +631,40 @@ export interface CredentialStatusReport {
   relayKey: boolean
 }
 
-/** Keys used in the secret store. */
+/**
+ * One GitHub account as the UI sees it (D66): a sidebar row and a settings tab.
+ * `label` is editable; `login` comes from the PAT probe, never from the label.
+ */
+export interface AccountView {
+  id: string
+  /** What the user typed; empty means "fall back to the login". */
+  label: string
+  /** Resolved display name: label → login → placeholder. */
+  displayName: string
+  login: string | null
+  avatarUrl: string | null
+  /** Cache key for the avatar; null when the account has no avatar URL. */
+  avatarKey: string | null
+  /** True when the relay already downloaded the avatar into the local cache. */
+  avatarCached: boolean
+  active: boolean
+  /** At least one PAT item is stored for this account. */
+  hasPat: boolean
+  /** Per-item probe result, shown under the tab's title line. */
+  permissions: PermissionState[]
+  lastCheckedAt: number | null
+  relay: RelaySummary
+}
+
+/** Keys used in the secret store. Everything GitHub is scoped by account id. */
 export const SECRET_KEYS = {
-  patPrefix: 'github.pat.',
-  patFor: (item: PermissionItem): string => `github.pat.${item}`,
-  onedriveTokens: 'onedrive.tokens',
-  relayKey: 'relay.kgKey'
+  /** Legacy (single-account) prefix, read once by the migration in D66. */
+  legacyPatPrefix: 'github.pat.',
+  legacyRelayKey: 'relay.yicKey',
+  patPrefixFor: (accountId: string): string => `github.${accountId}.pat.`,
+  patFor: (accountId: string, item: PermissionItem): string => `github.${accountId}.pat.${item}`,
+  relayKeyFor: (accountId: string): string => `relay.${accountId}.yicKey`,
+  onedriveTokens: 'onedrive.tokens'
 } as const
 
 // ---------------------------------------------------------------------------
@@ -644,13 +715,22 @@ export interface ObjectView extends ObjectRecord {
 
 export interface AppSnapshot {
   app: AppIdentity
+  /** D74: the global default transport; objects may override it. */
+  transport: TransportMode
   configured: {
     github: boolean
     onedrive: boolean
     relay: boolean
     workspace: boolean
   }
-  github: { user: GithubUser | null; autoRefreshRepos: boolean; remoteRepos: GithubRepoCache | null }
+  github: {
+    /** Every account, for the sidebar tree and the settings tabs (D66). */
+    accounts: AccountView[]
+    activeAccountId: string | null
+    user: GithubUser | null
+    autoRefreshRepos: boolean
+    remoteRepos: GithubRepoCache | null
+  }
   onedrive: { account: { id: string; displayName: string; email: string | null } | null; authorizedAt: number | null }
   relay: RelaySummary
   workspace: { root: string | null }
@@ -686,10 +766,15 @@ export interface ODQuotaView {
 }
 
 /** Settings that are safe to edit from the GUI (no secret material). */
+export type TransportMode = 'relay' | 'git'
+/** Per-repo override: inherit follows the global setting. */
+export type ObjectTransport = 'inherit' | TransportMode
+
 export interface SettingsPatch {
+  transport?: TransportMode
   workspace?: { root: string | null }
   notifications?: { enabled: boolean }
   advanced?: Partial<AdvancedConfig>
-  relay?: { owner?: string; repo?: string; branch?: string; visibility?: 'public' | 'private' }
+  /** Per-account switches; applied to the active account when present. */
   github?: { apiBase?: string; autoRefreshRepos?: boolean }
 }

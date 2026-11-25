@@ -61,7 +61,7 @@ export function createNotifier(options: CreateNotifierOptions): AppNotifier {
         if (!enabled) return
         if (!Notification.isSupported()) return
         const notification = new Notification({
-          title: 'Bighub',
+          title: 'Yichuan',
           body: notificationBody(task),
           silent: false
         })

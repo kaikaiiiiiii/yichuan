@@ -1,13 +1,14 @@
 /**
  * The service facade.
  *
- * `BighubService` is the single state owner (BUILD.md §1): the Electron main
+ * `YichuanService` is the single state owner (BUILD.md §1): the Electron main
  * process constructs exactly one instance, IPC handlers and the local HTTP
  * API both call it, the renderer only ever sees snapshots + events. Nothing in
  * this interface touches Electron, which keeps it usable from `node --test`.
  */
 
 import type {
+  AccountView,
   AppSnapshot,
   BranchStatus,
   CreateTaskRequest,
@@ -27,8 +28,12 @@ import type {
   TaskRecord
 } from './types'
 
+export type { AccountView } from './types'
+
 /** Full editable settings (no secrets; values only). */
 export interface SettingsView {
+  /** D74: global transport; repos may override it. */
+  transport: import('./types').TransportMode
   github: { apiBase: string; user: string | null; autoRefreshRepos: boolean }
   onedrive: { tenant: string; account: string | null; authorizedAt: number | null }
   relay: {
@@ -53,7 +58,16 @@ export interface AddDirectoryRequest {
   path: string
 }
 
+/** Outcome of a multi-path drop (D72): duplicates are skipped, not reported. */
+export interface AddDroppedResult {
+  added: string[]
+  duplicates: string[]
+  failed: Array<{ path: string; message: string }>
+}
+
 export interface PublishDirectoryRequest {
+  /** Remote URL written to `.yic/publish` (preferred form). */
+  remote?: string
   owner?: string
   repo?: string
   ref?: string
@@ -82,6 +96,22 @@ export interface CloneRequest {
   /** Absolute destination directory. */
   destination: string
   ref?: string
+  /** Fetch every remote branch in one task (context menu → 克隆所有分支). */
+  allBranches?: boolean
+  /** D76: fetch exactly these remote refs (multi-select clone). */
+  refs?: string[]
+  /** D76: files-only pull into a new publish directory. */
+  filesOnly?: boolean
+}
+
+/** One branch of a GitHub repo, for the "查看远程所有分支" panel. */
+export interface RemoteBranchView {
+  /** Short name, e.g. `main`. */
+  name: string
+  /** Full ref, e.g. `refs/heads/main`. */
+  ref: string
+  sha: string
+  isDefault: boolean
 }
 
 export interface ProbeResponse {
@@ -123,7 +153,7 @@ export interface LocalServiceInfo {
   url: string
 }
 
-export interface BighubService {
+export interface YichuanService {
   // --- lifecycle ---------------------------------------------------------
   /** Load config/index/tasks, start background reconciliation, run startup
    *  reconciliation (DECISIONS.md §4). Returns the app identity for /api/ping. */
@@ -144,14 +174,23 @@ export interface BighubService {
   submitPat(pat: string, item?: PermissionItem): Promise<PermissionReport>
   removePat(): Promise<void>
   credentialStatus(): Promise<CredentialStatusView>
+
+  /** Cached avatars as data URLs, keyed by account id (D68). */
+  listAvatars(): Promise<Record<string, string>>
+
+  // --- GitHub accounts (D66) ------------------------------------------------
+  listAccounts(): Promise<AccountView[]>
+  addAccount(label?: string): Promise<AccountView[]>
+  renameAccount(id: string, label: string): Promise<AccountView[]>
+  switchAccount(id: string): Promise<AccountView[]>
+  removeAccount(id: string): Promise<AccountView[]>
   /** F02: OAuth loopback flow; resolves when the browser redirect completes. */
   authorizeOnedrive(): Promise<OnedriveAuthResult>
   signOutOnedrive(): Promise<void>
   getQuota(): Promise<{ used: number; total: number; remaining: number } | null>
 
   // --- relay (F05–F07) ---------------------------------------------------
-  deployRelay(options?: { owner?: string; repo?: string; visibility?: 'public' | 'private' }): Promise<RelaySummary>
-  upgradeRelay(): Promise<RelaySummary>
+  deployRelay(): Promise<RelaySummary>
   relayStatus(refresh?: boolean): Promise<RelaySummary>
   runSelfCheck(): Promise<SelfCheckResult>
 
@@ -160,6 +199,10 @@ export interface BighubService {
   addRepo(request: AddRepoRequest): Promise<ObjectRecord>
   /** Add a path: `.git` present → repo object, otherwise a plain directory. */
   addDirectory(request: AddDirectoryRequest): Promise<ObjectRecord>
+  /** Register several dropped paths at once; already-known ones are skipped. */
+  addDropped(paths: string[]): Promise<AddDroppedResult>
+  /** D74: inherit follows the global transport. */
+  setObjectTransport(id: string, transport: import('./types').ObjectTransport): Promise<ObjectRecord>
   addDir(request: AddDirRequest): Promise<ObjectRecord>
   /** Turn a plain directory into a local git repository (git init). */
   initLocalGit(id: string): Promise<ObjectRecord>
@@ -172,7 +215,6 @@ export interface BighubService {
   /** Register a remote repository without cloning (index source D27). */
   addRemoteRepo(owner: string, repo: string, localPath?: string): Promise<ObjectRecord>
   removeObject(id: string): Promise<void>
-  renameObject(id: string, name: string): Promise<ObjectRecord>
   scanWorkspace(): Promise<ScanCandidate[]>
   setWorkspace(root: string | null): Promise<void>
   /** F23: manual probe (D46); also refreshes the object's cached bases. */
@@ -186,6 +228,15 @@ export interface BighubService {
   createTask(request: CreateTaskRequest): Promise<TaskRecord>
   /** F15: create the placeholder dir, run a full fetch task, then check out. */
   cloneRemote(request: CloneRequest): Promise<TaskRecord>
+  /** D76: pull one branch's files into a new publish directory. */
+  pullFilesToLocal(request: {
+    owner: string
+    repo: string
+    ref: string
+    destination: string
+  }): Promise<ObjectRecord>
+  /** Branches of a GitHub repo (read through the active account's PAT). */
+  listRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]>
   retryTask(id: string): Promise<TaskRecord>
   getTask(id: string): Promise<TaskRecord | null>
   listTasks(filter?: TaskListFilter): Promise<TaskRecord[]>

@@ -12,11 +12,12 @@
  */
 
 import { CONFIG_SCHEMA, PERMISSION_ITEMS } from '../types'
-import type { AppConfig, PermissionItem, PermissionState } from '../types'
-import { BighubError } from '../errors'
+import type { AppConfig, GithubAccount, PermissionItem, PermissionState, RelayConfig } from '../types'
+import { YichuanError } from '../errors'
 import type { Clock } from '../ports'
 import { readJsonStrict, writeJsonAtomic } from '../util/json'
 import { defaultConfig } from './defaults'
+import { createAccountId, LEGACY_ACCOUNT_ID } from '../credentials/accountId'
 import { BUILTIN_OD_CLIENT_ID } from './builtin'
 
 /** Deep partial where arrays are replaced wholesale (not merged by index). */
@@ -91,33 +92,91 @@ function normalizePermissions(value: unknown): PermissionState[] {
  */
 function migrate(raw: unknown): AppConfig {
   if (!isPlainObject(raw)) {
-    throw new BighubError('invalid_request', '配置文件格式不正确，无法读取。', {
+    throw new YichuanError('invalid_request', '配置文件格式不正确，无法读取。', {
       detail: 'config.json is not an object'
     })
   }
   const schema = raw.schema
   if (schema !== undefined && typeof schema !== 'number') {
-    throw new BighubError('invalid_request', '配置文件版本字段不正确。', { detail: `schema: ${String(schema)}` })
+    throw new YichuanError('invalid_request', '配置文件版本字段不正确。', { detail: `schema: ${String(schema)}` })
   }
   if (typeof schema === 'number' && schema !== CONFIG_SCHEMA) {
-    throw new BighubError('unsupported', `配置文件版本 ${schema} 不受支持。`, {
+    throw new YichuanError('unsupported', `配置文件版本 ${schema} 不受支持。`, {
       action: 'none',
       detail: `expected schema ${CONFIG_SCHEMA}; refusing to rewrite a newer config`
     })
   }
-  const merged = mergeConfig(defaultConfig(), raw)
+  const legacy = migrateSingleAccountToAccounts(raw)
+  const merged = mergeConfig(defaultConfig(), legacy)
   merged.schema = CONFIG_SCHEMA
-  merged.github.permissions = normalizePermissions(merged.github.permissions)
+  merged.github.accounts = merged.github.accounts.map((account) => normalizeAccount(account))
+  if (merged.github.accounts.length === 0) merged.github.activeAccountId = null
+  else if (!merged.github.accounts.some((account) => account.id === merged.github.activeAccountId)) {
+    merged.github.activeAccountId = merged.github.accounts[0]?.id ?? null
+  }
   // D15/P16: the shared app id is hard-coded in the build, not a user setting.
   // Always overwrite whatever an older config or a hand edit put here.
   merged.onedrive.clientId = BUILTIN_OD_CLIENT_ID
   return merged
 }
 
+/**
+ * v1 (single account) → v2 (accounts, D66). The old file kept `github.user`,
+ * `github.permissions`, `github.repoCache` and a top-level `relay`; they become
+ * account #1. Kept pure so the loader and the tests share one path.
+ */
+function migrateSingleAccountToAccounts(raw: Record<string, unknown>): unknown {
+  const github = isPlainObject(raw.github) ? raw.github : null
+  if (github === null || Array.isArray(github.accounts)) return raw
+  const hadUser = isPlainObject(github.user) || isPlainObject(raw.relay)
+  if (!hadUser) return raw
+  const account = {
+    id: LEGACY_ACCOUNT_ID,
+    label: '',
+    user: github.user ?? null,
+    permissions: github.permissions ?? [],
+    autoRefreshRepos: github.autoRefreshRepos ?? false,
+    repoCache: github.repoCache ?? null,
+    relay: raw.relay ?? {},
+    lastCheckedAt: null
+  }
+  const next: Record<string, unknown> = { ...raw, github: { ...github, accounts: [account], activeAccountId: LEGACY_ACCOUNT_ID } }
+  delete next.relay
+  delete (next.github as Record<string, unknown>).user
+  delete (next.github as Record<string, unknown>).permissions
+  delete (next.github as Record<string, unknown>).repoCache
+  delete (next.github as Record<string, unknown>).autoRefreshRepos
+  return next
+}
+
+function normalizeAccount(value: unknown): GithubAccount {
+  const account = isPlainObject(value) ? value : {}
+  const raw = account as Record<string, unknown>
+  const relay = isPlainObject(raw.relay) ? (raw.relay as Record<string, unknown>) : {}
+  return {
+    id: typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : createAccountId(),
+    label: typeof raw.label === 'string' ? raw.label : '',
+    user: (raw.user as GithubAccount['user']) ?? null,
+    permissions: normalizePermissions(raw.permissions),
+    autoRefreshRepos: raw.autoRefreshRepos === true,
+    repoCache: (raw.repoCache as GithubAccount['repoCache']) ?? null,
+    relay: {
+      branch: typeof relay.branch === 'string' && relay.branch.trim().length > 0 ? relay.branch : 'main',
+      visibility: relay.visibility === 'private' ? 'private' : 'public',
+      version: typeof relay.version === 'number' ? relay.version : null,
+      schema: typeof relay.schema === 'number' ? relay.schema : null,
+      deployedAt: typeof relay.deployedAt === 'number' ? relay.deployedAt : null,
+      deployedCommit: typeof relay.deployedCommit === 'string' ? relay.deployedCommit : null,
+      lastSelfCheck: (relay.lastSelfCheck as RelayConfig['lastSelfCheck']) ?? null
+    },
+    lastCheckedAt: typeof raw.lastCheckedAt === 'number' ? raw.lastCheckedAt : null
+  }
+}
+
 /** Validate the values the kernel relies on; throws `invalid_request`. */
 export function validateConfig(config: AppConfig): void {
   const fail = (detail: string): never => {
-    throw new BighubError('invalid_request', '配置项不合法，请检查设置。', { detail })
+    throw new YichuanError('invalid_request', '配置项不合法，请检查设置。', { detail })
   }
   if (config.schema !== CONFIG_SCHEMA) fail(`schema must be ${CONFIG_SCHEMA}`)
   if (typeof config.github.apiBase !== 'string' || config.github.apiBase.trim().length === 0) {
@@ -132,10 +191,26 @@ export function validateConfig(config: AppConfig): void {
   if (typeof config.onedrive.loginBase !== 'string' || config.onedrive.loginBase.trim().length === 0) {
     fail('onedrive.loginBase 不能为空')
   }
-  const relay = config.relay
-  if (typeof relay.branch !== 'string' || relay.branch.trim().length === 0) fail('relay.branch 不能为空')
-  if (relay.visibility !== 'public' && relay.visibility !== 'private') fail('relay.visibility 只能是 public 或 private')
-  const advanced = config.advanced
+  // D66: relay state (and PATs) live per account, so validate every account.
+  const seen = new Set<string>()
+  for (const account of config.github.accounts) {
+    if (typeof account.id !== 'string' || account.id.length === 0) fail('账号 id 不能为空')
+    if (seen.has(account.id)) fail(`账号 id 重复：${account.id}`)
+    seen.add(account.id)
+    if (typeof account.label !== 'string') fail('账号名称必须是字符串')
+    if (typeof account.relay.branch !== 'string' || account.relay.branch.trim().length === 0) {
+      fail('relay.branch 不能为空')
+    }
+    if (account.relay.visibility !== 'public' && account.relay.visibility !== 'private') {
+      fail('relay.visibility 只能是 public 或 private')
+    }
+  }
+  if (config.github.activeAccountId !== null && !seen.has(config.github.activeAccountId)) {
+    fail('activeAccountId 指向不存在的账号')
+  }
+  if (config.transport !== 'relay' && config.transport !== 'git') {
+    fail('transport 只能是 relay 或 git')
+  }  const advanced = config.advanced
   for (const key of [
     'pollIntervalMs',
     'uploadChunkSize',

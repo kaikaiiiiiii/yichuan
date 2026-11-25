@@ -39,7 +39,7 @@ import {
   validateRelayStatus
 } from '../protocol'
 import type { RelayStatus } from '../protocol'
-import { BighubError, describeErrorForLog } from '../errors'
+import { YichuanError, describeErrorForLog } from '../errors'
 import { newTxnId } from '../util/ids'
 import { ensureDir, readJsonStrict } from '../util/json'
 import { parseGithubRemote } from '../github/url'
@@ -53,7 +53,7 @@ import type {
 } from './types'
 import { packageDirOf, packageFileOf } from './types'
 import {
-  ensureBighubError,
+  ensureYichuanError,
   errorFromRelayStatus,
   fullRef,
   optionsOf,
@@ -68,6 +68,7 @@ import { prepareSnapshot } from './kinds/snapshot'
 import { applyFetch, prepareFetch, removeClonePlaceholder } from './kinds/fetch'
 import { prepareExport, applyExport } from './kinds/export'
 import { applyDoctor, prepareDoctor } from './kinds/doctor'
+import { applyDownload, prepareDownload } from './kinds/download'
 import {
   errorForRunConclusion,
   inferUplinkFailure,
@@ -226,7 +227,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       if (clock.now() > deadline) {
         await settleFailure(
           taskId,
-          new BighubError('timeout', '任务执行时间超过上限，请重试。', { action: 'retry' })
+          new YichuanError('timeout', '任务执行时间超过上限，请重试。', { action: 'retry' })
         )
         return
       }
@@ -262,12 +263,52 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         return prepareExport(ctx, task)
       case 'doctor':
         return prepareDoctor(ctx, task)
+      case 'download':
+        return prepareDownload(ctx, task)
       default:
-        throw new BighubError('unsupported_kind', `不支持的任务类型：${String(task.kind)}`, { action: 'upgrade_relay' })
+        throw new YichuanError('unsupported_kind', `不支持的任务类型：${String(task.kind)}`, { action: 'deploy_relay' })
     }
   }
 
+  /**
+   * D74: the git transport runs the command the user would type, on the
+   * current branch. No package, no OneDrive, no relay run.
+   */
+  async function runGitTransport(task: TaskRecord): Promise<void> {
+    const object = task.objectId ? index.get(task.objectId) : undefined
+    if (!object) {
+      await settleFailure(task.id, new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' }))
+      return
+    }
+    const result = task.kind === 'fetch' ? await deps.git.pullRemote(object.path) : await deps.git.pushRemote(object.path)
+    if (result.code !== 0) {
+      await settle(task.id, {
+        state: 'failed',
+        error: {
+          class: 'local_git',
+          message: task.kind === 'fetch' ? 'git pull 失败。' : 'git push 失败。',
+          action: 'fix_local_repo',
+          detail: (result.stderr || result.stdout).trim().slice(0, 2000)
+        }
+      })
+      return
+    }
+    const head = await deps.git.headSha(object.path).catch(() => null)
+    const branch = object.currentBranch
+    const bases = head && branch ? { ...object.bases, ["refs/heads/" + branch]: head } : object.bases
+    await settle(task.id, {
+      state: 'done',
+      note: task.kind === 'fetch' ? '已用 git 拉取。' : '',
+      bases,
+      objectPatch: { bases, lastActivityAt: clock.now() }
+    })
+  }
+
   async function prepareAndDispatch(task: TaskRecord): Promise<void> {
+    if (task.transport === 'git') {
+      await runGitTransport(task)
+      return
+    }
     const pkgDir = packageDirOf(deps, task.id)
     // A crash before dispatch may leave a half-built package; D33/D44 let us
     // rebuild it under the same txn (idempotent overwrite of in/<txn>.tar).
@@ -279,7 +320,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     try {
       plan = await preparePlan(current)
     } catch (error) {
-      const normalized = ensureBighubError(error)
+      const normalized = ensureYichuanError(error)
       await settleFailure(current.id, normalized)
       return
     }
@@ -299,7 +340,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       return
     }
     if (!plan.manifest) {
-      await settleFailure(current.id, new BighubError('internal', '任务清单缺失。', { action: 'export_logs' }))
+      await settleFailure(current.id, new YichuanError('internal', '任务清单缺失。', { action: 'export_logs' }))
       return
     }
 
@@ -315,7 +356,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
 
   async function uploadPackage(task: TaskRecord, plan: TaskPlan): Promise<void> {
     if (!plan.odIn || !plan.packageInfo) {
-      throw new BighubError('internal', '上行任务缺少任务包。', { action: 'export_logs' })
+      throw new YichuanError('internal', '上行任务缺少任务包。', { action: 'export_logs' })
     }
     const pkg = plan.packageInfo
     let current = await patch(task.id, {
@@ -329,7 +370,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     try {
       graph = await deps.clients.graph()
     } catch (error) {
-      throw ensureBighubError(error, 'od_error')
+      throw ensureYichuanError(error, 'od_error')
     }
 
     let lastEmit = 0
@@ -347,7 +388,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         }).catch(() => undefined)
       })
     } catch (error) {
-      throw ensureBighubError(error, 'od_error')
+      throw ensureYichuanError(error, 'od_error')
     }
 
     // Failure mode 3: "uploaded" is not visible yet — verify before dispatch.
@@ -363,7 +404,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       await sleep(Math.min(Math.max(200, pollIntervalMs()), 2000))
     }
     if (!visible) {
-      throw new BighubError('od_error', '任务包上传后云端仍未出现，请稍后重试。', {
+      throw new YichuanError('od_error', '任务包上传后云端仍未出现，请稍后重试。', {
         action: 'retry',
         detail: `path: ${plan.odIn}`
       })
@@ -379,14 +420,14 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   async function dispatchManifest(task: TaskRecord, manifest: NonNullable<TaskPlan['manifest']>): Promise<TaskRecord> {
     const pin = deps.clients.relayPin()
     if (!pin.configured || !pin.owner || !pin.repo) {
-      throw new BighubError('not_configured', '尚未部署替身。请到 设置 → 替身 完成部署。', {
+      throw new YichuanError('not_configured', '尚未部署替身。请到 设置 → 替身 完成部署。', {
         action: 'open_settings',
         detail: 'missing: relay'
       })
     }
     const dispatchPat = await resolvePat(kindContext(), ['repo.dispatch'])
     if (!dispatchPat) {
-      throw new BighubError('not_configured', '尚未配置派发凭据。请到 设置 → 账号 完成配置。', {
+      throw new YichuanError('not_configured', '尚未配置派发凭据。请到 设置 → 账号 完成配置。', {
         action: 'open_settings',
         detail: 'missing: repo.dispatch'
       })
@@ -397,14 +438,14 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     try {
       const api = deps.clients.github(dispatchPat)
       result = await api.dispatchWorkflow(pin.owner, pin.repo, {
-        workflowFile: 'kg.yml',
+        workflowFile: 'yic.yml',
         inputs: { task: JSON.stringify(manifest) },
         expectedRef: pin.branch
       })
     } catch (error) {
-      const normalized = ensureBighubError(error)
+      const normalized = ensureYichuanError(error)
       throw normalized.errorClass === 'invalid_request'
-        ? new BighubError('internal', '派发任务失败，请检查替身仓库与权限。', {
+        ? new YichuanError('internal', '派发任务失败，请检查替身仓库与权限。', {
             action: 'open_settings',
             detail: normalized.message
           })
@@ -437,13 +478,13 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   async function runQueryContext(): Promise<RunQueryContext> {
     const pin = deps.clients.relayPin()
     if (!pin.configured || !pin.owner || !pin.repo) {
-      throw new BighubError('not_configured', '尚未部署替身，无法对账。请到 设置 → 替身 完成部署。', {
+      throw new YichuanError('not_configured', '尚未部署替身，无法对账。请到 设置 → 替身 完成部署。', {
         action: 'open_settings'
       })
     }
     const pat = await resolvePat(kindContext(), ['repo.dispatch'])
     if (!pat) {
-      throw new BighubError('not_configured', '尚未配置派发凭据，无法查询 run。请到 设置 → 账号 完成配置。', {
+      throw new YichuanError('not_configured', '尚未配置派发凭据，无法查询 run。请到 设置 → 账号 完成配置。', {
         action: 'open_settings'
       })
     }
@@ -465,7 +506,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         return { run, expired: false }
       } catch (error) {
         logger.warn('engine', '查询 run 失败', { taskId: task.id, error: describeErrorForLog(error) })
-        throw ensureBighubError(error, 'network')
+        throw ensureYichuanError(error, 'network')
       }
     }
 
@@ -481,7 +522,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       })
     } catch (error) {
       logger.warn('engine', '列举 run 失败', { taskId: task.id, error: describeErrorForLog(error) })
-      throw ensureBighubError(error, 'network')
+      throw ensureYichuanError(error, 'network')
     }
 
     const match = selectRunForTask({
@@ -550,7 +591,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     if (isUplink(task.kind)) {
       const target = task.target
       if (!target) {
-        await settleFailure(task.id, new BighubError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
+        await settleFailure(task.id, new YichuanError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
         return
       }
       const reading = await readRemoteSha(kindContext(), target)
@@ -598,7 +639,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     if (isUplink(task.kind)) {
       const target = task.target
       if (!target) {
-        await settleFailure(task.id, new BighubError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
+        await settleFailure(task.id, new YichuanError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
         return
       }
       const reading = await readRemoteSha(kindContext(), target)
@@ -615,7 +656,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
           })
           return
         }
-        await settleFailure(task.id, reading.error ?? new BighubError('network', '无法读取远端状态。'))
+        await settleFailure(task.id, reading.error ?? new YichuanError('network', '无法读取远端状态。'))
         return
       }
 
@@ -676,7 +717,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     if (isUplink(task.kind)) {
       const target = task.target
       if (!target) {
-        await settleFailure(task.id, new BighubError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
+        await settleFailure(task.id, new YichuanError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
         return
       }
       const reading = await readRemoteSha(kindContext(), target)
@@ -722,7 +763,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     try {
       graph = await deps.clients.graph()
     } catch (error) {
-      throw ensureBighubError(error, 'od_error')
+      throw ensureYichuanError(error, 'od_error')
     }
 
     const deadline = clock.now() + Math.max(1000, waitMs)
@@ -750,7 +791,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       await graph.downloadToFile(outPath, outFile)
       await deps.archive.extract(outFile, resultDir)
     } catch (error) {
-      throw new BighubError('od_error', '下载或解包结果包失败，请重试。', {
+      throw new YichuanError('od_error', '下载或解包结果包失败，请重试。', {
         action: 'retry',
         detail: error instanceof Error ? error.message : String(error)
       })
@@ -822,14 +863,17 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         case 'doctor':
           outcome = await applyDoctor(ctx, task, result)
           break
+        case 'download':
+          outcome = await applyDownload(ctx, task, result)
+          break
         default:
           outcome = {
             state: 'invalid',
-            error: { class: 'unsupported_kind', message: '不支持的下行任务类型。', action: 'upgrade_relay' }
+            error: { class: 'unsupported_kind', message: '不支持的下行任务类型。', action: 'deploy_relay' }
           }
       }
     } catch (error) {
-      const normalized = ensureBighubError(error)
+      const normalized = ensureYichuanError(error)
       outcome = { state: 'failed', error: normalized.toTaskError() }
     }
     await settle(task.id, outcome)
@@ -842,7 +886,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   async function settleFailure(taskId: string, error: unknown): Promise<void> {
     const task = store.get(taskId)
     if (!task || isTerminalState(task.state)) return
-    const normalized = ensureBighubError(error)
+    const normalized = ensureYichuanError(error)
     await settle(taskId, { state: 'failed', error: normalized.toTaskError() })
   }
 
@@ -1023,20 +1067,22 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   function targetFromUrl(url: string, ref: string | null): TaskTarget {
     const parsed = parseGithubRemote(url)
     if (!parsed) {
-      throw new BighubError('invalid_request', '目标地址不是 GitHub 仓库，v1 只支持 GitHub。', {
+      throw new YichuanError('invalid_request', '目标地址不是 GitHub 仓库，v1 只支持 GitHub。', {
         action: 'check_target',
         detail: url
       })
     }
     const normalized = fullRef(ref)
     if (!normalized) {
-      throw new BighubError('invalid_request', '目标分支缺失。', { action: 'check_target' })
+      throw new YichuanError('invalid_request', '目标分支缺失。', { action: 'check_target' })
     }
     return { owner: parsed.owner, repo: parsed.repo, url: parsed.url, ref: normalized }
   }
 
   function resolveTarget(request: CreateTaskRequest, object: ObjectRecord | undefined): TaskTarget | null {
-    if (request.kind === 'doctor') return null
+    // doctor/download have no git target; neither does a git-transport task
+    // (it lets git use the repo's own remote and upstream).
+    if (request.kind === 'doctor' || request.kind === 'download' || request.transport === 'git') return null
 
     const requestRef = fullRef(request.ref)
 
@@ -1046,18 +1092,18 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         if (request.kind === 'fetch' || request.kind === 'export') {
           return { ...targetFromUrl(request.target.url, 'refs/heads/main'), ref: 'HEAD' }
         }
-        throw new BighubError('invalid_request', '目标分支缺失。', { action: 'check_target' })
+        throw new YichuanError('invalid_request', '目标分支缺失。', { action: 'check_target' })
       }
       return targetFromUrl(request.target.url, ref)
     }
 
     if (!object) {
-      throw new BighubError('invalid_request', '缺少目标仓库：请选择对象或提供目标地址。', { action: 'check_target' })
+      throw new YichuanError('invalid_request', '缺少目标仓库：请选择对象或提供目标地址。', { action: 'check_target' })
     }
 
     const remote = request.kind === 'snapshot' ? object.target : (object.remote ?? object.target)
     if (!remote) {
-      throw new BighubError(
+      throw new YichuanError(
         'invalid_request',
         request.kind === 'snapshot' ? '该发布目录尚未关联目标仓库。' : '该对象尚未关联远端仓库。',
         { action: 'check_target' }
@@ -1071,7 +1117,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       if (request.kind === 'fetch' || request.kind === 'export') {
         return { owner: remote.owner, repo: remote.repo, url: remote.url, ref: 'HEAD' }
       }
-      throw new BighubError('invalid_request', '无法确定要操作的分支，请先检出分支或显式指定 ref。', {
+      throw new YichuanError('invalid_request', '无法确定要操作的分支，请先检出分支或显式指定 ref。', {
         action: 'fix_local_repo'
       })
     }
@@ -1081,11 +1127,12 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   async function prepareDestination(request: CreateTaskRequest): Promise<EngineTaskOptions> {
     const options: EngineTaskOptions = {}
     if (!request.destination) return options
-    if (request.kind !== 'fetch' && request.kind !== 'export') {
-      throw new BighubError('invalid_request', '该任务类型不支持目标目录。', { action: 'none' })
+    // D68: a download writes to a file path, everything else to a directory.
+    if (request.kind !== 'fetch' && request.kind !== 'export' && request.kind !== 'download') {
+      throw new YichuanError('invalid_request', '该任务类型不支持目标目录。', { action: 'none' })
     }
     if (!path.isAbsolute(request.destination)) {
-      throw new BighubError('invalid_request', '目标目录必须是绝对路径。', { action: 'check_target' })
+      throw new YichuanError('invalid_request', '目标目录必须是绝对路径。', { action: 'check_target' })
     }
     options.destination = path.resolve(request.destination)
     if (request.kind === 'fetch' && !request.objectId) {
@@ -1093,11 +1140,11 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       const stat = await fs.stat(options.destination).catch(() => null)
       if (stat) {
         if (!stat.isDirectory()) {
-          throw new BighubError('invalid_request', '目标目录已存在且不是目录。', { action: 'check_target' })
+          throw new YichuanError('invalid_request', '目标目录已存在且不是目录。', { action: 'check_target' })
         }
         const entries = await fs.readdir(options.destination).catch(() => [])
         if (entries.length > 0) {
-          throw new BighubError('invalid_request', '目标目录已存在，请换一个位置。', { action: 'check_target' })
+          throw new YichuanError('invalid_request', '目标目录已存在，请换一个位置。', { action: 'check_target' })
         }
         options.createdPlaceholder = false
       } else {
@@ -1110,12 +1157,12 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
 
   async function enqueue(request: CreateTaskRequest): Promise<TaskRecord> {
     if (!isRelayKind(request.kind)) {
-      throw new BighubError('invalid_request', `不支持的任务类型：${String(request.kind)}`, { action: 'none' })
+      throw new YichuanError('invalid_request', `不支持的任务类型：${String(request.kind)}`, { action: 'none' })
     }
     const kind: RelayKind = request.kind
     const object = request.objectId ? index.get(request.objectId) : undefined
     if (request.objectId && !object) {
-      throw new BighubError('invalid_request', '对象不存在或已被移除。', { action: 'check_target' })
+      throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'check_target' })
     }
 
     const target = resolveTarget(request, object)
@@ -1129,12 +1176,16 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       ...(request.mode !== undefined ? { mode: request.mode } : {}),
       ...(request.message !== undefined ? { message: request.message } : {}),
       ...(request.refs !== undefined ? { refs: request.refs } : {}),
+      ...(request.url !== undefined ? { url: request.url } : {}),
+      ...(request.mergeInto !== undefined ? { mergeInto: request.mergeInto } : {}),
+      ...(request.localRef !== undefined ? { localRef: request.localRef } : {}),
       ...destinationOptions
     }
 
     const task: TaskRecord = {
       id,
       kind,
+      transport: request.transport ?? 'relay',
       direction,
       objectId: object?.id ?? null,
       objectName: object?.name ?? request.label ?? (target ? `${target.owner}/${target.repo}` : '自检'),
@@ -1172,7 +1223,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   async function retry(id: string): Promise<TaskRecord> {
     const task = store.get(id)
     if (!task) {
-      throw new BighubError('invalid_request', '任务不存在或已被清理。', { action: 'none' })
+      throw new YichuanError('invalid_request', '任务不存在或已被清理。', { action: 'none' })
     }
     const options = optionsOf(task)
     const request: CreateTaskRequest = {
@@ -1227,7 +1278,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       const deadline = clock.now() + Math.max(0, timeoutMs)
       for (;;) {
         const task = store.get(id)
-        if (!task) throw new BighubError('invalid_request', '任务不存在或已被清理。', { action: 'none' })
+        if (!task) throw new YichuanError('invalid_request', '任务不存在或已被清理。', { action: 'none' })
         if (isTerminalState(task.state)) return task
         if (clock.now() > deadline || disposed) return task
         await sleep(Math.min(250, Math.max(50, pollIntervalMs())))

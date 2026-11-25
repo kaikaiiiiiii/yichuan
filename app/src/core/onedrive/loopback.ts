@@ -16,7 +16,7 @@
 
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import type { Clock, ExternalOpener, OAuthClient, ODTokens } from '../ports'
 
 export interface LoopbackAuthFlowOptions {
@@ -93,13 +93,13 @@ export function createLoopbackAuthFlow(options: LoopbackAuthFlowOptions): Loopba
           }
         }
 
-        const finish = (error: BighubError | null, tokens?: ODTokens): void => {
+        const finish = (error: YichuanError | null, tokens?: ODTokens): void => {
           if (settled) return
           settled = true
           cleanup()
           if (error !== null) reject(error)
           else if (tokens !== undefined) resolve(tokens)
-          else reject(new BighubError('auth', 'OneDrive 授权未完成，请重试。'))
+          else reject(new YichuanError('auth', 'OneDrive 授权未完成，请重试。'))
         }
 
         const handleRequest = (request: IncomingMessage, response: ServerResponse): void => {
@@ -120,7 +120,7 @@ export function createLoopbackAuthFlow(options: LoopbackAuthFlowOptions): Loopba
           if (error !== null) {
             sendHtml(response, 400, '授权未完成', errorDescription ?? error)
             finish(
-              new BighubError('auth', 'OneDrive 授权被拒绝或已取消。', {
+              new YichuanError('auth', 'OneDrive 授权被拒绝或已取消。', {
                 action: 'reauthorize',
                 detail: `${error}${errorDescription ? `: ${errorDescription}` : ''}`.slice(0, 1000)
               })
@@ -131,13 +131,13 @@ export function createLoopbackAuthFlow(options: LoopbackAuthFlowOptions): Loopba
           const state = url.searchParams.get('state')
           if (authRequest === null) {
             sendHtml(response, 500, '授权失败', '授权请求尚未初始化，请重试。')
-            finish(new BighubError('auth', 'OneDrive 授权请求未初始化。'))
+            finish(new YichuanError('auth', 'OneDrive 授权请求未初始化。'))
             return
           }
           if (state === null || state !== authRequest.state) {
             sendHtml(response, 400, '授权失败', '回调状态校验失败（state mismatch），请重试。')
             finish(
-              new BighubError('auth', 'OneDrive 授权回调校验失败，请重试。', {
+              new YichuanError('auth', 'OneDrive 授权回调校验失败，请重试。', {
                 action: 'reauthorize',
                 detail: 'state mismatch'
               })
@@ -146,16 +146,16 @@ export function createLoopbackAuthFlow(options: LoopbackAuthFlowOptions): Loopba
           }
           if (code === null || code.length === 0) {
             sendHtml(response, 400, '授权失败', '回调缺少授权码。')
-            finish(new BighubError('auth', 'OneDrive 授权回调缺少授权码，请重试。', { action: 'reauthorize' }))
+            finish(new YichuanError('auth', 'OneDrive 授权回调缺少授权码，请重试。', { action: 'reauthorize' }))
             return
           }
           const pending = authRequest
-          sendHtml(response, 200, '授权成功', '可以关闭此窗口，返回 Bighub 继续。')
+          sendHtml(response, 200, '授权成功', '可以关闭此窗口，返回 Yichuan 继续。')
           void options.oauth
             .exchangeCode(pending, code)
             .then((tokens) => finish(null, tokens))
             .catch((err: unknown) => {
-              finish(err instanceof BighubError ? err : new BighubError('auth', 'OneDrive 授权码交换失败，请重试。', {
+              finish(err instanceof YichuanError ? err : new YichuanError('auth', 'OneDrive 授权码交换失败，请重试。', {
                 action: 'reauthorize',
                 detail: err instanceof Error ? err.message : String(err)
               }))
@@ -170,13 +170,13 @@ export function createLoopbackAuthFlow(options: LoopbackAuthFlowOptions): Loopba
             const address = server.address()
             const port = typeof address === 'object' && address !== null ? address.port : 0
             if (port === 0) {
-              finish(new BighubError('auth', '无法建立 OneDrive 授权回调端口。', { detail: 'no bound port' }))
+              finish(new YichuanError('auth', '无法建立 OneDrive 授权回调端口。', { detail: 'no bound port' }))
               return
             }
             authRequest = options.oauth.createAuthorizationRequest(`http://localhost:${port}/callback`)
             timer = setTimeout(() => {
               finish(
-                new BighubError('auth', 'OneDrive 授权超时，请重试。', {
+                new YichuanError('auth', 'OneDrive 授权超时，请重试。', {
                   action: 'reauthorize',
                   detail: `no callback within ${timeoutMs}ms`
                 })
@@ -186,7 +186,7 @@ export function createLoopbackAuthFlow(options: LoopbackAuthFlowOptions): Loopba
               await options.openExternal.open(authRequest.url)
             } catch (err) {
               finish(
-                new BighubError('auth', '无法打开浏览器完成 OneDrive 授权，请重试。', {
+                new YichuanError('auth', '无法打开浏览器完成 OneDrive 授权，请重试。', {
                   action: 'reauthorize',
                   detail: err instanceof Error ? err.message : String(err)
                 })
@@ -194,7 +194,7 @@ export function createLoopbackAuthFlow(options: LoopbackAuthFlowOptions): Loopba
             }
           } catch (err) {
             finish(
-              new BighubError('auth', '无法启动 OneDrive 授权回调服务，请重试。', {
+              new YichuanError('auth', '无法启动 OneDrive 授权回调服务，请重试。', {
                 detail: err instanceof Error ? err.message : String(err)
               })
             )

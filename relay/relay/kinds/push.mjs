@@ -78,8 +78,8 @@ export async function run(ctx) {
   const heads = await git.bundleListHeads(bundlePath)
   const head = pickBundleHead(heads, targetRef)
   if (!head) throw new RelayError('package_corrupt', 'task bundle contains no refs')
-  await git.fetchBundle(work, bundlePath, head.ref, 'refs/kg/push')
-  const tip = await git.revParse(work, 'refs/kg/push')
+  await git.fetchBundle(work, bundlePath, head.ref, 'refs/yic/push')
+  const tip = await git.revParse(work, 'refs/yic/push')
 
   await git.pushWithLease(work, 'origin', tip, targetRef, base, {
     force: manifest.options?.force === true,

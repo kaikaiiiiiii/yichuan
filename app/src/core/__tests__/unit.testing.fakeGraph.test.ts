@@ -43,7 +43,7 @@ test('fake graph: account, drive, approot, children', async () => {
     const approot = await getJson(`${graph.url}${APPROOT}`)
     assert.equal(approot.status, 200)
     assert.equal((approot.body as { id: string }).id, 'approot')
-    assert.equal((approot.body as { name: string }).name, 'Bighub')
+    assert.equal((approot.body as { name: string }).name, 'Yichuan')
 
     graph.seedFile('in/task.tar', Buffer.from('package-bytes'))
     graph.seedFile('out/result.tar', Buffer.from('result-bytes'))

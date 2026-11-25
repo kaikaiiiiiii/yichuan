@@ -81,7 +81,7 @@ test('e2e fetch: remote update is fetched, fast-forwarded and cleaned up', { tim
     const output = h.relayExecutor.outputOf(final.runId as number)
     assert.ok(output)
     assert.equal(output.code, 0, `relay exited ${String(output.code)}: ${output.stderr}`)
-    assert.equal(`${output.stdout}\n${output.stderr}`.includes(h.kgKey), false)
+    assert.equal(`${output.stdout}\n${output.stderr}`.includes(h.yicKey), false)
   } finally {
     await h.cleanup()
   }

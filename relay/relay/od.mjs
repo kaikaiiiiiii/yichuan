@@ -131,10 +131,10 @@ export function createOdClient({ token, graphBase: base = graphBase(), fetchImpl
 
   async function createFolder(parentDir, name) {
     // A direct POST /children can answer 400/invalidRequest for AppFolder on
-    // personal OneDrive. A plain PUT into `<dir>/<name>/.bighub-folder` makes
+    // personal OneDrive. A plain PUT into `<dir>/<name>/.yichuan-folder` makes
     // Graph create the parent folder; delete the marker afterwards.
     const next = parentDir ? `${parentDir}/${name}` : name
-    const marker = `${next}/.bighub-folder`
+    const marker = `${next}/.yichuan-folder`
     const response = await fetchImpl(contentUrl(marker), {
       method: 'PUT',
       headers: { ...authHeaders, 'content-type': 'application/octet-stream', 'content-length': '0' },

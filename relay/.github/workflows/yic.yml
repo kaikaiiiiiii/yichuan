@@ -7,7 +7,7 @@
 # `timeout-minutes: 350` is job-level on purpose: RELAY.md §2 sketches it at the
 # top of the file, but GitHub Actions only accepts it under a job (a top-level
 # key makes the workflow invalid). 350 min leaves margin under the 6 h limit.
-name: kg
+name: yic
 on:
   workflow_dispatch:
     inputs:
@@ -25,5 +25,5 @@ jobs:
       - uses: actions/checkout@v5
       - run: node relay/main.mjs
         env:
-          KG_TASK: ${{ inputs.task }}
-          KG_KEY: ${{ secrets.KG_KEY }}
+          YIC_TASK: ${{ inputs.task }}
+          YIC_KEY: ${{ secrets.YIC_KEY }}

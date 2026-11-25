@@ -32,7 +32,7 @@ export function ErrorBanner() {
   switch (error.action) {
     case 'open_settings':
     case 'reauthorize':
-    case 'upgrade_relay':
+    case 'deploy_relay':
     case 'clear_quota':
     case 'fix_workspace':
       primaryLabel = error.action === 'reauthorize' ? '前往设置重新授权' : '前往设置'

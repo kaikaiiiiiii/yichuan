@@ -16,7 +16,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto'
-import { BighubError, classifyNetworkError, isBighubError } from '../errors'
+import { YichuanError, classifyNetworkError, isYichuanError } from '../errors'
 import type { AuthorizationRequest, OAuthClient, OAuthClientOptions, ODTokens } from '../ports'
 
 export const DEFAULT_LOGIN_BASE = 'https://login.microsoftonline.com'
@@ -49,7 +49,7 @@ export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
 
   const ensureClientId = (): string => {
     if (!clientId || clientId.trim().length === 0) {
-      throw new BighubError('not_configured', '尚未配置 OneDrive 应用（client id）。请到 设置 → OneDrive 完成配置。', {
+      throw new YichuanError('not_configured', '尚未配置 OneDrive 应用（client id）。请到 设置 → OneDrive 完成配置。', {
         action: 'open_settings',
         detail: 'onedrive.clientId is empty'
       })
@@ -84,14 +84,14 @@ export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
       const errorCode = asString(record?.error)
       const description = asString(record?.error_description)
       const detail = `HTTP ${response.status}${errorCode ? ` ${errorCode}` : ''}${description ? `: ${description}` : ''}`
-      throw new BighubError('auth', 'OneDrive 授权失败，请重新授权。', {
+      throw new YichuanError('auth', 'OneDrive 授权失败，请重新授权。', {
         action: 'reauthorize',
         detail: detail.slice(0, 1000)
       })
     }
     const accessToken = asString(record?.access_token)
     if (!accessToken || accessToken.length === 0) {
-      throw new BighubError('auth', 'OneDrive 授权响应缺少访问令牌，请重新授权。', {
+      throw new YichuanError('auth', 'OneDrive 授权响应缺少访问令牌，请重新授权。', {
         action: 'reauthorize',
         detail: text.slice(0, 500)
       })
@@ -111,7 +111,7 @@ export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
     createAuthorizationRequest(redirectUri: string): AuthorizationRequest {
       const id = ensureClientId()
       if (typeof redirectUri !== 'string' || redirectUri.length === 0) {
-        throw new BighubError('invalid_request', 'OneDrive 授权回调地址为空。', { detail: 'empty redirectUri' })
+        throw new YichuanError('invalid_request', 'OneDrive 授权回调地址为空。', { detail: 'empty redirectUri' })
       }
       const state = base64Url(randomBytes(16))
       const codeVerifier = base64Url(randomBytes(32))
@@ -132,7 +132,7 @@ export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
     async exchangeCode(request: AuthorizationRequest, code: string): Promise<ODTokens> {
       const id = ensureClientId()
       if (typeof code !== 'string' || code.length === 0) {
-        throw new BighubError('auth', 'OneDrive 授权回调缺少 code，请重新授权。', { action: 'reauthorize' })
+        throw new YichuanError('auth', 'OneDrive 授权回调缺少 code，请重新授权。', { action: 'reauthorize' })
       }
       return postToken({
         client_id: id,
@@ -147,7 +147,7 @@ export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
     async refresh(refreshToken: string): Promise<ODTokens> {
       const id = ensureClientId()
       if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
-        throw new BighubError('auth', 'OneDrive 刷新令牌缺失，请重新授权。', { action: 'reauthorize' })
+        throw new YichuanError('auth', 'OneDrive 刷新令牌缺失，请重新授权。', { action: 'reauthorize' })
       }
       try {
         return await postToken({
@@ -157,8 +157,8 @@ export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
           scope: scopes
         })
       } catch (err) {
-        if (isBighubError(err) && err.errorClass === 'auth') {
-          throw new BighubError('auth', 'OneDrive 授权已失效，请重新授权。', {
+        if (isYichuanError(err) && err.errorClass === 'auth') {
+          throw new YichuanError('auth', 'OneDrive 授权已失效，请重新授权。', {
             action: 'reauthorize',
             detail: err.detail
           })

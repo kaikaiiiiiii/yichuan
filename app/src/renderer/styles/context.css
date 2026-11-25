@@ -1,0 +1,199 @@
+/* Card context menu + branch list (D67). */
+
+.context-menu {
+  position: absolute;
+  z-index: 60;
+  min-width: 180px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong, #d5dae3);
+  background: var(--surface, #ffffff);
+  color: var(--text, #1c2330);
+  box-shadow: var(--shadow-pop, 0 18px 48px rgba(15, 23, 42, 0.22));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-menu-item:hover:not(:disabled) {
+  background: var(--accent-weak, #e9f0ff);
+  color: var(--accent-strong, #1d4ed8);
+}
+
+.context-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.context-menu-label {
+  flex: 1;
+}
+
+/* Font glyph, not an image: one span per item, same size/colour everywhere. */
+.context-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  flex: 0 0 15px;
+  font-size: 12.5px;
+  line-height: 1;
+  opacity: 0.8;
+  font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', system-ui, sans-serif;
+  font-variant-emoji: text;
+}
+
+.branch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.branch-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.branch-item:nth-child(odd) {
+  background: var(--bg, #f5f6f8);
+}
+
+.branch-name {
+  flex: 1;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.branch-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-weak, #e9f0ff);
+  color: var(--accent-strong, #1d4ed8);
+}
+
+.branch-sha {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+/* Clone dialog layout: stacked fields (the generic .form-row is single-line). */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+
+.radio-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* D76: remote branch picker with fixed-height virtual scrolling. */
+.branch-picker {
+  position: relative;
+  overflow-y: auto;
+  border: 1px solid var(--border, #e3e6ec);
+  border-radius: 8px;
+  background: var(--surface, #ffffff);
+}
+
+.branch-picker--state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  height: auto;
+}
+
+.branch-picker-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.branch-picker-row:hover {
+  background: var(--accent-weak, #e9f0ff);
+}
+
+.branch-picker-name {
+  flex: 1;
+  font-family: var(--mono, ui-monospace, Menlo, monospace);
+}
+
+/* Small CSS spinner for the loading state (no new dependency). */
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong, #d5dae3);
+  border-top-color: var(--accent, #2563eb);
+  border-radius: 50%;
+  animation: spinner-rotate 0.8s linear infinite;
+}
+
+@keyframes spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* D77: select-all row above the virtualized branch list. */
+.branch-picker-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border, #e3e6ec);
+  margin-bottom: 4px;
+}

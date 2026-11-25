@@ -1,5 +1,5 @@
 /**
- * `createBighubService` wiring smoke test: init loads stores, starts the
+ * `createYichuanService` wiring smoke test: init loads stores, starts the
  * loopback HTTP server, exposes an empty-but-valid snapshot and disposes
  * cleanly. Everything runs over a temp dir; no Electron, no network.
  */
@@ -14,10 +14,10 @@ import { createPaths } from '../util/paths'
 import { createClock } from '../util/clock'
 import { createLogger } from '../util/logger'
 import { createCommandRunner } from '../util/exec'
-import { createBighubService } from '../services/bighubService'
+import { createYichuanService } from '../services/yichuanService'
 
 test('service: init → snapshot → local HTTP → dispose', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bighub-service-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-service-'))
   const paths = createPaths({ dataDir: dir, relayTemplateDir: path.join(dir, 'missing-relay') })
   const clock = createClock()
   const logger = createLogger({ file: paths.logFile, clock })
@@ -27,9 +27,9 @@ test('service: init → snapshot → local HTTP → dispose', async () => {
     encrypt: (plaintext) => Buffer.from(plaintext, 'utf8').toString('base64'),
     decrypt: (stored) => Buffer.from(stored, 'base64').toString('utf8')
   }
-  let service: Awaited<ReturnType<typeof createBighubService>> | null = null
+  let service: Awaited<ReturnType<typeof createYichuanService>> | null = null
   try {
-    service = await createBighubService({
+    service = await createYichuanService({
       paths,
       clock,
       logger,
@@ -54,7 +54,7 @@ test('service: init → snapshot → local HTTP → dispose', async () => {
     const status = await fetch(`${identity.httpUrl}/api/status`)
     assert.equal(status.status, 401)
     const authorized = await fetch(`${identity.httpUrl}/api/status`, {
-      headers: { 'x-bighub-token': info?.token ?? '' }
+      headers: { 'x-yichuan-token': info?.token ?? '' }
     })
     assert.equal(authorized.status, 200)
 

@@ -59,8 +59,8 @@ export interface EngineClients {
   /** Live OneDrive access token; refreshes and persists when needed. */
   odAccessToken(): Promise<string>
   relayPin(): RelayPin
-  /** Permanent relay secret (KG_KEY); generates/stores on first use. */
-  kgKey(): Promise<string>
+  /** Permanent relay secret (YIC_KEY); generates/stores on first use. */
+  yicKey(): Promise<string>
   templateLoader?: RelayTemplateLoader
 }
 
@@ -107,6 +107,12 @@ export interface EngineTaskOptions {
   destination?: string
   /** F15: true when the engine created the clone placeholder directory. */
   createdPlaceholder?: boolean
+  /** D68: absolute https URL for a download task. */
+  url?: string
+  /** D70: local branch a fetched remote branch should be merged into. */
+  mergeInto?: string
+  /** D70: local ref to package when a branch maps to a differently-named remote branch. */
+  localRef?: string
 }
 
 /** Context handed to kind implementations. */

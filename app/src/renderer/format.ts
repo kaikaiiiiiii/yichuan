@@ -180,3 +180,21 @@ export function taskResultLabel(task: TaskRecord, now: number = Date.now()): str
   }
   return ''
 }
+
+/**
+ * Compact label for a remote URL (D73): strips credentials, scheme and `.git`
+ * so `http://user:pw@pi.local:3000/kaikai/hide-blog.git` reads as
+ * `pi.local:3000/kaikai/hide-blog`.
+ */
+export function remoteLabel(url: string): string {
+  const raw = (url ?? '').trim()
+  if (raw.length === 0) return ''
+  const scp = /^[^@/\s]+@([^:/\s]+):(.+)$/u.exec(raw)
+  if (scp && !raw.includes('://')) return `${scp[1]}/${scp[2]}`.replace(/\.git$/u, '')
+  try {
+    const parsed = new URL(raw)
+    return `${parsed.host}${parsed.pathname}`.replace(/\.git$/u, '').replace(/\/$/u, '')
+  } catch {
+    return raw.replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '').replace(/\.git$/u, '')
+  }
+}

@@ -6,13 +6,16 @@
  * auto-refresh handled by the service).
  */
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { GithubRepo } from '../../core/types'
 import { api } from '../api'
 import { formatRelativeTime } from '../format'
 import { useApp } from '../state'
 import { useNow } from '../useNow'
 import { ObjectIcon } from '../components/ObjectIcon'
+import { ContextMenu } from '../components/ContextMenu'
+import { CloneRepoDialog } from '../components/CloneRepoDialog'
+import { RemoteBranchesDialog } from '../components/RemoteBranchesDialog'
 
 function RefreshIcon({ spinning }: { spinning: boolean }) {
   return (
@@ -53,13 +56,18 @@ export function GithubReposScreen() {
 
   const repos = useMemo(() => {
     const needle = search.trim().toLowerCase()
+    // One letter matches the repository name only. Every fullName starts with
+    // the same account name, so matching fullName for a single letter returned
+    // the entire cached list.
+    const nameOnly = needle.length === 1
     const list = cache?.repos ?? []
     const filtered = needle
       ? list.filter(
           (repo) =>
             repo.name.toLowerCase().includes(needle) ||
-            repo.fullName.toLowerCase().includes(needle) ||
-            repo.defaultBranch?.toLowerCase().includes(needle)
+            (!nameOnly &&
+              (repo.fullName.toLowerCase().includes(needle) ||
+                Boolean(repo.defaultBranch?.toLowerCase().includes(needle))))
         )
       : list.slice()
     filtered.sort((a, b) => a.fullName.localeCompare(b.fullName, 'en'))
@@ -74,11 +82,16 @@ export function GithubReposScreen() {
     })
   }
 
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; repo: GithubRepo } | null>(null)
+  const [cloneTarget, setCloneTarget] = useState<GithubRepo | null>(null)
+  const [branchesTarget, setBranchesTarget] = useState<GithubRepo | null>(null)
+
   const refreshing = app.busy.has('刷新 GitHub 仓库')
   const fetchedLabel = cache ? `更新于 ${formatRelativeTime(cache.fetchedAt, now)}` : '尚未获取，点击刷新'
 
   return (
-    <section className="library library--github">
+    <section className="library library--github" ref={sectionRef}>
       <header className="library-head">
         <div>
           <h1 className="screen-title">Github 代码库</h1>
@@ -144,10 +157,50 @@ export function GithubReposScreen() {
               repo={repo}
               selected={selected === repo.fullName}
               onClick={() => app.openGithubRepo(repo.fullName)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                setMenu({ x: event.clientX, y: event.clientY, repo })
+              }}
             />
           ))}
         </div>
       )}
+
+      {menu ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          host={sectionRef.current}
+          onClose={() => setMenu(null)}
+          items={[
+            { icon: '⤓', label: '拉取到本地…', onSelect: () => setCloneTarget(menu.repo) },
+            { icon: '⋔', label: '查看远程所有分支…', onSelect: () => setBranchesTarget(menu.repo) }
+          ]}
+        />
+      ) : null}
+
+      {cloneTarget ? (
+        <CloneRepoDialog
+          owner={cloneTarget.owner}
+          repo={cloneTarget.name}
+          onClose={() => setCloneTarget(null)}
+          onCloned={(result) => {
+            setCloneTarget(null)
+            void app.reload()
+            if (result.object) app.openObject(result.object.id)
+            else if (result.task?.objectId) app.openObject(result.task.objectId)
+            else app.openTaskCenter()
+          }}
+        />
+      ) : null}
+
+      {branchesTarget ? (
+        <RemoteBranchesDialog
+          owner={branchesTarget.owner}
+          repo={branchesTarget.name}
+          onClose={() => setBranchesTarget(null)}
+        />
+      ) : null}
     </section>
   )
 }
@@ -155,17 +208,20 @@ export function GithubReposScreen() {
 function GithubRepoCard({
   repo,
   selected,
-  onClick
+  onClick,
+  onContextMenu
 }: {
   repo: GithubRepo
   selected: boolean
   onClick: () => void
+  onContextMenu: (event: React.MouseEvent) => void
 }) {
   return (
     <button
       type="button"
       className={`repo-folder repo-folder--repo repo-folder--github${selected ? ' is-selected' : ''}`}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       aria-pressed={selected}
       title={repo.htmlUrl}
     >

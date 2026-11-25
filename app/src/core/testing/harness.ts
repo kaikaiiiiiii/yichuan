@@ -4,7 +4,7 @@
  *
  * Composition (all real kernel code except the cloud boundaries):
  *
- *   createBighubService  → real config/index/task stores, engine, HTTP service
+ *   createYichuanService  → real config/index/task stores, engine, HTTP service
  *   fakeGithub           → GitHub REST; refs of registered repos come from real
  *                          local bare repositories (`git for-each-ref`)
  *   fakeGraph            → OneDrive AppFolder (upload sessions, Range, delete)
@@ -22,7 +22,7 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
-import type { BighubService } from '../api'
+import type { YichuanService } from '../api'
 import type { ConfigStore } from '../config/store'
 import { createConfigStore } from '../config/store'
 import { defaultConfig } from '../config/defaults'
@@ -31,7 +31,7 @@ import { generateRelayKey } from '../crypto/seal'
 import { canonicalGitUrl } from '../github/url'
 import type { AppPaths, Clock, CommandRunner, ExternalOpener, Logger, SecretBackend, SecretStore } from '../ports'
 import { MANIFEST_SCHEMA, RELAY_VERSION } from '../protocol'
-import { createBighubService } from '../services/bighubService'
+import { createYichuanService } from '../services/yichuanService'
 import { APP_VERSION, PERMISSION_ITEMS, SECRET_KEYS } from '../types'
 import type { AppConfig, TaskRecord } from '../types'
 import { createClock } from '../util/clock'
@@ -90,9 +90,9 @@ export interface E2eHarness {
   fakeGithub: FakeGithubServer
   fakeGraph: FakeGraphServer
   relayExecutor: LocalRelayExecutor
-  /** 32-byte base64 relay secret (`KG_KEY`). */
-  kgKey: string
-  service: BighubService
+  /** 32-byte base64 relay secret (`YIC_KEY`). */
+  yicKey: string
+  service: YichuanService
   /** Create a bare repo + working copy with one initial commit pushed. */
   makeLocalRepo(name: string): Promise<LocalRepo>
   /** Write a new file and commit it in the working copy; returns the new HEAD. */
@@ -152,7 +152,7 @@ async function gitRun(dir: string, args: string[]): Promise<string> {
 }
 
 export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise<E2eHarness> {
-  const temp = await createTempPaths({ prefix: 'bighub-e2e-', workspaceRoot: options.workspaceRoot })
+  const temp = await createTempPaths({ prefix: 'yichuan-e2e-', workspaceRoot: options.workspaceRoot })
   const relayScriptPath = path.join(temp.paths.relayTemplateDir, 'relay', 'main.mjs')
   try {
     await fs.access(relayScriptPath)
@@ -168,7 +168,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
   const logger = createLogger({ file: temp.paths.logFile, clock })
   const configStore = createConfigStore(temp.paths, clock)
   const secretStore = createSecretStore({ paths: { dataDir: temp.paths.dataDir }, backend: secretBackend, clock })
-  const kgKey = generateRelayKey()
+  const yicKey = generateRelayKey()
   const pat = options.pat ?? 'test-pat'
 
   const fakeGraph = await createFakeGraphServer()
@@ -192,7 +192,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
   relayExecutor = createLocalRelayExecutor({
     relayScriptPath,
     graphUrl: fakeGraph.url,
-    kgKey,
+    yicKey,
     githubRunState: fakeGithub.state
   })
 
@@ -202,7 +202,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
   const relayRepoResponse = await fetch(`${fakeGithub.url}/user/repos`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'bighub-relay', private: false, auto_init: true })
+    body: JSON.stringify({ name: 'yichuan-relay', private: false, auto_init: true })
   })
   if (!relayRepoResponse.ok) {
     throw new Error(`e2e harness: cannot create the fake relay repo (HTTP ${relayRepoResponse.status})`)
@@ -214,18 +214,28 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
   config.onedrive.account = { id: 'user1', displayName: 'Test User', email: 'tester@example.com' }
   config.onedrive.authorizedAt = clock.now()
   config.onedrive.scope = null
-  config.github.user = { login: 'tester', id: 1, name: 'Tester', avatarUrl: null }
-  config.relay = {
-    owner: 'tester',
-    repo: 'bighub-relay',
-    branch: 'main',
-    visibility: 'public',
-    version: RELAY_VERSION,
-    schema: MANIFEST_SCHEMA,
-    deployedAt: clock.now(),
-    deployedCommit: 'f'.repeat(40),
-    lastSelfCheck: null
-  }
+  const accountId = 'acc-test'
+  config.github.accounts = [
+    {
+      id: accountId,
+      label: 'tester',
+      user: { login: 'tester', id: 1, name: 'Tester', avatarUrl: null },
+      permissions: PERMISSION_ITEMS.map((item) => ({ item, covered: true, checkedAt: clock.now(), detail: null })),
+      autoRefreshRepos: false,
+      repoCache: null,
+      relay: {
+        branch: 'main',
+        visibility: 'public',
+        version: RELAY_VERSION,
+        schema: MANIFEST_SCHEMA,
+        deployedAt: clock.now(),
+        deployedCommit: 'f'.repeat(40),
+        lastSelfCheck: null
+      },
+      lastCheckedAt: clock.now()
+    }
+  ]
+  config.github.activeAccountId = accountId
   config.advanced = {
     ...config.advanced,
     pollIntervalMs: 200,
@@ -239,11 +249,11 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
     SECRET_KEYS.onedriveTokens,
     JSON.stringify({ accessToken: 'od-token', refreshToken: 'od-refresh', expiresAt: clock.now() + 3_600_000, scope: null })
   )
-  await secretStore.set(SECRET_KEYS.relayKey, kgKey)
-  for (const item of PERMISSION_ITEMS) await secretStore.set(SECRET_KEYS.patFor(item), pat)
+  await secretStore.set(SECRET_KEYS.relayKeyFor(accountId), yicKey)
+  for (const item of PERMISSION_ITEMS) await secretStore.set(SECRET_KEYS.patFor(accountId, item), pat)
 
   // --- service ------------------------------------------------------------
-  const service = await createBighubService({
+  const service = await createYichuanService({
     paths: temp.paths,
     clock,
     logger,
@@ -279,7 +289,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
   }
 
   const makeLocalRepo = async (name: string): Promise<LocalRepo> => {
-    const repoRoot = await fs.mkdtemp(path.join(os.tmpdir(), `bighub-repo-${name}-`))
+    const repoRoot = await fs.mkdtemp(path.join(os.tmpdir(), `yichuan-repo-${name}-`))
     repoRoots.push(repoRoot)
     const bare = path.join(repoRoot, `${name}.git`)
     const dir = path.join(repoRoot, `${name}-work`)
@@ -312,7 +322,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
 
   // --- helpers exposed to tests ------------------------------------------
   const seedPats = async (value: string = pat): Promise<void> => {
-    for (const item of PERMISSION_ITEMS) await secretStore.set(SECRET_KEYS.patFor(item), value)
+    for (const item of PERMISSION_ITEMS) await secretStore.set(SECRET_KEYS.patFor(accountId, item), value)
   }
 
   const waitForTask = async (taskId: string, timeoutMs = 90_000): Promise<TaskRecord> => {
@@ -365,7 +375,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
     fakeGithub,
     fakeGraph,
     relayExecutor,
-    kgKey,
+    yicKey,
     service,
     makeLocalRepo,
     makeCommit,

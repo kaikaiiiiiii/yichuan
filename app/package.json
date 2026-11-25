@@ -1,9 +1,9 @@
 {
-  "name": "bighub",
+  "name": "yichuan",
   "version": "0.1.0",
-  "description": "Bighub — git transfer relay over OneDrive and GitHub Actions",
+  "description": "Yichuan — git transfer relay over OneDrive and GitHub Actions",
   "main": "./out/main/index.js",
-  "author": "Bighub",
+  "author": "Yichuan",
   "license": "MIT",
   "private": true,
   "scripts": {
@@ -30,8 +30,8 @@
     "vite": "^7.3.8"
   },
   "build": {
-    "appId": "app.bighub.desktop",
-    "productName": "Bighub",
+    "appId": "app.yichuan.desktop",
+    "productName": "Yichuan",
     "directories": {
       "output": "release",
       "buildResources": "resources"

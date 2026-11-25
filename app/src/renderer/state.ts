@@ -60,6 +60,8 @@ export interface AppContextValue {
   openSettings(): void
   /** Open the "添加对象" dialog (sidebar + empty state entry). */
   openAddObject(): void
+  /** Switch the active GitHub account and reload (D66). */
+  switchAccount(id: string): Promise<void>
 }
 
 export const AppContext = createContext<AppContextValue | null>(null)

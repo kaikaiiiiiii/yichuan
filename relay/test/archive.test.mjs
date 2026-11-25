@@ -30,7 +30,7 @@ test('system tar is available', async () => {
 })
 
 test('createTar then extractTar preserves the tree byte for byte', async () => {
-  const root = tempDir('kg-archive-')
+  const root = tempDir('yic-archive-')
   try {
     const source = path.join(root, 'source')
     fs.mkdirSync(path.join(source, 'nested', 'deeper'), { recursive: true })
@@ -60,7 +60,7 @@ test('createTar then extractTar preserves the tree byte for byte', async () => {
 })
 
 test('listTar shows the package member layout', async () => {
-  const root = tempDir('kg-archive-')
+  const root = tempDir('yic-archive-')
   try {
     const source = path.join(root, 'pkg')
     fs.mkdirSync(path.join(source, 'payload'), { recursive: true })
@@ -79,7 +79,7 @@ test('listTar shows the package member layout', async () => {
 })
 
 test('the test helper packer and the relay extractor agree', async () => {
-  const root = tempDir('kg-archive-')
+  const root = tempDir('yic-archive-')
   try {
     const source = path.join(root, 'src')
     fs.mkdirSync(source, { recursive: true })

@@ -1,7 +1,7 @@
 /**
  * Hand-written GitHub REST client (BUILD §1: no octokit).
  *
- * Only the endpoints bighub needs (D11/D35/D37/D43/D45/D53):
+ * Only the endpoints yichuan needs (D11/D35/D37/D43/D45/D53):
  *   identity + scopes, owner repos, repos/refs, workflow dispatch + runs
  *   (incl. job list / log zip), Actions secrets, and a Git Data API file
  *   upsert used for relay injection.
@@ -9,7 +9,7 @@
  * Conventions:
  *  - `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`,
  *    `X-GitHub-Api-Version: 2022-11-28` (required for the dispatch run id, D53),
- *    `User-Agent: bighub/0.1`;
+ *    `User-Agent: yichuan/0.1`;
  *  - 30s timeout per request (`AbortSignal.timeout`);
  *  - GET only: up to 3 attempts with exponential backoff on 5xx/429 (D53/P3);
  *  - errors are mapped onto the shared taxonomy (errors.ts): auth / network /
@@ -19,7 +19,7 @@
  * server and never touch the network.
  */
 
-import { BighubError, classifyNetworkError, isBighubError } from '../errors'
+import { YichuanError, classifyNetworkError, isYichuanError } from '../errors'
 import type {
   CreateRepoInput,
   DispatchOptions,
@@ -41,7 +41,7 @@ import type {
 } from '../types'
 
 const DEFAULT_API_VERSION = '2022-11-28'
-const DEFAULT_USER_AGENT = 'bighub/0.1'
+const DEFAULT_USER_AGENT = 'yichuan/0.1'
 const REQUEST_TIMEOUT_MS = 30_000
 const RETRY_ATTEMPTS = 3
 const RETRY_BASE_DELAY_MS = 200
@@ -228,39 +228,48 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
     return headers
   }
 
-  const mapHttpError = (status: number, bodyText: string, headers: Headers, context: FetchContext): BighubError => {
+  const mapHttpError = (status: number, bodyText: string, headers: Headers, context: FetchContext): YichuanError => {
     const detail = errorDetail(status, bodyText)
     if (status === 401) {
-      return new BighubError('auth', 'GitHub 凭据无效或已过期，请重新录入 PAT。', {
+      return new YichuanError('auth', 'GitHub 凭据无效或已过期，请重新录入 PAT。', {
         action: 'reauthorize',
         detail
       })
     }
     if (status === 403) {
       if (isRateLimited(status, bodyText, headers)) {
-        return new BighubError('network', 'GitHub API 请求过于频繁，请稍后重试。', { detail })
+        return new YichuanError('network', 'GitHub API 请求过于频繁，请稍后重试。', { detail })
       }
-      return new BighubError('auth', 'GitHub 权限不足，请检查 PAT 的权限项。', { action: 'reauthorize', detail })
+      return new YichuanError('auth', 'GitHub 权限不足，请检查 PAT 的权限项。', { action: 'reauthorize', detail })
     }
     if (status === 404) {
       if (context === 'ref') {
-        return new BighubError('ref_not_found', '远端分支或引用不存在。', { detail })
+        return new YichuanError('ref_not_found', '远端分支或引用不存在。', { detail })
       }
       if (context === 'file') {
-        return new BighubError('target_not_found', '远端文件不存在。', { detail })
+        return new YichuanError('target_not_found', '远端文件不存在。', { detail })
       }
-      return new BighubError('target_not_found', 'GitHub 仓库或对象不存在。', { action: 'check_target', detail })
+      return new YichuanError('target_not_found', 'GitHub 仓库或对象不存在。', { action: 'check_target', detail })
+    }
+    if (status === 409) {
+      // A brand-new repo has no commits, so *reading* a ref returns
+      // 409 "Git Repository is empty." That is "no ref yet", not a failure —
+      // the relay deploy creates the repo and pushes the first commit (D64).
+      if (context === 'ref' && /repository is empty/i.test(bodyText)) {
+        return new YichuanError('ref_not_found', '仓库还没有任何提交。', { detail })
+      }
+      return new YichuanError('invalid_request', 'GitHub 报告了状态冲突，请重试。', { detail })
     }
     if (status === 422) {
-      return new BighubError('invalid_request', 'GitHub 拒绝了这次请求（参数不合法或对象已存在）。', { detail })
+      return new YichuanError('invalid_request', 'GitHub 拒绝了这次请求（参数不合法或对象已存在）。', { detail })
     }
     if (status === 429) {
-      return new BighubError('network', 'GitHub API 请求过于频繁，请稍后重试。', { detail })
+      return new YichuanError('network', 'GitHub API 请求过于频繁，请稍后重试。', { detail })
     }
     if (status >= 500) {
-      return new BighubError('internal', 'GitHub 服务暂时不可用，请稍后重试。', { detail })
+      return new YichuanError('internal', 'GitHub 服务暂时不可用，请稍后重试。', { detail })
     }
-    return new BighubError('internal', 'GitHub API 调用失败。', { detail })
+    return new YichuanError('internal', 'GitHub API 调用失败。', { detail })
   }
 
   const send = async (pathOrUrl: string, requestOptions: RequestOptions = {}): Promise<Response> => {
@@ -286,7 +295,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
         }
         throw mapHttpError(response.status, text, response.headers, requestOptions.context ?? 'none')
       } catch (err) {
-        if (isBighubError(err)) throw err
+        if (isYichuanError(err)) throw err
         lastError = err
         if (attempt < attempts - 1) {
           await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
@@ -361,7 +370,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
       const object = asRecord(record?.object)
       return asString(object?.sha)
     } catch (err) {
-      if (isBighubError(err) && (err.errorClass === 'ref_not_found' || err.errorClass === 'target_not_found')) return null
+      if (isYichuanError(err) && (err.errorClass === 'ref_not_found' || err.errorClass === 'target_not_found')) return null
       throw err
     }
   }
@@ -519,7 +528,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
     async putRepoSecret(owner: string, repo: string, name: string, sealedBase64: string): Promise<void> {
       const publicKey = await getRepoSecretPublicKey(owner, repo)
       if (publicKey.keyId.length === 0 || publicKey.key.length === 0) {
-        throw new BighubError('internal', 'GitHub 未返回仓库公钥，无法写入 secret。', {
+        throw new YichuanError('internal', 'GitHub 未返回仓库公钥，无法写入 secret。', {
           detail: 'public-key response missing key_id/key'
         })
       }
@@ -538,12 +547,39 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
       repo: string,
       branch: string,
       files: RepoFile[],
-      message: string
+      message: string,
+      options?: { replace?: boolean }
     ): Promise<{ commitSha: string }> {
       const repoPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
-      const parentSha = await getRef(owner, repo, branch)
+      let parentSha = await getRef(owner, repo, branch)
+      if (parentSha === null) {
+        // A repository with zero commits rejects every Git Data API write with
+        // 409 "Git Repository is empty." — including blob creation. The only way
+        // in is the Contents API, which creates the first commit and the branch.
+        // That bootstrap file is dropped again by the replace tree below.
+        try {
+          await send(`${repoPath}/contents/.yichuan-bootstrap`, {
+            method: 'PUT',
+            body: { message: 'yichuan: initialize repository', content: Buffer.from('yichuan\n', 'utf8').toString('base64') },
+            context: 'repo'
+          })
+        } catch (err) {
+          if (isYichuanError(err)) throw err
+          throw new YichuanError('internal', '空仓库初始化失败。', {
+            action: 'retry',
+            detail: err instanceof Error ? err.message : String(err)
+          })
+        }
+        parentSha = await getRef(owner, repo, branch)
+        if (parentSha === null) {
+          throw new YichuanError('internal', '空仓库初始化失败：第一个提交没有创建成功。', {
+            action: 'retry',
+            detail: `no ref for refs/heads/${branch} after bootstrap`
+          })
+        }
+      }
       let baseTree: string | null = null
-      if (parentSha !== null) {
+      if (options?.replace !== true) {
         const { body } = await json(`${repoPath}/git/commits/${parentSha}`, { context: 'ref' })
         const commit = asRecord(body)
         const tree = asRecord(commit?.tree)
@@ -559,7 +595,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
         })
         const blob = asRecord(blobResponse.body)
         const blobSha = asString(blob?.sha)
-        if (!blobSha) throw new BighubError('internal', '上传文件内容失败。', { detail: `blob missing sha for ${file.path}` })
+        if (!blobSha) throw new YichuanError('internal', '上传文件内容失败。', { detail: `blob missing sha for ${file.path}` })
         treeEntries.push({
           path: file.path,
           mode: file.mode ?? '100644',
@@ -572,7 +608,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
       const treeResponse = await json(`${repoPath}/git/trees`, { method: 'POST', body: treeBody, context: 'repo' })
       const treeRecord = asRecord(treeResponse.body)
       const treeSha = asString(treeRecord?.sha)
-      if (!treeSha) throw new BighubError('internal', '创建目录树失败。', { detail: 'tree missing sha' })
+      if (!treeSha) throw new YichuanError('internal', '创建目录树失败。', { detail: 'tree missing sha' })
 
       const commitResponse = await json(`${repoPath}/git/commits`, {
         method: 'POST',
@@ -581,7 +617,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
       })
       const commitRecord = asRecord(commitResponse.body)
       const commitSha = asString(commitRecord?.sha)
-      if (!commitSha) throw new BighubError('internal', '创建提交失败。', { detail: 'commit missing sha' })
+      if (!commitSha) throw new YichuanError('internal', '创建提交失败。', { detail: 'commit missing sha' })
 
       if (parentSha !== null) {
         await send(`${repoPath}/git/refs/${encodeURIComponent(normaliseRef(branch))}`, {
@@ -614,7 +650,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
         const response = await json(url, { context: 'file' })
         body = response.body
       } catch (err) {
-        if (isBighubError(err) && (err.errorClass === 'target_not_found' || err.errorClass === 'ref_not_found')) return null
+        if (isYichuanError(err) && (err.errorClass === 'target_not_found' || err.errorClass === 'ref_not_found')) return null
         throw err
       }
       const record = asRecord(body)

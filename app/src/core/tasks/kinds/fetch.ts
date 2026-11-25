@@ -10,7 +10,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { ObjectRecord } from '../../types'
-import { BighubError } from '../../errors'
+import { YichuanError } from '../../errors'
 import { PKG_BUNDLE, odOutPath } from '../../protocol'
 import { newObjectId } from '../../util/ids'
 import type { ApplyOutcome, KindContext, ResultPackage, TaskPlan } from '../types'
@@ -31,7 +31,7 @@ import {
 export async function prepareFetch(ctx: KindContext, task: TaskRecord): Promise<TaskPlan> {
   const object = task.objectId ? ctx.deps.index.get(task.objectId) : undefined
   let target = task.target
-  if (!target) throw new BighubError('invalid_request', '拉取目标缺失，请检查对象或目标地址。', { action: 'check_target' })
+  if (!target) throw new YichuanError('invalid_request', '拉取目标缺失，请检查对象或目标地址。', { action: 'check_target' })
   let ref = fullRef(target.ref) ?? target.ref
   let targetPatch: Partial<TaskRecord> | undefined
   if (ref === 'HEAD' || target.ref === '') {
@@ -40,6 +40,14 @@ export async function prepareFetch(ctx: KindContext, task: TaskRecord): Promise<
     target = { ...target, ref }
     targetPatch = { target }
   }
+
+  // A clone may ask for several branches at once (context menu → 克隆所有分支):
+  // the relay bundles every requested head, the apply step maps them all to
+  // refs/remotes/origin/*.
+  const requestedRefs = Array.isArray(optionsOf(task).refs)
+    ? (optionsOf(task).refs as unknown[]).map((entry) => fullRef(String(entry))).filter((entry): entry is string => entry !== null)
+    : []
+  const refs = requestedRefs.length > 0 ? requestedRefs : [ref]
 
   const base = object?.bases[ref] ?? null
   // D3: public repos work anonymously; a missing pull PAT is not an error here.
@@ -56,7 +64,7 @@ export async function prepareFetch(ctx: KindContext, task: TaskRecord): Promise<
     odIn: null,
     odOut: odOutPath(task.id),
     author: null,
-    options: { refs: [ref] }
+    options: { refs }
   })
   await attachOdToken(ctx, manifest)
 
@@ -136,6 +144,10 @@ async function applyClone(
       }
     }
 
+    // D70: record the explicit mapping so the branch counts as tracked and can
+    // take part in later syncs.
+    await ctx.deps.git.setUpstream(destination, branch).catch(() => undefined)
+
     const headSha = (await ctx.deps.git.headSha(destination).catch(() => null)) ?? sha
     const bases = headSha ? { [ref]: headSha } : {}
     const creating = !task.objectId
@@ -211,8 +223,10 @@ export async function applyFetch(ctx: KindContext, task: TaskRecord, result: Res
   const bases = remoteSha ? { ...object.bases, [ref]: remoteSha } : { ...object.bases }
 
   // D52: current branch behaves like `git pull` (fetch + merge); others only
-  // move the remote-tracking ref.
-  if (object.currentBranch && object.currentBranch === branch) {
+  // move the remote-tracking ref. D70: a mapped branch merges into its local
+  // branch even when the remote branch is named differently.
+  const mergeInto = optionsOf(task).mergeInto ?? branch
+  if (object.currentBranch && object.currentBranch === mergeInto) {
     const merge = await ctx.deps.git.merge(object.path, `refs/remotes/origin/${branch}`).catch((error) => ({
       code: 1,
       stdout: '',

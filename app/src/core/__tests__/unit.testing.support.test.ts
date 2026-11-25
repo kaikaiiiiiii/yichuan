@@ -21,7 +21,7 @@ import {
 import { createTempPaths } from '../testing/tempPaths'
 
 test('temp paths: full AppPaths, log dir and recursive cleanup', async () => {
-  const temp = await createTempPaths('bighub-unit-')
+  const temp = await createTempPaths('yichuan-unit-')
   try {
     const paths: AppPaths = temp.paths
     assert.equal(paths.dataDir, temp.root)
@@ -110,10 +110,10 @@ test('memory secret store: get/set/remove/keys', async () => {
   const store = createMemorySecretStore()
   assert.equal(await store.get('github.pat.repo.push'), null)
   await store.set('github.pat.repo.push', 'test-pat')
-  await store.set('relay.kgKey', 'kg-key')
+  await store.set('relay.yicKey', 'yic-key')
   assert.equal(await store.get('github.pat.repo.push'), 'test-pat')
-  assert.deepEqual((await store.keys()).sort(), ['github.pat.repo.push', 'relay.kgKey'])
-  await store.remove('relay.kgKey')
-  assert.equal(await store.get('relay.kgKey'), null)
+  assert.deepEqual((await store.keys()).sort(), ['github.pat.repo.push', 'relay.yicKey'])
+  await store.remove('relay.yicKey')
+  assert.equal(await store.get('relay.yicKey'), null)
   assert.deepEqual(await store.keys(), ['github.pat.repo.push'])
 })

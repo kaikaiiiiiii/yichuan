@@ -54,7 +54,7 @@ test('e2e push: incremental bundle is pushed by the real relay and reconciled to
     assert.ok(output, 'no relay execution result recorded')
     assert.equal(output.code, 0, `relay exited ${String(output.code)}: ${output.stderr}`)
     const combined = `${output.stdout}\n${output.stderr}`
-    assert.equal(combined.includes(h.kgKey), false, 'KG_KEY leaked into relay output')
+    assert.equal(combined.includes(h.yicKey), false, 'YIC_KEY leaked into relay output')
     assert.equal(combined.includes('test-pat'), false, 'PAT leaked into relay output')
     assert.equal(combined.includes('od-token'), false, 'OD token leaked into relay output')
     assert.equal(combined.includes(repo.dir), false, 'local path leaked into relay output')
@@ -73,7 +73,7 @@ test('e2e push: incremental bundle is pushed by the real relay and reconciled to
     assert.equal(h.fakeGithub.registrations.length, 1)
     const registration = h.fakeGithub.registrations[0]
     assert.ok(registration)
-    assert.equal(registration.workflowFile, 'kg.yml')
+    assert.equal(registration.workflowFile, 'yic.yml')
     const manifest = JSON.parse(registration.manifestJson ?? '{}') as {
       kind: string
       base: string | null

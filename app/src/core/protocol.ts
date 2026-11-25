@@ -2,7 +2,7 @@
  * The APP ↔ relay wire protocol (RELAY.md §3/§6).
  *
  * Both sides must agree byte-for-byte on:
- *  - the shape of `KG_TASK` (a TaskManifest serialized as JSON),
+ *  - the shape of `YIC_TASK` (a TaskManifest serialized as JSON),
  *  - the layout of a package (a tar file),
  *  - the shape of `status.json` inside a downlink result package,
  *  - the sealed-credential envelope (`crypto.seal`, RELAY.md §5).
@@ -20,7 +20,7 @@ import { RELAY_KINDS, ERROR_CLASSES } from './types'
 export const MANIFEST_SCHEMA = 1
 
 /** Template version injected into the relay repo; baked into relay/relay/version.mjs. */
-export const RELAY_VERSION = 1
+export const RELAY_VERSION = 2
 
 /** Permanent secret in the relay repo (D14). 32 bytes, base64. */
 export const RELAY_KEY_BYTES = 32
@@ -74,10 +74,12 @@ export interface ManifestOptions {
   created_at?: string
   /** fetch/export: restrict to a set of refs (optional, default = target.ref). */
   refs?: string[]
+  /** download: absolute https URL the relay fetches (D68). */
+  url?: string
 }
 
 /**
- * `KG_TASK` — the single `workflow_dispatch` input (D53/RELAY.md §2).
+ * `YIC_TASK` — the single `workflow_dispatch` input (D53/RELAY.md §2).
  * It is the complete, self-contained description of one task (D33): the relay
  * needs nothing else to run it.
  */

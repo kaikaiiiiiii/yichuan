@@ -1,8 +1,8 @@
 {
-  "name": "bighub-workspace",
+  "name": "yichuan-workspace",
   "version": "0.1.0",
   "private": true,
-  "description": "Bighub — git transfer relay over OneDrive and GitHub Actions",
+  "description": "Yichuan — git transfer relay over OneDrive and GitHub Actions",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -15,6 +15,6 @@
     "test:relay": "npm --prefix app run test:relay",
     "test:all": "npm --prefix app run test:all",
     "dist": "npm --prefix app run dist",
-    "gui": "bighub.bat"
+    "gui": "yichuan.bat"
   }
 }

@@ -1,7 +1,7 @@
 /**
  * Application paths (BUILD.md §1 / IMPLEMENTATION.md §2).
  *
- * Everything persistent lives under `%APPDATA%/Bighub`:
+ * Everything persistent lives under `%APPDATA%/Yichuan`:
  *
  *   config.json  index.json  tasks.json  secrets.json  service.json
  *   logs/app.jsonl
@@ -31,7 +31,7 @@ export function ensureDir(dir: string): void {
 }
 
 export function createAppPaths(app: App): MainAppPaths {
-  const dataDir = path.join(app.getPath('appData'), 'Bighub')
+  const dataDir = path.join(app.getPath('appData'), 'Yichuan')
   const logDir = path.join(dataDir, 'logs')
   const packagesDir = path.join(dataDir, 'packages')
   return {

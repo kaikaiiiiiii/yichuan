@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { test } from 'node:test'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import { createGithubClient } from '../github/client'
 import { sealBox } from '../github/sodium'
 import { canonicalGitUrl, hostOf, parseGithubRemote, parseRepoSlug } from '../github/url'
@@ -62,6 +62,8 @@ interface FakeState {
   dispatches: Array<{ workflow: string; body: Record<string, unknown> }>
   repoPages: number[]
   counter: number
+  /** Simulates a freshly created repo: ref reads answer 409. */
+  emptyRepo: boolean
   secretKeyPair: { publicKey: string }
 }
 
@@ -74,8 +76,8 @@ const RUN_JSON = {
   updated_at: '2026-11-20T10:05:00Z',
   run_started_at: '2026-11-20T10:01:00Z',
   event: 'workflow_dispatch',
-  name: 'kg',
-  display_title: 'bighub task'
+  name: 'yic',
+  display_title: 'yichuan task'
 }
 
 const JOB_JSON = {
@@ -129,6 +131,7 @@ function startFakeGithub(): Promise<{ base: string; state: FakeState; close: () 
     dispatches: [],
     repoPages: [],
     counter: 0,
+    emptyRepo: false,
     secretKeyPair: {
       // Fixed X25519 public key (from the crypto test vector) — the fake never
       // decrypts, it only checks the client sends a plausible sealed value.
@@ -240,6 +243,10 @@ function startFakeGithub(): Promise<{ base: string; state: FakeState; close: () 
         const refName = decodeURIComponent(rest[2] ?? '')
         const sha = state.refs.get(refName)
         if (sha === undefined) {
+          if (state.emptyRepo) {
+            jsonResponse(response, 409, { message: 'Git Repository is empty.' })
+            return
+          }
           jsonResponse(response, 404, { message: 'Not Found' })
           return
         }
@@ -346,6 +353,19 @@ function startFakeGithub(): Promise<{ base: string; state: FakeState; close: () 
       }
 
       // --- contents -----------------------------------------------------
+      if (rest[0] === 'contents' && method === 'PUT') {
+        // The only way to make the first commit in an empty repo.
+        const filePath = rest.slice(1).map((segment) => decodeURIComponent(segment)).join('/')
+        const body = (parsedBody ?? {}) as Record<string, unknown>
+        state.files.set(filePath, Buffer.from(String(body.content ?? ''), 'base64'))
+        const branch = typeof body.branch === 'string' && body.branch.length > 0 ? body.branch : 'main'
+        const sha = 'commit-' + String(++state.counter)
+        state.refs.set('heads/' + branch, sha)
+        state.commits.set(sha, { tree: 'tree-bootstrap', parents: [], message: String(body.message ?? '') })
+        state.emptyRepo = false
+        jsonResponse(response, 201, { commit: { sha }, content: { path: filePath } })
+        return
+      }
       if (rest[0] === 'contents' && method === 'GET') {
         const filePath = rest.slice(1).map((segment) => decodeURIComponent(segment)).join('/')
         if (filePath.length === 0) {
@@ -440,17 +460,17 @@ test('github client: error taxonomy (401 / 404 / 403 rate limit / 422)', async (
   t.after(() => fake.close())
 
   await assert.rejects(() => clientFor(fake.base, 'bad').getAuthenticatedUser(), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'auth')
     return true
   })
   await assert.rejects(() => clientFor(fake.base).getRepo('octocat', 'missing'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'target_not_found')
     return true
   })
   await assert.rejects(() => clientFor(fake.base).getRepo('ratelimited', 'x'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'network')
     assert.match(err.message, /频繁|rate/iu)
     return true
@@ -458,7 +478,7 @@ test('github client: error taxonomy (401 / 404 / 403 rate limit / 422)', async (
   await assert.rejects(
     () => clientFor(fake.base).createRepo({ name: 'taken', private: false }),
     (err: unknown) => {
-      assert.ok(err instanceof BighubError)
+      assert.ok(err instanceof YichuanError)
       assert.equal(err.errorClass, 'invalid_request')
       return true
     }
@@ -491,7 +511,7 @@ test('github client: refs list/get/delete and dispatch with run id', async (t) =
   assert.equal(await client.getRef('o', 'r', 'nope'), null)
 
   const dispatch = await client.dispatchWorkflow('o', 'r', {
-    workflowFile: 'kg.yml',
+    workflowFile: 'yic.yml',
     inputs: { task: '{}' },
     expectedRef: 'refs/heads/main'
   })
@@ -506,7 +526,7 @@ test('github client: refs list/get/delete and dispatch with run id', async (t) =
   await client.deleteRef('o', 'r', 'refs/heads/main')
   assert.equal(fake.state.refs.has('heads/main'), false)
   await assert.rejects(() => client.deleteRef('o', 'r', 'refs/heads/main'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'ref_not_found')
     return true
   })
@@ -528,8 +548,8 @@ test('github client: workflow runs / jobs / log zip', async (t) => {
     updatedAt: Date.UTC(2026, 10, 20, 10, 5, 0),
     runStartedAt: Date.UTC(2026, 10, 20, 10, 1, 0),
     event: 'workflow_dispatch',
-    name: 'kg',
-    displayTitle: 'bighub task'
+    name: 'yic',
+    displayTitle: 'yichuan task'
   })
 
   const run = await client.getWorkflowRun('o', 'r', 42)
@@ -554,9 +574,9 @@ test('github client: repo secret public key + sealed secret write', async (t) =>
   assert.equal(publicKey.key, fake.state.secretKeyPair.publicKey)
 
   const sealed = sealBox(publicKey.key, 'relay-key-material')
-  await client.putRepoSecret('o', 'r', 'KG_KEY', sealed)
+  await client.putRepoSecret('o', 'r', 'YIC_KEY', sealed)
   assert.equal(fake.state.secretWrites.length, 1)
-  assert.equal(fake.state.secretWrites[0]?.name, 'KG_KEY')
+  assert.equal(fake.state.secretWrites[0]?.name, 'YIC_KEY')
   assert.equal(fake.state.secretWrites[0]?.body.key_id, 'kid-1')
   assert.equal(fake.state.secretWrites[0]?.body.encrypted_value, sealed)
 })
@@ -567,29 +587,31 @@ test('github client: upsertFiles creates the ref on an empty repo and updates it
   const client = clientFor(fake.base)
 
   const files = [
-    { path: '.github/workflows/kg.yml', content: 'name: kg\n' },
+    { path: '.github/workflows/yic.yml', content: 'name: yic\n' },
     { path: 'relay/main.mjs', content: Buffer.from('export const x = 1\n'), mode: '100755' as const }
   ]
-  const first = await client.upsertFiles('o', 'r', 'main', files, 'bighub relay v3')
-  assert.equal(first.commitSha, 'commit-4')
+  const first = await client.upsertFiles('o', 'r', 'main', files, 'yichuan relay v3')
+  assert.equal(first.commitSha, 'commit-5', 'bootstrap → 2 blobs → tree → commit')
 
   const firstTree = [...fake.state.trees.values()][0] as { base_tree?: string; tree: Array<{ path: string; mode: string }> }
-  assert.equal(firstTree.base_tree, undefined, 'empty repo: root tree')
-  assert.equal(firstTree.tree[0]?.path, '.github/workflows/kg.yml')
+  assert.equal(firstTree.base_tree, 'tree-bootstrap', 'the bootstrap commit supplies the base tree')
+  assert.equal(firstTree.tree[0]?.path, '.github/workflows/yic.yml')
   assert.equal(firstTree.tree[1]?.mode, '100755')
-  assert.equal(fake.state.refs.get('heads/main'), 'commit-4')
-  const firstCommit = fake.state.commits.get('commit-4')
-  assert.deepEqual(firstCommit?.parents, [])
-  assert.equal(firstCommit?.message, 'bighub relay v3')
-  const blob = fake.state.blobs.get('blob-1')
-  assert.equal(blob?.toString('utf8'), 'name: kg\n')
+  assert.equal(fake.state.refs.get('heads/main'), 'commit-5')
+  const firstCommit = fake.state.commits.get('commit-5')
+  // An empty repo first gets a bootstrap commit through the Contents API; the
+  // template commit sits on top of it and drops the bootstrap file.
+  assert.deepEqual(firstCommit?.parents, ['commit-1'])
+  assert.equal(firstCommit?.message, 'yichuan relay v3')
+  const blob = fake.state.blobs.get('blob-2')
+  assert.equal(blob?.toString('utf8'), 'name: yic\n')
 
   // Second upsert: branch exists → commit parent + base_tree + PATCH ref.
-  const second = await client.upsertFiles('o', 'r', 'main', [{ path: 'relay/version.mjs', content: 'v4' }], 'bighub relay v4')
-  assert.equal(second.commitSha, 'commit-7')
-  assert.equal(fake.state.refs.get('heads/main'), 'commit-7')
-  const secondCommit = fake.state.commits.get('commit-7')
-  assert.deepEqual(secondCommit?.parents, ['commit-4'])
+  const second = await client.upsertFiles('o', 'r', 'main', [{ path: 'relay/version.mjs', content: 'v4' }], 'yichuan relay v4')
+  assert.equal(second.commitSha, 'commit-8')
+  assert.equal(fake.state.refs.get('heads/main'), 'commit-8')
+  const secondCommit = fake.state.commits.get('commit-8')
+  assert.deepEqual(secondCommit?.parents, ['commit-5'])
   const secondTrees = [...fake.state.trees.values()] as Array<{ base_tree?: string }>
   assert.equal(secondTrees[1]?.base_tree, firstCommit?.tree)
 })
@@ -605,4 +627,38 @@ test('github client: getFile returns content, null for 404 and directories', asy
   assert.equal(file?.content.toString('utf8'), 'export const RELAY_VERSION = 3\n')
   assert.equal(await client.getFile('o', 'r', 'relay/nope.mjs'), null)
   assert.equal(await client.getFile('o', 'r', ''), null)
+})
+
+test('github client: a freshly created empty repo answers 409 on ref reads and still accepts the first push', async (t) => {
+  const fake = await startFakeGithub()
+  t.after(() => fake.close())
+  // GitHub returns 409 "Git Repository is empty." until the first commit lands.
+  fake.state.emptyRepo = true
+  const client = clientFor(fake.base)
+
+  const result = await client.upsertFiles(
+    'o',
+    'r',
+    'main',
+    [{ path: 'relay/main.mjs', content: 'export const x = 1\n' }],
+    'yichuan relay v1'
+  )
+  assert.match(result.commitSha, /^commit-\d+$/u)
+  assert.ok(fake.state.files.has('.yichuan-bootstrap'), 'the empty repo is bootstrapped through the Contents API')
+  assert.equal(
+    fake.state.refs.get('heads/main'),
+    result.commitSha,
+    'the branch ends up on the template commit, not the bootstrap one'
+  )
+})
+
+test('github client: replace mode sends no base_tree, so a bootstrap file cannot survive', async (t) => {
+  const fake = await startFakeGithub()
+  t.after(() => fake.close())
+  fake.state.emptyRepo = true
+  const client = clientFor(fake.base)
+
+  await client.upsertFiles('o', 'r', 'main', [{ path: 'relay/main.mjs', content: 'x' }], 'relay', { replace: true })
+  const tree = [...fake.state.trees.values()][0] as { base_tree?: string }
+  assert.equal(tree.base_tree, undefined, 'replace mode rebuilds the tree from scratch (D64)')
 })

@@ -4,7 +4,7 @@
  * Closing the window means "minimize to tray": the close event is intercepted
  * and the window is hidden while the service keeps running. Only a real quit
  * (tray → 退出 / app.quit) is allowed through, which is what `isQuitting`
- * reports. `startHidden` is reserved for `--minimized` (D26: `kg` launches the
+ * reports. `startHidden` is reserved for `--minimized` (D26: `yic` launches the
  * APP without stealing focus).
  */
 
@@ -31,7 +31,7 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
     height: 780,
     minWidth: 940,
     minHeight: 620,
-    title: 'Bighub',
+    title: '驿传',
     show: false,
     backgroundColor: '#f6f7f9',
     ...(iconPath ? { icon: iconPath } : {}),

@@ -69,10 +69,10 @@ test('a logger only emits the permitted fields on stdout', () => {
   })
   const lines = stdout.trim().split('\n')
   assert.equal(lines.length, 4)
-  assert.equal(lines[0], 'kg txn=20261120T080000-abcdef kind=fetch event=start')
-  assert.equal(lines[1], 'kg txn=20261120T080000-abcdef kind=fetch event=done bytes=1234 ms=56')
-  assert.equal(lines[2], 'kg txn=20261120T080000-abcdef kind=fetch event=fail ms=7 error_class=auth')
-  assert.equal(lines[3], 'kg txn=20261120T080000-abcdef kind=fetch event=event')
+  assert.equal(lines[0], 'yic txn=20261120T080000-abcdef kind=fetch event=start')
+  assert.equal(lines[1], 'yic txn=20261120T080000-abcdef kind=fetch event=done bytes=1234 ms=56')
+  assert.equal(lines[2], 'yic txn=20261120T080000-abcdef kind=fetch event=fail ms=7 error_class=auth')
+  assert.equal(lines[3], 'yic txn=20261120T080000-abcdef kind=fetch event=event')
   assert.equal(stdout.includes('graph-token'), false)
   assert.equal(stdout.includes('/tmp/secret'), false)
 
@@ -84,7 +84,7 @@ test('a logger only emits the permitted fields on stdout', () => {
 test('logger sanitises hostile txn/kind values instead of printing them', () => {
   const log = createLogger({ txn: 'diag: /home/user/leak', kind: 'push https://x' })
   const { stdout } = captureStdout(() => log.event('start'))
-  assert.equal(stdout.trim(), 'kg txn=unknown kind=unknown event=start')
+  assert.equal(stdout.trim(), 'yic txn=unknown kind=unknown event=start')
 })
 
 test('classifyError maps git/Graph failures onto relay classes', () => {
@@ -106,14 +106,14 @@ test('classifyError maps git/Graph failures onto relay classes', () => {
   assert.equal(classifyError(null), 'internal')
 })
 
-test('main exits non-zero with a clear message when KG_TASK is missing', async () => {
+test('main exits non-zero with a clear message when YIC_TASK is missing', async () => {
   const result = await runRelay({ omitTask: true, key: undefined, graphBase: undefined })
   assert.notEqual(result.code, 0)
   assert.equal(result.code, 2)
-  assert.match(result.stderr, /KG_TASK is required/)
+  assert.match(result.stderr, /YIC_TASK is required/)
 })
 
-test('main exits non-zero on invalid KG_TASK JSON without echoing it', async () => {
+test('main exits non-zero on invalid YIC_TASK JSON without echoing it', async () => {
   const result = await runRelay({ task: '{"schema":1,"txn":"x"', key: 'not-a-key' })
   assert.equal(result.code, 2)
   assert.match(result.stderr, /not valid JSON/)

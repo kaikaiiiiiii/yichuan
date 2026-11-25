@@ -37,7 +37,7 @@ function downlinkTask({ key, kind, target, credential = null }) {
 }
 
 test('successful downlink run prints only the permitted log line', async (t) => {
-  const root = tempDir('kg-log-clean-')
+  const root = tempDir('yic-log-clean-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -66,7 +66,7 @@ test('successful downlink run prints only the permitted log line', async (t) => 
 })
 
 test('failed uplink run prints only the class and never writes OD', async (t) => {
-  const root = tempDir('kg-log-fail-')
+  const root = tempDir('yic-log-fail-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()

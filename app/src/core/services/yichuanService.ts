@@ -1,0 +1,2462 @@
+/**
+ * `YichuanService` implementation — the single state owner (BUILD.md §1).
+ *
+ * It wires the platform adapters and the task engine together, owns the event
+ * bus, the AppSnapshot projection and the loopback HTTP server. Everything in
+ * here is Electron-free: `main/` constructs one instance, `node --test` can
+ * construct another over temp dirs and fakes.
+ */
+
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { createHash, randomBytes } from 'node:crypto'
+import type {
+  AddDroppedResult,
+  AddDirRequest,
+  AddDirectoryRequest,
+  AddRepoRequest,
+  YichuanService,
+  CloneRequest,
+  CredentialStatusView,
+  ExportLogsResult,
+  LocalServiceInfo,
+  OnedriveAuthResult,
+  ProbeResponse,
+  PublishDirectoryRequest,
+  PublishDirectoryResult,
+  RemoteBranchView,
+  SettingsView,
+  TaskListFilter,
+} from '../api'
+import type {
+  AppPaths,
+  ArchiveTool,
+  Clock,
+  CommandRunner,
+  ExternalOpener,
+  GitPort,
+  GithubApi,
+  GithubClientFactory,
+  GraphClient,
+  Logger,
+  ObjectIndex,
+  OAuthClient,
+  ODTokens,
+  PatManager,
+  RelayDeployer,
+  SecretBackend,
+  SecretStore,
+  TaskStore
+} from '../ports'
+import type {
+  AccountView,
+  AppConfig,
+  AppSnapshot,
+  BranchStatus,
+  CreateTaskRequest,
+  DoctorReport,
+  DoctorSection,
+  GithubAccount,
+  GithubRepo,
+  GithubRepoCache,
+  ObjectRecord,
+  PermissionItem,
+  PermissionReport,
+  ProbeResult,
+  PublishTarget,
+  RelaySummary,
+  RemoteView,
+  ScanCandidate,
+  SelfCheckResult,
+  ServiceEvent,
+  SettingsPatch,
+  TaskRecord
+} from '../types'
+import {
+  APP_VERSION,
+  PERMISSION_ITEMS,
+  PERMISSION_META,
+  SECRET_KEYS,
+  SERVICE_SCHEMA
+} from '../types'
+import type { RelayStatus } from '../protocol'
+import type { ObjectTransport, TransportMode } from '../types'
+import { YichuanError, describeErrorForLog, isYichuanError, notConfigured, toYichuanError } from '../errors'
+import { ensureDir, readJsonStrict, writeJsonAtomic } from '../util/json'
+import { createGit } from '../util/git'
+import { createArchiveTool } from '../util/archive'
+import { newObjectId } from '../util/ids'
+import { createConfigStore } from '../config/store'
+import { BUILTIN_OD_CLIENT_ID } from '../config/builtin'
+import { createSecretStore } from '../credentials/secretStore'
+import { createPatManager } from '../credentials/patManager'
+import { createAccountId, LEGACY_ACCOUNT_ID } from '../credentials/accountId'
+import { migrateLegacySecrets } from '../credentials/legacyMigration'
+import { createGithubClient } from '../github/client'
+import { canonicalGitUrl, parseGithubRemote } from '../github/url'
+import { createOAuthClient } from '../onedrive/oauth'
+import { createLoopbackAuthFlow } from '../onedrive/loopback'
+import { createGraphClient } from '../onedrive/graph'
+import { createTemplateLoader } from '../relaydeploy/template'
+import { createRelayDeployer, RELAY_REPO_NAME } from '../relaydeploy/deployer'
+import { defaultAccount } from '../config/defaults'
+import { createObjectIndex } from '../objects/store'
+import { scanWorkspace } from '../objects/scanner'
+import { computeBranchStatuses, deriveBadge, inspectRepo, refShortName, sanitizeRemoteUrl } from '../objects/inspector'
+import { readPublishFile, writePublishFile } from '../objects/publishFile'
+import { createProbeService } from '../objects/probe'
+import { createTaskEngine } from '../tasks/engine'
+import { createTaskStore } from '../tasks/store'
+import type {
+  EngineClients, TaskEngineDeps } from '../tasks/types'
+import { fullRef } from '../tasks/kinds/common'
+import { isTerminalState } from '../tasks/reconcile'
+import { createLocalHttpServer } from './httpServer'
+import type {
+  LocalHttpServer } from './httpServer'
+
+export interface ServiceDeps {
+  paths: AppPaths
+  clock: Clock
+  logger: Logger
+  runner: CommandRunner
+  secretBackend: SecretBackend
+  openExternal: ExternalOpener
+  appVersion: string
+  /** Overrides `paths.relayTemplateDir` (dev repo `relay/`). */
+  relayTemplateDir?: string
+}
+
+interface ServiceFile {
+  schema: number
+  port: number
+  token: string
+}
+
+const OD_ONEDRIVE_ITEM = 'onedrive.tokens'
+const TOKEN_REFRESH_SKEW_MS = 60_000
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export async function createYichuanService(deps: ServiceDeps): Promise<YichuanService> {
+  const { paths, clock, logger, runner, secretBackend } = deps
+
+  const configStore = createConfigStore(paths, clock)
+  const secretStore = createSecretStore({ paths: { dataDir: paths.dataDir }, backend: secretBackend, clock })
+  const index = createObjectIndex(paths, clock)
+  const taskStore = createTaskStore(paths, clock)
+  const git: GitPort = createGit(runner)
+  const archive: ArchiveTool = createArchiveTool(runner)
+
+  const githubClientFactory: GithubClientFactory = (options) => createGithubClient(options)
+  const apiBase = (): string => configStore.get().github.apiBase
+
+  /** Fine-grained probes need a real repo; use the first object with a remote. */
+  const probeRepos = async (): Promise<Array<{ owner: string; repo: string }>> =>
+    index
+      .list()
+      .filter((object) => object.remote !== null)
+      .slice(0, 1)
+      .map((object) => ({ owner: object.remote?.owner ?? '', repo: object.remote?.repo ?? '' }))
+      .filter((entry) => entry.owner.length > 0)
+
+  /**
+   * PAT managers are **per account** (D66): each owns its own secret namespace
+   * (`github.<id>.pat.*`), probe cache and login. Created lazily.
+   */
+  const patManagers = new Map<string, PatManager>()
+  function patManagerFor(accountId: string): PatManager {
+    let manager = patManagers.get(accountId)
+    if (!manager) {
+      manager = createPatManager({
+        accountId,
+        secrets: secretStore,
+        githubFactory: githubClientFactory,
+        clock,
+        getApiBase: apiBase,
+        getProbeRepos: probeRepos
+      })
+      patManagers.set(accountId, manager)
+    }
+    return manager
+  }
+
+  /**
+   * Everything that used to take "the" PAT manager now takes the manager of the
+   * **active** account (or, when there is none, behaves like "no credentials").
+   */
+  const patManager: PatManager = {
+    submit: async (pat, item) => (await requireActiveAccountPatManager()).submit(pat, item),
+    resolve: async (item) => {
+      const manager = currentPatManager()
+      return manager ? manager.resolve(item) : null
+    },
+    report: async (refresh) => {
+      const manager = currentPatManager()
+      return manager ? manager.report(refresh) : { checkedAt: clock.now(), states: [], user: null }
+    },
+    statuses: async () => {
+      const manager = currentPatManager()
+      return manager ? manager.statuses() : []
+    },
+    removeAll: async () => {
+      const manager = currentPatManager()
+      if (manager) await manager.removeAll()
+    },
+    invalidate: async (item) => {
+      const manager = currentPatManager()
+      if (manager) await manager.invalidate(item)
+    }
+  }
+
+  const githubAnonymous = (pat: string | null): GithubApi =>
+    createGithubClient({ token: pat ?? '', apiBase: apiBase() })
+
+  const probes = createProbeService({
+    githubFactory: githubAnonymous,
+    patManager,
+    git,
+    index,
+    logger,
+    clock
+  })
+
+  const listeners = new Set<(event: ServiceEvent) => void>()
+  const busyOps = new Set<string>()
+  const startedAt = clock.now()
+  let lastRefreshAt: number | null = null
+  let localInfo: LocalServiceInfo | null = null
+  let engine: ReturnType<typeof createTaskEngine> | null = null
+  let httpServer: LocalHttpServer | null = null
+  let autoRepoRefreshTimer: NodeJS.Timeout | null = null
+  let metadataWatchTimer: NodeJS.Timeout | null = null
+  let metadataWatchBusy = false
+  let lastAutoRepoAttemptAt = 0
+  let serviceFile: ServiceFile | null = null
+  let deployerInstance: RelayDeployer | null = null
+  let disposed = false
+
+  const templateLoader = createTemplateLoader({
+    devDir: deps.relayTemplateDir ?? paths.relayTemplateDir,
+    resourcesDir: path.dirname(deps.relayTemplateDir ?? paths.relayTemplateDir),
+    logger
+  })
+
+  function emit(event: ServiceEvent): void {
+    for (const listener of listeners) {
+      try {
+        listener(event)
+      } catch (error) {
+        logger.warn('service', '事件监听器异常', { error: describeErrorForLog(error) })
+      }
+    }
+  }
+
+  function config(): AppConfig {
+    return configStore.get()
+  }
+
+  // --- GitHub accounts (D66) -----------------------------------------------
+
+  function accounts(): GithubAccount[] {
+    return config().github.accounts
+  }
+
+  function accountById(id: string): GithubAccount | null {
+    return accounts().find((account) => account.id === id) ?? null
+  }
+
+  /** The account the GitHub screens currently operate on. */
+  function activeAccount(): GithubAccount | null {
+    const github = config().github
+    return github.accounts.find((account) => account.id === github.activeAccountId) ?? github.accounts[0] ?? null
+  }
+
+  function currentPatManager(): PatManager | null {
+    const account = activeAccount()
+    return account ? patManagerFor(account.id) : null
+  }
+
+  async function requireActiveAccountPatManager(): Promise<PatManager> {
+    const account = await ensureActiveAccount()
+    return patManagerFor(account.id)
+  }
+
+  /** Create a blank account when there is none, so the UI always has a target. */
+  async function ensureActiveAccount(): Promise<GithubAccount> {
+    const existing = activeAccount()
+    if (existing) return existing
+    const account = defaultAccount(createAccountId())
+    await configStore.update({ github: { accounts: [account], activeAccountId: account.id } })
+    emit({ type: 'snapshot-changed', reason: 'account-added' })
+    return account
+  }
+
+  /** Patch one account inside the accounts array (arrays are replaced wholesale). */
+  async function updateAccount(accountId: string, patch: Partial<GithubAccount>): Promise<GithubAccount | null> {
+    const current = accounts()
+    const index = current.findIndex((account) => account.id === accountId)
+    if (index < 0) return null
+    const next = current.map((account) => (account.id === accountId ? { ...account, ...patch } : account))
+    await configStore.update({ github: { accounts: next } })
+    emit({ type: 'snapshot-changed', reason: 'account-updated' })
+    return next[index] ?? null
+  }
+
+  /** Label shown in the UI: the user's name, else the login, else a placeholder. */
+  function accountLabel(account: GithubAccount): string {
+    const custom = account.label.trim()
+    if (custom.length > 0) return custom
+    return account.user?.login ?? '未登录账号'
+  }
+
+  // --- OneDrive tokens / clients -------------------------------------------
+
+  async function readOdTokens(): Promise<ODTokens | null> {
+    const raw = await secretStore.get(OD_ONEDRIVE_ITEM)
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw) as ODTokens
+      if (parsed && typeof parsed.accessToken === 'string' && parsed.accessToken.length > 0) return parsed
+    } catch {
+      // fall through
+    }
+    return null
+  }
+
+  async function writeOdTokens(tokens: ODTokens): Promise<void> {
+    await secretStore.set(OD_ONEDRIVE_ITEM, JSON.stringify(tokens))
+  }
+
+  function oauthClient(): OAuthClient {
+    const od = config().onedrive
+    return createOAuthClient({
+      clientId: BUILTIN_OD_CLIENT_ID,
+      tenant: od.tenant,
+      loginBase: od.loginBase,
+      scopes: od.scope ?? undefined
+    })
+  }
+
+  async function getAccessToken(): Promise<string> {
+    const tokens = await readOdTokens()
+    if (!tokens) {
+      throw new YichuanError('not_configured', '尚未授权 OneDrive。请到 设置 → OneDrive 完成授权。', {
+        action: 'open_settings',
+        detail: 'missing: onedrive token'
+      })
+    }
+    if (tokens.expiresAt > clock.now() + TOKEN_REFRESH_SKEW_MS) return tokens.accessToken
+    if (!tokens.refreshToken) {
+      throw new YichuanError('auth', 'OneDrive 授权已过期，请重新授权。', { action: 'reauthorize' })
+    }
+    const refreshed = await oauthClient().refresh(tokens.refreshToken)
+    const merged: ODTokens = {
+      ...refreshed,
+      refreshToken: refreshed.refreshToken ?? tokens.refreshToken,
+      scope: refreshed.scope ?? tokens.scope
+    }
+    await writeOdTokens(merged)
+    await configStore
+      .update({ onedrive: { scope: merged.scope ?? undefined } })
+      .catch(() => undefined)
+    return merged.accessToken
+  }
+
+  async function graphClient(): Promise<GraphClient> {
+    const accessToken = await getAccessToken()
+    const od = config().onedrive
+    return createGraphClient({
+      accessToken,
+      graphBase: od.graphBase,
+      chunkSize: config().advanced.uploadChunkSize,
+      downloadChunkSize: config().advanced.downloadChunkSize
+    })
+  }
+
+  async function graphClientWithToken(accessToken: string): Promise<GraphClient> {
+    const od = config().onedrive
+    return createGraphClient({
+      accessToken,
+      graphBase: od.graphBase,
+      chunkSize: config().advanced.uploadChunkSize,
+      downloadChunkSize: config().advanced.downloadChunkSize
+    })
+  }
+
+  async function hasOdTokens(): Promise<boolean> {
+    return (await readOdTokens()) !== null
+  }
+
+  async function relayKey(accountId?: string): Promise<string> {
+    const account = accountId !== undefined ? accountById(accountId) : activeAccount()
+    if (!account) {
+      throw new YichuanError('not_configured', '尚未添加 GitHub 账号。请到 设置 → 账号 添加。', {
+        action: 'open_settings',
+        detail: 'no github account'
+      })
+    }
+    const key = await secretStore.get(SECRET_KEYS.relayKeyFor(account.id))
+    if (!key) {
+      throw new YichuanError('not_configured', '尚未生成替身密钥，请先部署替身。', {
+        action: 'open_settings',
+        detail: 'missing: relayKey'
+      })
+    }
+    return key
+  }
+
+  async function hasPat(item: PermissionItem): Promise<boolean> {
+    try {
+      return (await patManager.resolve(item)) !== null
+    } catch {
+      return false
+    }
+  }
+
+  async function requirePat(item: PermissionItem, label: string): Promise<string> {
+    const pat = await patManager.resolve(item)
+    if (!pat) {
+      throw new YichuanError('not_configured', `尚未配置${label}。请到 设置 → 账号 完成配置。`, {
+        action: 'open_settings',
+        detail: `missing: ${item}`
+      })
+    }
+    return pat
+  }
+
+  async function currentGithubUser(): Promise<{ login: string } | null> {
+    const account = activeAccount()
+    if (account?.user) return { login: account.user.login }
+    try {
+      const pat = await patManager.resolve('github.read')
+      const api = githubAnonymous(pat)
+      const user = await api.getAuthenticatedUser()
+      return { login: user.login }
+    } catch {
+      return null
+    }
+  }
+
+  // --- Relay ---------------------------------------------------------------
+
+  /** One deployer per account: each has its own PATs, relay repo and YIC_KEY. */
+  const deployers = new Map<string, RelayDeployer>()
+  function relayDeployer(): RelayDeployer {
+    const account = activeAccount()
+    if (!account) {
+      throw new YichuanError('not_configured', '尚未添加 GitHub 账号。请到 设置 → 账号 添加。', {
+        action: 'open_settings'
+      })
+    }
+    const existing = deployers.get(account.id)
+    if (existing) return existing
+    const accountId = account.id
+    const deployer = createRelayDeployer({
+      accountId,
+      templateLoader,
+      githubFactory: githubClientFactory,
+      patManager: patManagerFor(accountId),
+      secrets: secretStore,
+      getApiBase: apiBase,
+      getPin: () => {
+        const relay = accountById(accountId)?.relay
+        return { branch: relay?.branch ?? 'main', visibility: relay?.visibility ?? 'public' }
+      },
+      savePin: async (pin) => {
+        const current = accountById(accountId)
+        if (!current) return
+        await updateAccount(accountId, {
+          relay: {
+            ...current.relay,
+            branch: pin.branch,
+            visibility: pin.visibility,
+            version: pin.version,
+            schema: pin.schema,
+            deployedCommit: pin.commit,
+            deployedAt: pin.deployedAt
+          }
+        })
+        emit({ type: 'snapshot-changed', reason: 'relay-deployed' })
+      },
+      getRelayOwnerDefault: async () => {
+        const owner = accountById(accountId)?.user?.login
+        if (!owner || owner.length === 0) {
+          throw new YichuanError('not_configured', '该账号尚未验证 PAT，无法确定 GitHub 用户名。请先录入 PAT。', {
+            action: 'open_settings'
+          })
+        }
+        return owner
+      },
+      clock,
+      logger
+    })
+    deployers.set(accountId, deployer)
+    return deployer
+  }
+
+  function relaySummaryFor(account: GithubAccount | null): RelaySummary {
+    const relay = account?.relay ?? null
+    // The address is derived from the managing account, never stored (D64).
+    const owner = account?.user?.login ?? null
+    const repo = owner !== null ? RELAY_REPO_NAME : null
+    const configured = owner !== null && relay !== null && relay.version !== null && relay.deployedAt !== null
+    return {
+      configured,
+      owner,
+      repo,
+      visibility: relay && owner !== null ? relay.visibility : null,
+      version: relay?.version ?? null,
+      schema: relay?.schema ?? null,
+      deployedAt: relay?.deployedAt ?? null,
+      deployedCommit: relay?.deployedCommit ?? null,
+      lastSelfCheck: relay?.lastSelfCheck ?? null,
+      repoUrl: owner !== null ? `https://github.com/${owner}/${RELAY_REPO_NAME}` : null
+    }
+  }
+
+  function relaySummary(): RelaySummary {
+    return relaySummaryFor(activeAccount())
+  }
+
+  async function pathExists(target: string): Promise<boolean> {
+    try {
+      await fs.access(target)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // --- Avatar cache (D68) --------------------------------------------------
+
+  /** `<dataDir>/cache/avatars/<key>.img`; the relay fills it, the app only reads. */
+  function avatarCachePath(key: string): string {
+    return path.join(paths.dataDir, 'cache', 'avatars', `${key}.img`)
+  }
+
+  function avatarKeyOf(url: string): string {
+    return createHash('sha256').update(url).digest('hex').slice(0, 24)
+  }
+
+  /** Keys already queued, so a snapshot rebuild cannot enqueue duplicates. */
+  const avatarRequests = new Set<string>()
+
+  /**
+   * Ask the relay to fetch avatars the local network cannot reach (D68).
+   * Failures are silent: an avatar is cosmetic, never a reason to surface an error.
+   */
+  async function ensureAvatars(): Promise<void> {
+    const address = relaySummary()
+    if (!address.configured || !engine) return
+    const busy = new Set(
+      engine
+        .list()
+        .filter((task) => task.kind === 'download' && !isTerminalState(task.state))
+        .map((task) => (task.options as { url?: string }).url ?? '')
+    )
+    for (const account of accounts()) {
+      const url = account.user?.avatarUrl
+      if (!url) continue
+      const key = avatarKeyOf(url)
+      if (avatarRequests.has(key) || busy.has(url)) continue
+      if (await pathExists(avatarCachePath(key))) continue
+      avatarRequests.add(key)
+      try {
+        await requireEngine().enqueue({
+          kind: 'download',
+          url,
+          destination: avatarCachePath(key),
+          label: `头像 ${account.user?.login ?? ''}`.trim()
+        })
+        emit({ type: 'snapshot-changed', reason: 'avatar-task' })
+      } catch (error) {
+        logger.debug('service', '头像下载任务创建失败', { error: describeErrorForLog(error) })
+      } finally {
+        // Dedupe only while the enqueue is in flight; a failed task must be
+        // retryable on the next refresh.
+        avatarRequests.delete(key)
+      }
+    }
+  }
+
+  /** accountId → data URL, for the renderer (only cached ones). */
+  async function avatarDataUrls(): Promise<Record<string, string>> {
+    const out: Record<string, string> = {}
+    for (const account of accounts()) {
+      const url = account.user?.avatarUrl
+      if (!url) continue
+      const key = avatarKeyOf(url)
+      try {
+        const bytes = await fs.readFile(avatarCachePath(key))
+        const mime = bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : 'image/jpeg'
+        out[account.id] = `data:${mime};base64,${bytes.toString('base64')}`
+      } catch {
+        // not cached yet
+      }
+    }
+    return out
+  }
+  async function hasAnyPat(accountId: string): Promise<boolean> {
+    const prefix = SECRET_KEYS.patPrefixFor(accountId)
+    return (await secretStore.keys()).some((key) => key.startsWith(prefix))
+  }
+
+  /**
+   * One row per account for the sidebar tree and the settings tabs (D66).
+   * The active account shows the **live** probe (the same rows the 账号 section
+   * renders); the others show whatever was stored the last time they were active.
+   */
+  async function buildAccountViews(liveReport?: PermissionReport): Promise<AccountView[]> {
+    const activeId = config().github.activeAccountId
+    return await Promise.all(
+      accounts().map(async (account) => {
+        const isActive = account.id === activeId
+        const permissions = isActive && liveReport ? liveReport.states : account.permissions
+        const lastCheckedAt =
+          isActive && liveReport
+            ? liveReport.checkedAt
+            : account.lastCheckedAt ??
+              account.permissions.reduce<number | null>(
+                (latest, state) =>
+                  state.checkedAt === null ? latest : Math.max(latest ?? 0, state.checkedAt),
+                null
+              )
+        return {
+          id: account.id,
+          label: account.label,
+          displayName: accountLabel(account),
+          login: account.user?.login ?? null,
+          avatarUrl: account.user?.avatarUrl ?? null,
+          avatarKey: account.user?.avatarUrl ? avatarKeyOf(account.user.avatarUrl) : null,
+          avatarCached: account.user?.avatarUrl
+            ? await pathExists(avatarCachePath(avatarKeyOf(account.user.avatarUrl)))
+            : false,
+          active: isActive,
+          hasPat: await hasAnyPat(account.id),
+          permissions,
+          // "上次检查" means the last PAT probe, which is recorded per item.
+          lastCheckedAt,
+          relay: relaySummaryFor(account)
+        }
+      })
+    )
+  }
+
+  // --- Engine --------------------------------------------------------------
+
+  function requireEngine(): NonNullable<typeof engine> {
+    if (!engine) {
+      throw new YichuanError('internal', '服务尚未初始化完成。', { action: 'retry' })
+    }
+    return engine
+  }
+
+  /**
+   * The relay address is derived, never stored (D64): `<login>/yichuan-relay`,
+   * where `login` is the managing account. Tasks use this to dispatch.
+   */
+  function relayPin(): { owner: string | null; repo: string | null; branch: string; configured: boolean } {
+    const account = activeAccount()
+    const owner = account?.user?.login ?? null
+    return {
+      owner,
+      repo: owner !== null ? RELAY_REPO_NAME : null,
+      branch: account?.relay.branch ?? 'main',
+      configured: owner !== null && (account?.relay.deployedAt ?? null) !== null
+    }
+  }
+
+  function engineDeps(): TaskEngineDeps {
+    const clients: EngineClients = {
+      github: (pat) => githubAnonymous(pat),
+      graph: () => graphClient(),
+      odAccessToken: () => getAccessToken(),
+      relayPin,
+      yicKey: () => relayKey(),
+      templateLoader
+    }
+    return {
+      paths,
+      clock,
+      logger,
+      runner,
+      archive,
+      git,
+      configStore,
+      secretStore,
+      patManager,
+      index,
+      taskStore,
+      emit,
+      clients,
+      getActiveTaskIds: (objectId: string) =>
+        (engine ? engine.list() : taskStore.list())
+          .filter((task) => task.objectId === objectId && !isTerminalState(task.state))
+          .map((task) => task.id),
+      onTaskSettled: () => {
+        void configStore.save(configStore.get()).catch(() => undefined)
+      },
+      probes,
+      selfcheckSink: async (result: SelfCheckResult) => {
+        const account = activeAccount()
+        if (account) await updateAccount(account.id, { relay: { ...account.relay, lastSelfCheck: result } })
+      },
+      appVersion: deps.appVersion
+    }
+  }
+
+  // --- Service file / HTTP -------------------------------------------------
+
+  async function loadServiceFile(): Promise<ServiceFile> {
+    const existing = await readJsonStrict<ServiceFile>(paths.serviceFile)
+    const token =
+      existing && typeof existing.token === 'string' && /^[0-9a-f]{32}$/u.test(existing.token)
+        ? existing.token
+        : randomBytes(16).toString('hex')
+    return {
+      schema: SERVICE_SCHEMA,
+      port: existing && typeof existing.port === 'number' ? existing.port : 0,
+      token
+    }
+  }
+
+  async function saveServiceFile(file: ServiceFile): Promise<void> {
+    await ensureDir(path.dirname(paths.serviceFile))
+    await writeJsonAtomic(paths.serviceFile, file)
+    try {
+      await fs.chmod(paths.serviceFile, 0o600)
+    } catch {
+      // Best effort (Windows ACLs are not POSIX modes).
+    }
+  }
+
+  // --- Snapshot / settings -------------------------------------------------
+
+  async function permissionStates(): Promise<PermissionReport> {
+    try {
+      return await patManager.report(false)
+    } catch {
+      return { checkedAt: clock.now(), states: [], user: null }
+    }
+  }
+
+  async function onedriveCredentialStatus(): Promise<{
+    authorized: boolean
+    account: string | null
+    expiresAt: number | null
+  }> {
+    const tokens = await readOdTokens()
+    const account = config().onedrive.account
+    return {
+      authorized: tokens !== null && config().onedrive.authorizedAt !== null,
+      account: account ? account.email ?? account.displayName : null,
+      expiresAt: tokens?.expiresAt ?? null
+    }
+  }
+
+  async function buildSnapshot(): Promise<AppSnapshot> {
+    const cfg = config()
+    const tasks = taskStore.list()
+    const objects = index.list()
+    const report = await permissionStates()
+    const odStatus = await onedriveCredentialStatus()
+    const active = activeAccount()
+    const key = active ? await secretStore.get(SECRET_KEYS.relayKeyFor(active.id)).catch(() => null) : null
+    const accountViews = await buildAccountViews(report)
+
+    const objectViews = objects
+      .slice()
+      .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+      .map((object) => {
+        const activeTaskIds = tasks
+          .filter((task) => task.objectId === object.id && !isTerminalState(task.state))
+          .map((task) => task.id)
+        return { ...object, badge: deriveBadge(object, undefined, activeTaskIds), activeTaskIds }
+      })
+
+    return {
+      transport: config().transport,
+      app: {
+        version: deps.appVersion,
+        startedAt,
+        dataDir: paths.dataDir,
+        httpUrl: localInfo?.url ?? null
+      },
+      configured: {
+        github: active !== null && active.user !== null,
+        onedrive: odStatus.authorized,
+        relay: active !== null && active.relay.deployedAt !== null && active.user !== null,
+        workspace: cfg.workspace.root !== null
+      },
+      github: {
+        accounts: accountViews,
+        activeAccountId: active?.id ?? null,
+        user: active?.user ?? null,
+        autoRefreshRepos: active?.autoRefreshRepos ?? false,
+        remoteRepos: active?.repoCache ?? null
+      },
+      onedrive: { account: cfg.onedrive.account, authorizedAt: cfg.onedrive.authorizedAt },
+      relay: relaySummary(),
+      workspace: { root: cfg.workspace.root },
+      notifications: { enabled: cfg.notifications.enabled },
+      objects: objectViews,
+      tasks,
+      quota: cfg.onedrive.quota
+        ? {
+            used: cfg.onedrive.quota.used,
+            total: cfg.onedrive.quota.total,
+            remaining: cfg.onedrive.quota.remaining
+          }
+        : null,
+      credentials: {
+        github: report.states,
+        onedrive: odStatus,
+        relayKey: key !== null && key.length > 0
+      },
+      lastRefreshAt,
+      busy: busyLabels()
+    }
+  }
+
+  function busyLabels(): string[] {
+    const labels = new Set<string>(busyOps)
+    const tasks = taskStore.list().filter((task) => !isTerminalState(task.state))
+    for (const task of tasks) labels.add(KIND_LABELS[task.kind] ?? '任务')
+    return [...labels]
+  }
+
+  async function buildSettings(): Promise<SettingsView> {
+    const cfg = config()
+    const account = activeAccount()
+    return {
+      transport: cfg.transport,
+      github: {
+        apiBase: cfg.github.apiBase,
+        user: account?.user?.login ?? null,
+        autoRefreshRepos: account?.autoRefreshRepos ?? false
+      },
+      onedrive: {
+        tenant: cfg.onedrive.tenant,
+        account: cfg.onedrive.account?.email ?? cfg.onedrive.account?.displayName ?? null,
+        authorizedAt: cfg.onedrive.authorizedAt
+      },
+      relay: {
+        owner: relaySummary().owner,
+        repo: relaySummary().repo,
+        branch: account?.relay.branch ?? 'main',
+        visibility: account?.relay.visibility ?? 'public',
+        repoUrl: relaySummary().repoUrl
+      },
+      workspace: { root: cfg.workspace.root },
+      notifications: { enabled: cfg.notifications.enabled },
+      advanced: cfg.advanced,
+      dataDir: paths.dataDir,
+      appVersion: deps.appVersion
+    }
+  }
+
+  async function withBusy<T>(label: string, action: () => Promise<T>): Promise<T> {
+    busyOps.add(label)
+    emit({ type: 'snapshot-changed', reason: 'busy' })
+    try {
+      return await action()
+    } finally {
+      busyOps.delete(label)
+      emit({ type: 'snapshot-changed', reason: 'idle' })
+    }
+  }
+
+  // --- Relay flows ---------------------------------------------------------
+
+  /**
+   * The relay creates `out/` on demand, but folder-create + upload-session can
+   * race on a brand-new AppFolder (the first self-check then fails with
+   * `od_error`). Create both transfer folders from the APP before dispatch;
+   * this is idempotent and also makes the first self-check deterministic.
+   */
+  async function ensureTransferFolders(): Promise<void> {
+    let step = 'appfolder'
+    try {
+      const graph = await graphClientWithToken(await getAccessToken())
+      await graph.ensureAppFolder()
+      step = 'in'
+      await graph.ensureFolder('in')
+      step = 'out'
+      await graph.ensureFolder('out')
+    } catch (error) {
+      logger.warn('service', '准备 OneDrive 传输目录失败', {
+        step,
+        error: describeErrorForLog(error),
+        detail: isYichuanError(error) ? error.detail ?? null : null
+      })
+    }
+  }
+
+  async function runPostDeploySelfCheck(): Promise<RelaySummary> {
+    const account = activeAccount()
+    const relay = account?.relay ?? null
+    const odOk = await hasOdTokens()
+    const dispatchOk = await hasPat('repo.dispatch')
+    if (!odOk || !dispatchOk) {
+      const skipped: SelfCheckResult = {
+        at: clock.now(),
+        ok: false,
+        version: relay?.version != null ? String(relay.version) : null,
+        schema: relay?.schema ?? null,
+        message: odOk ? '缺少派发凭据，已跳过自检。' : '尚未授权 OneDrive，已跳过自检。',
+        durationMs: 0
+      }
+      if (account && relay) {
+        await updateAccount(account.id, { relay: { ...relay, lastSelfCheck: skipped } })
+      }
+      emit({ type: 'snapshot-changed', reason: 'relay-selfcheck-skipped' })
+      return relaySummary()
+    }
+    const address = relaySummary()
+    if (!engine || address.owner === null || address.repo === null) return relaySummary()
+    try {
+      await ensureTransferFolders()
+      logger.info('service', '替身自检：派发 doctor 任务', { owner: address.owner, repo: address.repo })
+      const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检' })
+      const settled = await requireEngine().waitFor(task.id, 180_000)
+      logger.info('service', '替身自检：结束', { state: settled.state, ok: settled.error === null })
+    } catch (error) {
+      logger.warn('service', '部署后自检任务失败', { error: describeErrorForLog(error) })
+    }
+    void ensureAvatars()
+    emit({ type: 'snapshot-changed', reason: 'relay-selfcheck' })
+    return relaySummary()
+  }
+
+  // --- Doctor --------------------------------------------------------------
+
+  async function checkSection(
+    name: string,
+    fallbackAction: DoctorSection['action'],
+    probe: () => Promise<string>
+  ): Promise<DoctorSection> {
+    try {
+      const detail = await probe()
+      return { name, ok: true, detail, action: 'none' }
+    } catch (error) {
+      const normalized = isYichuanError(error) ? error : toYichuanError(error)
+      return {
+        name,
+        ok: false,
+        detail: normalized.detail ? `${normalized.message}（${normalized.detail}）` : normalized.message,
+        action: normalized.action ?? fallbackAction
+      }
+    }
+  }
+
+  // --- Object building -----------------------------------------------------
+
+  function toRemoteViews(remotes: Array<{ name: string; url: string }>): RemoteView[] {
+    return remotes.map((remote) => {
+      const parsed = parseGithubRemote(remote.url)
+      return {
+        name: remote.name,
+        url: sanitizeRemoteUrl(remote.url),
+        githubFullName: parsed ? `${parsed.owner}/${parsed.repo}` : null
+      }
+    })
+  }
+
+  /**
+   * A remote URL may contain credentials; strip them from anything already on
+   * disk so they never reach the UI or later backups.
+   */
+  /** D74: repos whose remote is not GitHub default to the git transport. */
+  async function migrateTransports(): Promise<void> {
+    for (const object of index.list()) {
+      if (object.kind !== 'repo' || object.transport !== undefined) continue
+      if (object.remote !== null || (object.remotes?.length ?? 0) === 0) continue
+      try {
+        await index.update(object.id, { transport: 'git' })
+      } catch (error) {
+        logger.warn('service', '设置默认传输路径失败', { objectId: object.id, error: describeErrorForLog(error) })
+      }
+    }
+  }
+
+  async function migrateRemoteCredentials(): Promise<void> {
+    for (const object of index.list()) {
+      const remotes = object.remotes ?? []
+      const dirty = remotes.some((remote) => sanitizeRemoteUrl(remote.url) !== remote.url)
+      const remoteDirty = object.remote !== null && sanitizeRemoteUrl(object.remote.url) !== object.remote.url
+      if (!dirty && !remoteDirty) continue
+      try {
+        await index.update(object.id, {
+          remotes: remotes.map((remote) => ({ ...remote, url: sanitizeRemoteUrl(remote.url) })),
+          ...(remoteDirty && object.remote
+            ? { remote: { ...object.remote, url: sanitizeRemoteUrl(object.remote.url) } }
+            : {})
+        })
+      } catch (error) {
+        logger.warn('service', '清洗远端 URL 失败', { objectId: object.id, error: describeErrorForLog(error) })
+      }
+    }
+  }
+  /** D74: per-repo override wins; otherwise the global setting decides. */
+  function effectiveTransport(object: ObjectRecord | undefined): TransportMode {
+    // D75: the relay is a GitHub-only provider; any other remote is git-only.
+    if (object?.kind === 'repo' && !object.remote) return 'git'
+    const own = object?.transport
+    if (own === 'relay' || own === 'git') return own
+    return config().transport
+  }
+  async function buildRepoRecord(inputPath: string): Promise<ObjectRecord> {
+    const resolved = path.resolve(inputPath)
+    const stat = await fs.stat(resolved).catch(() => null)
+    if (!stat || !stat.isDirectory()) {
+      throw new YichuanError('invalid_request', '目录不存在，请检查路径。', { action: 'check_target' })
+    }
+    const inspected = await inspectRepo({ path: resolved, git, clock })
+    if (!inspected.isRepo) {
+      throw new YichuanError('invalid_request', '该目录不是 git 仓库。', { action: 'check_target' })
+    }
+    const now = clock.now()
+    const remote = inspected.remote
+    return {
+      id: newObjectId(now),
+      kind: 'repo',
+      name: path.basename(resolved),
+      path: resolved,
+      remote,
+      remoteCount: inspected.remotes.length,
+      remotes: toRemoteViews(inspected.remotes),
+      target: null,
+      bases: {},
+      currentBranch: inspected.currentBranch,
+      addedAt: now,
+      lastActivityAt: now,
+      lastProbe: null,
+      credentialMode: 'account',
+      remoteKey: remote ? `${remote.owner}/${remote.repo}`.toLowerCase() : null
+    }
+  }
+
+  async function readPublishTarget(directory: string): Promise<PublishTarget | null> {
+    const file = await readPublishFile(directory)
+    if (!file) return null
+    const parsed = parseGithubRemote(file.remote)
+    if (!parsed) {
+      throw new YichuanError('invalid_request', '.yic/publish 的 remote 不是 GitHub 地址。', {
+        action: 'fix_workspace',
+        detail: file.remote
+      })
+    }
+    const ref = fullRef(file.branch)
+    if (!ref) {
+      throw new YichuanError('invalid_request', '.yic/publish 的 branch 无效。', {
+        action: 'fix_workspace',
+        detail: file.branch
+      })
+    }
+    return {
+      owner: parsed.owner,
+      repo: parsed.repo,
+      url: canonicalGitUrl(parsed.owner, parsed.repo),
+      ref
+    }
+  }
+
+  /**
+   * Re-read everything that belongs to the directory itself:
+   * - `kind` from a direct `.git` marker,
+   * - remotes/current branch from git,
+   * - publish target from `.yic/publish`,
+   * - display name from the directory basename.
+   *
+   * APP-owned fields (id/path/transport/bases/lastProbe/timestamps) are kept.
+   */
+  async function refreshObjectMetadata(record: ObjectRecord): Promise<ObjectRecord> {
+    const resolved = path.resolve(record.path)
+    const name = path.basename(resolved)
+    let kind: ObjectRecord['kind'] = 'dir'
+    let remote: ObjectRecord['remote'] = null
+    let remotes: RemoteView[] = []
+    let currentBranch: string | null = null
+    let target: PublishTarget | null = null
+
+    if (record.path.startsWith('remote://')) {
+      const fullName = record.path.slice('remote://'.length)
+      const [owner, repo] = fullName.split('/')
+      if (owner && repo) {
+        kind = 'repo'
+        remote = { owner, repo, url: canonicalGitUrl(owner, repo) }
+        remotes = toRemoteViews([{ name: 'origin', url: remote.url }])
+      }
+    } else {
+      const stat = await fs.stat(resolved).catch(() => null)
+      if (stat?.isDirectory()) {
+        const gitMarker = await fs.stat(path.join(resolved, '.git')).catch(() => null)
+        if (gitMarker) {
+          try {
+            const inspected = await inspectRepo({ path: resolved, git, clock })
+            if (inspected.isRepo) {
+              kind = 'repo'
+              remote = inspected.remote
+              remotes = toRemoteViews(inspected.remotes)
+              currentBranch = inspected.currentBranch
+            }
+          } catch (error) {
+            logger.warn('service', '读取本地 git 信息失败', {
+              objectId: record.id,
+              error: describeErrorForLog(error)
+            })
+          }
+        }
+        try {
+          target = await readPublishTarget(resolved)
+        } catch (error) {
+          logger.warn('service', '读取 .yic/publish 失败', {
+            objectId: record.id,
+            error: describeErrorForLog(error)
+          })
+        }
+      }
+    }
+
+    const kindChanged = kind !== record.kind
+    return {
+      ...record,
+      kind,
+      name,
+      remote,
+      ...(kind === 'repo'
+        ? { remoteCount: remotes.length, remotes, currentBranch }
+        : { remoteCount: 0, remotes: [], currentBranch: null }),
+      target,
+      ...(kindChanged ? { lastProbe: null } : {}),
+      credentialMode: 'account',
+      remoteKey: remote ? `${remote.owner}/${remote.repo}`.toLowerCase() : null
+    }
+  }
+
+  async function refreshObjectById(id: string): Promise<ObjectRecord> {
+    const record = index.get(id)
+    if (!record) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+    const next = await refreshObjectMetadata(record)
+    const unchanged =
+      next.kind === record.kind &&
+      next.name === record.name &&
+      next.currentBranch === record.currentBranch &&
+      next.remoteKey === record.remoteKey &&
+      JSON.stringify(next.remote) === JSON.stringify(record.remote) &&
+      JSON.stringify(next.remotes) === JSON.stringify(record.remotes) &&
+      JSON.stringify(next.target) === JSON.stringify(record.target) &&
+      next.lastProbe === record.lastProbe
+    return unchanged ? record : index.update(record.id, next)
+  }
+
+  async function refreshAllObjectMetadata(): Promise<boolean> {    let changed = false
+    for (const record of index.list().slice()) {
+      try {
+        const next = await refreshObjectMetadata(record)
+        const derivedChanged =
+          next.kind !== record.kind ||
+          next.name !== record.name ||
+          next.currentBranch !== record.currentBranch ||
+          next.remoteKey !== record.remoteKey ||
+          JSON.stringify(next.remote) !== JSON.stringify(record.remote) ||
+          JSON.stringify(next.remotes) !== JSON.stringify(record.remotes) ||
+          JSON.stringify(next.target) !== JSON.stringify(record.target) ||
+          next.lastProbe !== record.lastProbe
+        if (derivedChanged) {
+          await index.update(record.id, next)
+          changed = true
+        }
+      } catch (error) {
+        logger.warn('service', '刷新对象元数据失败', {
+          objectId: record.id,
+          error: describeErrorForLog(error)
+        })
+      }
+    }
+    return changed
+  }
+
+  /**
+   * One-way migration from index schema 1: a publish target that used to live
+   * only in `index.json` is written to `.yic/publish`. The file wins if it
+   * already exists; the index copy is then discarded by the next refresh.
+   */
+  async function migratePublishTargets(): Promise<void> {
+    for (const record of index.list()) {
+      if (!record.target || record.path.startsWith('remote://')) continue
+      const resolved = path.resolve(record.path)
+      try {
+        const existing = await readPublishFile(resolved)
+        if (existing) continue
+        await writePublishFile(resolved, {
+          remote: record.target.url,
+          branch: record.target.ref.replace(/^refs\/heads\//u, '')
+        })
+      } catch (error) {
+        logger.warn('service', '迁移发布目标到 .yic 失败', {
+          objectId: record.id,
+          error: describeErrorForLog(error)
+        })
+      }
+    }
+  }
+
+  /**
+   * Legacy index records predate `remoteCount` (the field that lets the library
+   * show `多个远端`). Kept as a no-op compatibility hook; metadata refresh now
+   * covers every record at init and refresh.
+   */
+  /**
+   * Cheap watcher for the "directory changed on disk" case: stat `.git` only.
+   * Full git metadata refresh happens on manual refresh/probe/detail open.
+   */
+  async function watchObjectKinds(): Promise<void> {
+    if (metadataWatchBusy || disposed) return
+    metadataWatchBusy = true
+    try {
+      let changed = false
+      for (const record of index.list().slice()) {
+        if (record.path.startsWith('remote://')) continue
+        const stat = await fs.stat(record.path).catch(() => null)
+        let kind: ObjectRecord['kind'] = 'dir'
+        if (stat?.isDirectory()) {
+          const gitMarker = await fs.stat(path.join(record.path, '.git')).catch(() => null)
+          if (gitMarker) kind = 'repo'
+        }
+        const publishMarker = stat?.isDirectory()
+          ? await fs.stat(path.join(record.path, '.yic', 'publish')).catch(() => null)
+          : null
+        if (kind === record.kind && Boolean(publishMarker) === Boolean(record.target)) continue
+        const next = await refreshObjectMetadata(record)
+        const actuallyChanged =
+          next.kind !== record.kind ||
+          JSON.stringify(next.target) !== JSON.stringify(record.target) ||
+          JSON.stringify(next.remote) !== JSON.stringify(record.remote) ||
+          JSON.stringify(next.remotes) !== JSON.stringify(record.remotes)
+        if (!actuallyChanged) continue
+        await index.update(record.id, next)
+        changed = true
+      }
+      if (changed) emit({ type: 'snapshot-changed', reason: 'object-metadata-watch' })
+    } catch (error) {
+      logger.warn('service', '监听目录类型变化失败', { error: describeErrorForLog(error) })
+    } finally {
+      metadataWatchBusy = false
+    }
+  }
+
+  async function hydrateRemoteCounts(): Promise<void> {
+    await refreshAllObjectMetadata()
+  }
+
+  async function fetchRemoteReposCache(): Promise<GithubRepoCache> {
+    const account = activeAccount()
+    if (!account) {
+      throw new YichuanError('not_configured', '尚未添加 GitHub 账号。请到 设置 → 账号 添加。', {
+        action: 'open_settings'
+      })
+    }
+    const pat = await requirePat('github.read', '读取 GitHub 仓库列表所需 PAT')
+    const repos = await githubAnonymous(pat).listOwnerRepos()
+    const cache: GithubRepoCache = { fetchedAt: clock.now(), repos }
+    if (account) await updateAccount(account.id, { repoCache: cache })
+    return cache
+  }
+
+  /**
+   * Daily cache refresh for the GitHub library, **per account** (D66). The UI
+   * always paints the cache first; this only runs when the account has the
+   * setting on and its cache is older than a day (or missing).
+   */
+  async function maybeAutoRefreshRemoteRepos(): Promise<void> {
+    const account = activeAccount()
+    if (!account || !account.autoRefreshRepos) return
+    const now = clock.now()
+    if (account.repoCache && now - account.repoCache.fetchedAt < DAY_MS) return
+    if (now - lastAutoRepoAttemptAt < DAY_MS) return
+    lastAutoRepoAttemptAt = now
+    try {
+      await fetchRemoteReposCache()
+      emit({ type: 'snapshot-changed', reason: 'github-repos-auto-refreshed' })
+    } catch (error) {
+      logger.warn('service', '自动更新 GitHub 仓库列表失败', { error: describeErrorForLog(error) })
+    }
+  }
+
+  // --- Task filtering ------------------------------------------------------
+
+  function filterTasks(filter?: TaskListFilter): TaskRecord[] {
+    let tasks = taskStore.list()
+    if (filter?.objectId) tasks = tasks.filter((task) => task.objectId === filter.objectId)
+    if (filter?.kind) tasks = tasks.filter((task) => task.kind === filter.kind)
+    if (filter?.state === 'active') tasks = tasks.filter((task) => !isTerminalState(task.state))
+    else if (filter?.state === 'done') tasks = tasks.filter((task) => task.state === 'done')
+    else if (filter?.state === 'failed') {
+      tasks = tasks.filter((task) => task.state === 'failed' || task.state === 'invalid')
+    }
+    if (filter?.limit && filter.limit > 0) tasks = tasks.slice(0, filter.limit)
+    return tasks
+  }
+
+  /**
+   * D66: v1 kept one flat PAT namespace (`github.pat.<item>`) and one relay key
+   * (`relay.yicKey`). Move them under the first account and delete the old keys,
+   * so an upgrade keeps the user's PATs instead of silently losing them.
+   */
+  async function runLegacySecretMigration(): Promise<void> {
+    try {
+      const keys = await secretStore.keys()
+      const hasLegacy =
+        keys.includes(SECRET_KEYS.legacyRelayKey) || keys.some((key) => key.startsWith(SECRET_KEYS.legacyPatPrefix))
+      if (!hasLegacy) return
+      // Move them onto whichever account exists; create the migrated one if the
+      // config was a v1 file that produced no account (shouldn't happen, but the
+      // secrets must never be orphaned).
+      let account = activeAccount()
+      if (account === null) {
+        account = defaultAccount(LEGACY_ACCOUNT_ID)
+        await configStore.update({ github: { accounts: [account], activeAccountId: account.id } })
+      }
+      const migrated = await migrateLegacySecrets(secretStore, account.id)
+      logger.info('service', '已将旧版凭据迁移到账号', {
+        accountId: account.id,
+        pats: migrated.pats,
+        relay: migrated.relay
+      })
+    } catch (error) {
+      logger.warn('service', '旧版凭据迁移失败', { error: describeErrorForLog(error) })
+    }
+  }
+
+  // --- The service object --------------------------------------------------
+
+  /** D76: 30s cache of remote branch lists for the pull dialog. */
+  const remoteBranchCache = new Map<string, { at: number; branches: RemoteBranchView[] }>()
+
+  const service: YichuanService = {
+    async init() {
+      await configStore.load()
+      await runLegacySecretMigration()
+      await index.load()
+      await migratePublishTargets()
+      await refreshAllObjectMetadata()
+      await index.save().catch(() => undefined)
+      await taskStore.load()
+      await taskStore.trim().catch(() => undefined)
+
+      serviceFile = await loadServiceFile()
+      engine = createTaskEngine(engineDeps())
+
+      const port = config().advanced.httpPort
+      const server = createLocalHttpServer({
+        service,
+        token: serviceFile.token,
+        port,
+        clock,
+        logger
+      })
+      const started = await server.start()
+      httpServer = server
+      localInfo = {
+        host: '127.0.0.1',
+        port: started.port,
+        token: serviceFile.token,
+        url: started.url
+      }
+      serviceFile = { ...serviceFile, port: started.port }
+      await saveServiceFile(serviceFile)
+      emit({ type: 'snapshot-changed', reason: 'init' })
+
+      const identity = {
+        version: deps.appVersion,
+        startedAt,
+        dataDir: paths.dataDir,
+        httpUrl: localInfo.url
+      }
+
+      // DECISIONS §4: startup reconciliation is asynchronous; the window may
+      // paint immediately.
+      void service
+        .refresh()
+        .catch((error) => logger.warn('service', '启动对账失败', { error: describeErrorForLog(error) }))
+      void migrateTransports().catch((error) =>
+        logger.warn('service', '设置默认传输路径失败', { error: describeErrorForLog(error) })
+      )
+      void migrateRemoteCredentials().catch((error) =>
+        logger.warn('service', '清洗远端 URL 失败', { error: describeErrorForLog(error) })
+      )
+      void maybeAutoRefreshRemoteRepos()
+      // D68: avatars are fetched through the relay; give startup a moment so
+      // the accounts have their user info loaded before queueing downloads.
+      const avatarTimer = setTimeout(() => void ensureAvatars(), 3_000)
+      avatarTimer.unref?.()
+      autoRepoRefreshTimer = setInterval(() => {
+        void maybeAutoRefreshRemoteRepos()
+      }, 60 * 60 * 1000)
+      autoRepoRefreshTimer.unref?.()
+      metadataWatchTimer = setInterval(() => {
+        void watchObjectKinds()
+      }, 5_000)
+      metadataWatchTimer.unref?.()
+      return identity
+    },
+
+    async dispose() {
+      if (disposed) return
+      disposed = true
+      if (autoRepoRefreshTimer !== null) {
+        clearInterval(autoRepoRefreshTimer)
+        autoRepoRefreshTimer = null
+      }
+      if (metadataWatchTimer !== null) {
+        clearInterval(metadataWatchTimer)
+        metadataWatchTimer = null
+      }
+      await httpServer?.stop().catch(() => undefined)
+      httpServer = null
+      await engine?.dispose().catch(() => undefined)
+      engine = null
+      await taskStore.save().catch(() => undefined)
+      await index.save().catch(() => undefined)
+      listeners.clear()
+      localInfo = null
+    },
+
+    async snapshot() {
+      return buildSnapshot()
+    },
+
+    subscribe(listener: (event: ServiceEvent) => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+
+    busy() {
+      return busyLabels()
+    },
+
+    localServiceInfo() {
+      return localInfo
+    },
+
+    /** Cached avatar bytes as data URLs, keyed by account id (D68). */
+    async listAvatars(): Promise<Record<string, string>> {
+      return avatarDataUrls()
+    },
+
+    // --- accounts (D66) ----------------------------------------------------
+    async listAccounts(): Promise<AccountView[]> {
+      return buildAccountViews()
+    },
+
+    /** Create an empty account slot and make it active. */
+    async addAccount(label?: string): Promise<AccountView[]> {
+      const account = defaultAccount(createAccountId(), label?.trim() ?? '')
+      const next = [...accounts(), account]
+      await configStore.update({ github: { accounts: next, activeAccountId: account.id } })
+      emit({ type: 'snapshot-changed', reason: 'account-added' })
+      return buildAccountViews()
+    },
+
+    async renameAccount(id: string, label: string): Promise<AccountView[]> {
+      const trimmed = label.trim()
+      if (trimmed.length > 64) {
+        throw new YichuanError('invalid_request', '账号名称太长（最多 64 个字符）。', {
+          action: 'none',
+          detail: `label length ${trimmed.length}`
+        })
+      }
+      await updateAccount(id, { label: trimmed })
+      return buildAccountViews()
+    },
+
+    /**
+     * Switch the active account. Tasks are serialised in v1 and their relay
+     * identity is resolved at dispatch time, so switching while something is in
+     * flight would retarget it — refuse instead of silently doing the wrong thing.
+     */
+    async switchAccount(id: string): Promise<AccountView[]> {
+      if (accountById(id) === null) {
+        throw new YichuanError('invalid_request', '账号不存在。', { action: 'none', detail: `unknown account ${id}` })
+      }
+      const active = taskStore.list().filter((task) => !isTerminalState(task.state))
+      if (active.length > 0) {
+        throw new YichuanError('invalid_request', '有任务正在进行，等它们结束后再切换账号。', {
+          action: 'none',
+          detail: `${active.length} active task(s)`
+        })
+      }
+      await configStore.update({ github: { activeAccountId: id } })
+      emit({ type: 'snapshot-changed', reason: 'account-switched' })
+      return buildAccountViews()
+    },
+
+    /** Remove an account and every secret that belongs to it. */
+    async removeAccount(id: string): Promise<AccountView[]> {
+      const target = accountById(id)
+      if (target === null) {
+        throw new YichuanError('invalid_request', '账号不存在。', { action: 'none', detail: `unknown account ${id}` })
+      }
+      await patManagerFor(id).removeAll()
+      await secretStore.remove(SECRET_KEYS.relayKeyFor(id)).catch(() => undefined)
+      const next = accounts().filter((account) => account.id !== id)
+      const activeId = config().github.activeAccountId === id ? (next[0]?.id ?? null) : config().github.activeAccountId
+      await configStore.update({ github: { accounts: next, activeAccountId: activeId } })
+      deployers.delete(id)
+      patManagers.delete(id)
+      emit({ type: 'snapshot-changed', reason: 'account-removed' })
+      return buildAccountViews()
+    },
+
+    // --- settings & credentials -------------------------------------------
+    async settings() {
+      return buildSettings()
+    },
+
+    async updateSettings(patch: SettingsPatch) {
+      // `autoRefreshRepos` belongs to the active account (D66); everything else
+      // is global. Split rather than teaching the config store about accounts.
+      const { github, ...globalPatch } = patch
+      if (Object.keys(globalPatch).length > 0) {
+        await configStore.update(globalPatch as Parameters<typeof configStore.update>[0])
+      }
+      if (github?.apiBase !== undefined) {
+        await configStore.update({ github: { apiBase: github.apiBase } })
+      }
+      if (github?.autoRefreshRepos !== undefined) {
+        const account = activeAccount()
+        if (account) await updateAccount(account.id, { autoRefreshRepos: github.autoRefreshRepos })
+      }
+      emit({ type: 'snapshot-changed', reason: 'settings' })
+      return buildSettings()
+    },
+
+    async submitPat(pat: string, item?: PermissionItem) {
+      const account = await ensureActiveAccount()
+      const report = await patManagerFor(account.id).submit(pat, item)
+      await updateAccount(account.id, {
+        user: report.user,
+        permissions: report.states,
+        lastCheckedAt: report.checkedAt
+      })
+      emit({ type: 'snapshot-changed', reason: 'pat' })
+      return report
+    },
+
+    async removePat() {
+      const account = activeAccount()
+      if (account) await patManagerFor(account.id).removeAll()
+      if (account) await updateAccount(account.id, { user: null, permissions: [], lastCheckedAt: clock.now() })
+      emit({ type: 'snapshot-changed', reason: 'pat-removed' })
+    },
+
+    async credentialStatus(): Promise<CredentialStatusView> {
+      let github: PermissionReport
+      try {
+        github = await patManager.report(false)
+      } catch (error) {
+        github = { checkedAt: clock.now(), states: [], user: null }
+        logger.warn('service', '凭据状态读取失败', { error: describeErrorForLog(error) })
+      }
+      const od = await onedriveCredentialStatus()
+      const active = activeAccount()
+      const key = active ? await secretStore.get(SECRET_KEYS.relayKeyFor(active.id)).catch(() => null) : null
+      return { github, onedrive: od, relayKey: key !== null && key.length > 0 }
+    },
+
+    async authorizeOnedrive(): Promise<OnedriveAuthResult> {
+      return withBusy('OneDrive 授权', async () => {
+        try {
+          const oauth = oauthClient()
+          const flow = createLoopbackAuthFlow({ oauth, openExternal: deps.openExternal, clock })
+          const tokens = await flow.authorize()
+          await writeOdTokens(tokens)
+          const graph = await graphClientWithToken(tokens.accessToken)
+          const account = await graph.getAccount()
+          await configStore.update({
+            onedrive: {
+              account: { id: account.id, displayName: account.displayName, email: account.email },
+              authorizedAt: clock.now(),
+              scope: tokens.scope
+            }
+          })
+          emit({ type: 'snapshot-changed', reason: 'onedrive-authorized' })
+          return {
+            ok: true,
+            account: { id: account.id, displayName: account.displayName, email: account.email },
+            error: null,
+            authUrl: null
+          }
+        } catch (error) {
+          const normalized = isYichuanError(error) ? error : toYichuanError(error)
+          logger.warn('service', 'OneDrive 授权失败', { error: describeErrorForLog(error) })
+          return { ok: false, account: null, error: normalized.message, authUrl: null }
+        }
+      })
+    },
+
+    async signOutOnedrive() {
+      await secretStore.remove(OD_ONEDRIVE_ITEM)
+      await configStore.update({
+        onedrive: { account: null, authorizedAt: null, scope: null, quota: null }
+      })
+      emit({ type: 'snapshot-changed', reason: 'onedrive-signed-out' })
+    },
+
+    async getQuota() {
+      if (!(await hasOdTokens())) return null
+      try {
+        const quota = await (await graphClient()).getQuota()
+        await configStore.update({ onedrive: { quota: { ...quota, at: clock.now() } } })
+        return { used: quota.used, total: quota.total, remaining: quota.remaining }
+      } catch (error) {
+        logger.warn('service', '读取 OneDrive 配额失败', { error: describeErrorForLog(error) })
+        const cached = config().onedrive.quota
+        return cached ? { used: cached.used, total: cached.total, remaining: cached.remaining } : null
+      }
+    },
+
+    // --- relay -------------------------------------------------------------
+    /**
+     * Deploy and re-deploy are the same operation (D64): the path is derived
+     * from the managing account, the repo is created if missing, and the whole
+     * template tree is force-replaced.
+     */
+    async deployRelay() {
+      return withBusy('部署替身', async () => {
+        try {
+          logger.info('service', '部署替身：开始')
+          await relayDeployer().deploy()
+          logger.info('service', '部署替身：仓库与 secret 就绪，开始自检')
+          const summary = await runPostDeploySelfCheck()
+          logger.info('service', '部署替身：完成', {
+            configured: summary.configured,
+            selfCheck: summary.lastSelfCheck?.ok ?? null
+          })
+          return summary
+        } catch (error) {
+          logger.warn('service', '部署替身失败', { error: describeErrorForLog(error) })
+          throw error
+        }
+      })
+    },
+
+    async relayStatus(refresh?: boolean) {
+      if (refresh && relaySummary().configured) {
+        try {
+          const live = await relayDeployer().status()
+          return live
+        } catch (error) {
+          logger.warn('service', '读取替身实时状态失败，使用缓存', { error: describeErrorForLog(error) })
+        }
+      }
+      return relaySummary()
+    },
+
+    async runSelfCheck() {
+      return withBusy('自检', async () => {
+        await ensureTransferFolders()
+        const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检' })
+        const settled = await requireEngine().waitFor(task.id, 180_000)
+        const activeRelay = activeAccount()?.relay ?? null
+        const stored = activeRelay?.lastSelfCheck ?? null
+        if (settled.state === 'done' && stored) return stored
+        return {
+          at: clock.now(),
+          ok: false,
+          version: activeRelay?.version != null ? String(activeRelay.version) : null,
+          schema: activeRelay?.schema ?? null,
+          message: settled.error?.message ?? (settled.state === 'done' ? '自检完成但未收到结果。' : '自检未完成。'),
+          durationMs: stotedDuration(settled)
+        }
+      })
+    },
+
+    // --- objects -----------------------------------------------------------
+    async listObjects() {
+      await refreshAllObjectMetadata()
+      return index
+        .list()
+        .slice()
+        .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+    },
+
+    async addRepo(request: AddRepoRequest) {
+      const record = await buildRepoRecord(request.path)
+      const added = await index.add(await refreshObjectMetadata(record))
+      emit({ type: 'object-updated', object: added })
+      emit({ type: 'snapshot-changed', reason: 'object-added' })
+      return added
+    },
+
+    /**
+     * Register several dropped paths (D72). Re-adding something already in the
+     * library is a normal user action, so it is counted and skipped rather than
+     * surfaced as an error.
+     */
+    async addDropped(paths: string[]): Promise<AddDroppedResult> {
+      const added: string[] = []
+      const duplicates: string[] = []
+      const failed: Array<{ path: string; message: string }> = []
+      const seen = new Set<string>()
+      for (const raw of paths) {
+        const resolved = path.resolve(raw)
+        const key = resolved.toLowerCase()
+        if (seen.has(key)) {
+          duplicates.push(resolved)
+          continue
+        }
+        seen.add(key)
+        if (index.findByPath(resolved)) {
+          duplicates.push(resolved)
+          continue
+        }
+        try {
+          await service.addDirectory({ path: resolved })
+          added.push(resolved)
+        } catch (error) {
+          // The store refuses a second registration of the same path or the same
+          // remote; both mean "already there", which is what 重复 counts.
+          const duplicate = error instanceof YichuanError && /已登记/u.test(error.message)
+          if (duplicate) duplicates.push(resolved)
+          else failed.push({ path: resolved, message: error instanceof Error ? error.message : String(error) })
+        }
+      }
+      return { added, duplicates, failed }
+    },
+    async addDirectory(request: AddDirectoryRequest) {
+      const resolved = path.resolve(request.path)
+      const stat = await fs.stat(resolved).catch(() => null)
+      if (!stat || !stat.isDirectory()) {
+        throw new YichuanError('invalid_request', '目录不存在，请检查路径。', { action: 'check_target' })
+      }
+      const now = clock.now()
+      const record = await refreshObjectMetadata({
+        id: newObjectId(now),
+        kind: 'dir',
+        name: path.basename(resolved),
+        path: resolved,
+        remote: null,
+        remoteCount: 0,
+        remotes: [],
+        target: null,
+        bases: {},
+        currentBranch: null,
+        addedAt: now,
+        lastActivityAt: now,
+        lastProbe: null,
+        credentialMode: 'account',
+        remoteKey: null
+      })
+      const added = await index.add(record)
+      emit({ type: 'object-updated', object: added })
+      emit({ type: 'snapshot-changed', reason: 'object-added' })
+      return added
+    },
+
+    async addDir(request: AddDirRequest) {
+      const resolved = path.resolve(request.path)
+      const stat = await fs.stat(resolved).catch(() => null)
+      if (!stat || !stat.isDirectory()) {
+        throw new YichuanError('invalid_request', '目录不存在，请检查路径。', { action: 'check_target' })
+      }
+      const ref = fullRef(request.ref)
+      if (!ref) throw new YichuanError('invalid_request', '目标分支缺失。', { action: 'check_target' })
+      const url = canonicalGitUrl(request.owner, request.repo)
+      const now = clock.now()
+      const remote = { owner: request.owner, repo: request.repo, url }
+      const target = { ...remote, ref }
+      const record: ObjectRecord = {
+        id: newObjectId(now),
+        kind: 'dir',
+        name: path.basename(resolved),
+        path: resolved,
+        remote,
+        remoteCount: 1,
+        target,
+        bases: {},
+        currentBranch: null,
+        addedAt: now,
+        lastActivityAt: now,
+        lastProbe: null,
+        credentialMode: 'account',
+        remoteKey: `${request.owner}/${request.repo}`.toLowerCase()
+      }
+      const added = await index.add(record)
+      await writePublishFile(resolved, {
+        remote: target.url,
+        branch: target.ref.replace(/^refs\/heads\//u, '')
+      })
+      emit({ type: 'object-updated', object: added })
+      emit({ type: 'snapshot-changed', reason: 'object-added' })
+      return added
+    },
+
+    async listRemoteRepos(): Promise<GithubRepo[]> {
+      const pat = await requirePat('github.read', '读取仓库所需 PAT')
+      return githubAnonymous(pat).listOwnerRepos()
+    },
+
+    async initLocalGit(id: string): Promise<ObjectRecord> {
+      const object = await refreshObjectById(id)
+      if (object.kind !== 'dir') {
+        throw new YichuanError('invalid_request', '这个对象已经是 git 仓库。', { action: 'none' })
+      }
+      const stat = await fs.stat(object.path).catch(() => null)
+      if (!stat || !stat.isDirectory()) {
+        throw new YichuanError('invalid_request', '目录不存在，请检查路径。', { action: 'fix_workspace' })
+      }
+      await git.init(object.path)
+      const updated = await index.update(id, { lastActivityAt: clock.now() })
+      const refreshed = await refreshObjectById(updated.id)
+      emit({ type: 'object-updated', object: refreshed })
+      emit({ type: 'snapshot-changed', reason: 'local-git-initialized' })
+      return refreshed
+    },
+
+    async publishDirectory(id: string, request: PublishDirectoryRequest): Promise<PublishDirectoryResult> {
+      const object = await refreshObjectById(id)
+      if (object.kind !== 'dir') {
+        throw new YichuanError('invalid_request', '只有普通目录需要配置发布目标。', { action: 'none' })
+      }
+      const requestedRemote = request.remote?.trim() ?? ''
+      const fallbackUrl = !requestedRemote && request.owner && request.repo
+        ? canonicalGitUrl(request.owner, request.repo)
+        : ''
+      const targetUrl = requestedRemote || object.target?.url || fallbackUrl
+      const parsed = targetUrl ? parseGithubRemote(targetUrl) : null
+      const owner = (parsed?.owner || request.owner || object.target?.owner || '').trim()
+      const repo = (parsed?.repo || request.repo || object.target?.repo || '').trim()
+      const ref = fullRef((request.ref?.trim() || object.target?.ref || '').trim())
+      if (!targetUrl || !owner || !repo || !ref) {
+        throw new YichuanError('invalid_request', '请先填写发布远端 URL 和分支。', {
+          action: 'check_target'
+        })
+      }
+      if (requestedRemote && !parsed) {
+        throw new YichuanError('invalid_request', '发布远端必须是 GitHub 仓库地址。', {
+          action: 'check_target',
+          detail: requestedRemote
+        })
+      }
+
+      const pushPat = await requirePat('repo.push', '发布目录')
+      const reuseExistingTarget =
+        Boolean(object.target) && !requestedRemote && !request.owner && !request.repo && !request.ref
+      if (!reuseExistingTarget) {
+        const client = githubAnonymous(pushPat)
+        let exists = true
+        try {
+          await client.getRepo(owner, repo)
+        } catch (error) {
+          if (isYichuanError(error) && error.errorClass === 'target_not_found') exists = false
+          else throw error
+        }
+        if (!exists) {
+          if (request.createIfMissing === false) {
+            throw new YichuanError('target_not_found', '目标仓库不存在，请先创建或勾选新建。', {
+              action: 'check_target',
+              detail: `${owner}/${repo}`
+            })
+          }
+          const createPat = await requirePat('repo.create', '创建发布目标仓库')
+          const createClient = githubAnonymous(createPat)
+          const me = await createClient.getAuthenticatedUser()
+          if (me.login.toLowerCase() !== owner.toLowerCase()) {
+            throw new YichuanError(
+              'invalid_request',
+              `当前账号是 ${me.login}，只能在自己的账号下创建新仓库；请先在 GitHub 创建 ${owner}/${repo}，或把 owner 改成 ${me.login}。`,
+              { action: 'check_target' }
+            )
+          }
+          await createClient.createRepo({
+            name: repo,
+            private: request.visibility !== 'public'
+          })
+        }
+      }
+
+      const target = { owner, repo, url: targetUrl, ref }
+      await writePublishFile(object.path, {
+        remote: targetUrl,
+        branch: ref.replace(/^refs\/heads\//u, '')
+      })
+      const updated = await index.update(object.id, {
+        remote: null,
+        remoteCount: 0,
+        remotes: [],
+        target,
+        remoteKey: `${owner}/${repo}`.toLowerCase(),
+        lastActivityAt: clock.now()
+      })
+      emit({ type: 'object-updated', object: updated })
+      const task = await requireEngine().enqueue({
+        kind: 'snapshot',
+        objectId: object.id,
+        mode: request.mode === 'overlay' ? 'overlay' : 'mirror'
+      })
+      emit({ type: 'snapshot-changed', reason: 'directory-publish' })
+      return { task, object: updated }
+    },
+
+    async refreshRemoteRepos(): Promise<GithubRepoCache> {
+      return withBusy('刷新 GitHub 仓库', async () => {
+        const cache = await fetchRemoteReposCache()
+        emit({ type: 'snapshot-changed', reason: 'github-repos-refreshed' })
+        return cache
+      })
+    },
+
+    async addRemoteRepo(owner: string, repo: string, localPath?: string) {
+      const now = clock.now()
+      const url = canonicalGitUrl(owner, repo)
+      const record: ObjectRecord = {
+        id: newObjectId(now),
+        kind: 'repo',
+        name: repo,
+        // A remote-only registration has no local checkout yet; a pseudo path
+        // keeps path identity comparisons honest.
+        path: localPath ? path.resolve(localPath) : `remote://${owner}/${repo}`,
+        remote: { owner, repo, url },
+        remoteCount: 1,
+        target: null,
+        bases: {},
+        currentBranch: null,
+        addedAt: now,
+        lastActivityAt: now,
+        lastProbe: null,
+        credentialMode: 'account',
+        remoteKey: `${owner}/${repo}`.toLowerCase()
+      }
+      const added = await index.add(record)
+      emit({ type: 'object-updated', object: added })
+      emit({ type: 'snapshot-changed', reason: 'object-added' })
+      return added
+    },
+
+    async removeObject(id: string) {
+      await index.remove(id)
+      emit({ type: 'snapshot-changed', reason: 'object-removed' })
+    },
+
+    async scanWorkspace(): Promise<ScanCandidate[]> {
+      const root = config().workspace.root
+      if (!root) return []
+      return scanWorkspace({ root, runner, index, clock })
+    },
+
+    /** D74: `inherit` follows the global transport; `relay`/`git` override it. */
+    async setObjectTransport(id: string, transport: ObjectTransport): Promise<ObjectRecord> {
+      const object = index.get(id)
+      if (!object) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+      if (transport !== 'inherit' && transport !== 'relay' && transport !== 'git') {
+        throw new YichuanError('invalid_request', '传输路径只能是 inherit / relay / git。', { action: 'none' })
+      }
+      // D75: the relay cannot reach a non-GitHub remote.
+      if (transport !== 'git' && object.kind === 'repo' && !object.remote) {
+        throw new YichuanError('invalid_request', '该仓库的远端不是 GitHub，只能用 git 直接操作。', {
+          action: 'check_target'
+        })
+      }
+      const updated = await index.update(id, { transport })
+      emit({ type: 'object-updated', object: updated })
+      emit({ type: 'snapshot-changed', reason: 'transport' })
+      return updated
+    },
+    async setWorkspace(root: string | null) {
+      if (root !== null) {
+        const resolved = path.resolve(root)
+        const stat = await fs.stat(resolved).catch(() => null)
+        if (!stat || !stat.isDirectory()) {
+          throw new YichuanError('invalid_request', '工作目录不存在或不是目录。', { action: 'fix_workspace' })
+        }
+        await configStore.update({ workspace: { root: resolved } })
+      } else {
+        await configStore.update({ workspace: { root: null } })
+      }
+      // D48: changing the workspace never touches registered objects.
+      emit({ type: 'snapshot-changed', reason: 'workspace' })
+    },
+
+    async probeObject(id: string): Promise<ProbeResponse> {
+      const object = await refreshObjectById(id)
+      return withBusy('探测中', async () => {
+        const result = await probes.probe(object)
+        emit({ type: 'snapshot-changed', reason: 'probe' })
+        return { object: index.get(id) ?? object, probe: result }
+      })
+    },
+
+    async inspectBranches(id: string): Promise<BranchStatus[]> {
+      const object = await refreshObjectById(id)
+      return computeBranchStatuses({ object, git })
+    },
+
+    async listObjectRemotes(id: string): Promise<RemoteView[]> {
+      const object = index.get(id)
+      if (!object) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+      if (object.kind !== 'repo') return []
+      try {
+        const remotes = await git.remotes(object.path)
+        const views = toRemoteViews(remotes)
+        if (
+          views.length !== (object.remotes?.length ?? -1) ||
+          views.some((view, index) => view.url !== object.remotes?.[index]?.url)
+        ) {
+          await index.update(object.id, { remotes: views, remoteCount: views.length })
+        }
+        return views
+      } catch {
+        return object.remotes ?? []
+      }
+    },
+
+    // --- tasks -------------------------------------------------------------
+    async createTask(request: CreateTaskRequest) {
+      const task = await requireEngine().enqueue(request)
+      emit({ type: 'snapshot-changed', reason: 'task-created' })
+      return task
+    },
+
+    async listRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]> {
+      // D76: a short cache keeps the dialog from hammering the API on every open.
+      const cacheKey = `${owner}/${repo}`.toLowerCase()
+      const hit = remoteBranchCache.get(cacheKey)
+      if (hit && clock.now() - hit.at < 30_000) return hit.branches
+      const pat = await requirePat('github.read', '读取远端分支列表')
+      const client = githubAnonymous(pat)
+      const repoInfo = await client.getRepo(owner, repo).catch(() => null)
+      const refs = await client.listRefs(owner, repo)
+      const defaultRef = repoInfo?.defaultBranch ? `refs/heads/${repoInfo.defaultBranch}` : null
+      const branches = refs
+        .filter((ref) => ref.type === 'branch')
+        .map((ref) => ({
+          name: ref.ref.replace(/^refs\/heads\//u, ''),
+          ref: ref.ref,
+          sha: ref.sha,
+          isDefault: ref.ref === defaultRef
+        }))
+        .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))
+      remoteBranchCache.set(cacheKey, { at: clock.now(), branches })
+      return branches
+    },
+    /**
+     * D76: pull one remote branch's *files* into a new local directory and
+     * register it as a publish directory bound to that remote. No `.git` is
+     * created, which is exactly the publish-directory shape (D18).
+     */
+    async pullFilesToLocal(request: {
+      owner: string
+      repo: string
+      ref: string
+      destination: string
+    }): Promise<ObjectRecord> {
+      const destination = path.resolve(request.destination)
+      const stat = await fs.stat(destination).catch(() => null)
+      if (stat) {
+        if (!stat.isDirectory()) {
+          throw new YichuanError('invalid_request', '目标路径已存在且不是目录。', { action: 'check_target' })
+        }
+        const entries = await fs.readdir(destination).catch(() => [])
+        if (entries.length > 0) {
+          throw new YichuanError('invalid_request', '目标目录非空，请换一个位置。', { action: 'check_target' })
+        }
+      }
+      const url = `https://github.com/${request.owner}/${request.repo}.git`
+      const ref = fullRef(request.ref) ?? `refs/heads/${request.ref}`
+      const task = await requireEngine().enqueue({
+        kind: 'export',
+        target: { url, ref },
+        destination,
+        label: `${request.owner}/${request.repo}`
+      })
+      const settled = await requireEngine().waitFor(task.id, 10 * 60_000)
+      if (settled.state !== 'done') {
+        throw new YichuanError(
+          settled.error?.class ?? 'internal',
+          settled.error?.message ?? '拉取文件失败。',
+          { action: settled.error?.action ?? 'retry', detail: settled.error?.detail }
+        )
+      }
+      const now = clock.now()
+      const record: ObjectRecord = {
+        id: newObjectId(now),
+        kind: 'dir',
+        name: path.basename(destination) || request.repo,
+        path: destination,
+        remote: null,
+        remoteCount: 0,
+        remotes: [],
+        target: { owner: request.owner, repo: request.repo, url, ref },
+        bases: {},
+        currentBranch: null,
+        addedAt: now,
+        lastActivityAt: now,
+        lastProbe: null,
+        credentialMode: 'account',
+        remoteKey: null
+      }
+      const added = await index.add(record)
+      emit({ type: 'object-updated', object: added })
+      emit({ type: 'snapshot-changed', reason: 'files-pulled' })
+      return added
+    },
+    async cloneRemote(request: CloneRequest) {
+      if (!request.destination || request.destination.trim().length === 0) {
+        throw new YichuanError('invalid_request', '缺少克隆目标目录。', { action: 'check_target' })
+      }
+      const parsed = parseGithubRemote(request.url)
+      if (!parsed) {
+        throw new YichuanError('invalid_request', '目标地址不是 GitHub 仓库，v1 只支持 GitHub。', {
+          action: 'check_target',
+          detail: request.url
+        })
+      }
+      let refs: string[] = []
+      if (request.allBranches === true) {
+        const readPat = await requirePat('github.read', '读取远端分支列表')
+        const list = await githubAnonymous(readPat).listRefs(parsed.owner, parsed.repo)
+        refs = list.filter((ref) => ref.type === 'branch').map((ref) => ref.ref)
+      }
+      const task = await requireEngine().enqueue({
+        kind: 'fetch',
+        target: { url: parsed.url, ref: request.ref ?? '' },
+        destination: request.destination,
+        label: `${parsed.owner}/${parsed.repo}`,
+        ...(refs.length > 1 ? { refs } : {})
+      })
+      emit({ type: 'snapshot-changed', reason: 'clone-created' })
+      return task
+    },
+
+    async retryTask(id: string) {
+      const task = await requireEngine().retry(id)
+      emit({ type: 'snapshot-changed', reason: 'task-retry' })
+      return task
+    },
+
+    async getTask(id: string) {
+      return requireEngine().get(id)
+    },
+
+    async listTasks(filter?: TaskListFilter) {
+      return filterTasks(filter)
+    },
+
+    async refresh() {
+      await withBusy('检查中', async () => {
+        await refreshAllObjectMetadata()
+        await requireEngine().refreshAll()
+        lastRefreshAt = clock.now()
+      })
+      emit({ type: 'snapshot-changed', reason: 'refresh' })
+    },
+
+    async syncObject(id: string, options?: { all?: boolean; refs?: string[] }) {
+      const object = await refreshObjectById(id)
+      if (object.kind !== 'repo') {
+        const stat = await fs.stat(object.path).catch(() => null)
+        if (!stat?.isDirectory()) {
+          throw new YichuanError('local_git', '本地目录不存在，无法同步。', {
+            action: 'fix_workspace',
+            detail: object.path
+          })
+        }
+        throw new YichuanError('invalid_request', '发布目录不支持同步，请使用发布功能。', { action: 'none' })
+      }
+      if (!object.remote) {
+        const other = object.remotes?.[0]
+        throw new YichuanError(
+          'invalid_request',
+          other
+            ? '该仓库的远端不是 GitHub，驿传只同步 GitHub 仓库。'
+            : '该对象尚未关联远端仓库。',
+          { action: 'check_target' }
+        )
+      }
+      if (!(await git.isRepo(object.path).catch(() => false))) {
+        throw new YichuanError('local_git', '本地目录不存在或不是 git 仓库，无法同步。', {
+          action: 'fix_workspace',
+          detail: object.path
+        })
+      }
+
+      const probe = await probes.probe(object)
+      if (!probe.ok) {
+        throw new YichuanError('network', probe.error ?? '无法读取远端状态，请稍后重试。', { action: 'retry' })
+      }
+
+      const wanted = options?.refs ? new Set(options.refs.map((ref) => fullRef(ref) ?? ref)) : null
+      // D70: 同步只覆盖"本地分支明确映射到远端某分支"的那些分支。
+      // 只有本地、只有远端、以及两边同名但本地没有建立映射的，都不参与同步。
+      let branches = probe.branches.filter(
+        (branch) => branch.upstream !== null && branch.localSha !== null && branch.remoteSha !== null
+      )
+      if (branches.length === 0 && probe.branches.filter((branch) => branch.upstream !== null).length === 0) {
+        throw new YichuanError(
+          'invalid_request',
+          '该仓库没有已映射的分支：同步只覆盖建立了 upstream 的分支（git push -u 或 git branch --set-upstream-to）。',
+          { action: 'none' }
+        )
+      }
+      if (options?.all === false) {
+        branches = branches.filter((branch) => branch.isCurrent)
+      }
+      if (wanted) branches = branches.filter((branch) => wanted.has(branch.ref))
+      branches = branches.slice().sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent))
+
+      const engineRef = requireEngine()
+      const tasks: TaskRecord[] = []
+      const jump = object.remote
+
+      for (const branch of branches) {
+        if (branch.relation === 'equal' || branch.relation === 'unknown') continue
+        const remoteRef = `refs/heads/${branch.upstream ?? branch.name}`
+        const needsFetch = branch.relation === 'behind' || branch.relation === 'diverged'
+        if (needsFetch) {
+          tasks.push(
+            await engineRef.enqueue({
+              kind: 'fetch',
+              objectId: object.id,
+              target: { url: jump.url, ref: remoteRef },
+              ref: remoteRef,
+              mergeInto: branch.name
+            })
+          )
+        }
+      }
+      // D40/D47: pull first, then push — enqueue order is execution order
+      // because the engine queue is serial (D19).
+      for (const branch of branches) {
+        if (branch.relation !== 'ahead' && branch.relation !== 'diverged') continue
+        const remoteRef = `refs/heads/${branch.upstream ?? branch.name}`
+        tasks.push(
+          await engineRef.enqueue({
+            kind: 'push',
+            objectId: object.id,
+            target: { url: jump.url, ref: remoteRef },
+            ref: remoteRef,
+            localRef: branch.ref
+          })
+        )
+      }
+
+      emit({ type: 'snapshot-changed', reason: 'sync' })
+      return tasks
+    },
+
+    // --- remote management -------------------------------------------------
+    async deleteRemoteRepo(owner: string, repo: string) {
+      const pat = await requirePat('repo.delete', '删除仓库所需 PAT')
+      await githubAnonymous(pat).deleteRepo(owner, repo)
+      const account = activeAccount()
+      const cache = account?.repoCache ?? null
+      if (account && cache) {
+        const repos = cache.repos.filter(
+          (entry: GithubRepo) =>
+            !(entry.owner.toLowerCase() === owner.toLowerCase() && entry.name.toLowerCase() === repo.toLowerCase())
+        )
+        await updateAccount(account.id, { repoCache: { ...cache, repos } })
+      }
+      emit({ type: 'snapshot-changed', reason: 'remote-repo-deleted' })
+    },
+
+    async deleteRemoteBranch(objectId: string, ref: string) {
+      const object = index.get(objectId)
+      if (!object) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+      const remote = object.remote ?? object.target
+      if (!remote) throw new YichuanError('invalid_request', '该对象尚未关联远端仓库。', { action: 'check_target' })
+      const full = fullRef(ref) ?? ref
+      const pat = await requirePat('branch.delete', '删除分支所需 PAT')
+      await githubAnonymous(pat).deleteRef(remote.owner, remote.repo, full)
+      const bases = { ...object.bases }
+      delete bases[full]
+      const updated = await index.update(object.id, { bases, lastActivityAt: clock.now() })
+      emit({ type: 'object-updated', object: updated })
+      emit({ type: 'snapshot-changed', reason: 'remote-branch-deleted' })
+    },
+
+    // --- diagnostics -------------------------------------------------------
+    async runDoctor(): Promise<DoctorReport> {
+      const sections: DoctorSection[] = []
+
+      sections.push(
+        await checkSection('GitHub API 连通', 'open_settings', async () => {
+          const user = await currentGithubUser()
+          if (!user) throw notConfigured('GitHub 账号（PAT）', '账号')
+          return `已登录 ${user.login}`
+        })
+      )
+
+      sections.push(
+        await checkSection('PAT 权限项', 'open_settings', async () => {
+          const states = await patManager.statuses()
+          const covered = states.filter((state) => state.covered)
+          if (covered.length === 0) throw notConfigured('GitHub PAT', '账号')
+          const optional = new Set(PERMISSION_META.filter((meta) => meta.optional).map((meta) => meta.item))
+          const missing = states
+            .filter((state) => !state.covered && !optional.has(state.item))
+            .map((state) => state.item)
+          if (missing.length > 0) {
+            throw new YichuanError('not_configured', `缺少权限项：${missing.join('、')}。`, {
+              action: 'open_settings'
+            })
+          }
+          return `已覆盖 ${covered.length} 项`
+        })
+      )
+
+      sections.push(
+        await checkSection('OneDrive 授权', 'reauthorize', async () => {
+          const tokens = await readOdTokens()
+          const account = config().onedrive.account
+          if (!tokens || !account) throw notConfigured('OneDrive 授权', 'OneDrive')
+          return `${account.email ?? account.displayName}（访问令牌有效期至 ${new Date(tokens.expiresAt).toISOString()}）`
+        })
+      )
+
+      sections.push(
+        await checkSection('OneDrive AppFolder 可写', 'reauthorize', async () => {
+          const graph = await graphClient()
+          await graph.ensureAppFolder()
+          await graph.ensureFolder('in')
+          const quota = await graph.getQuota().catch(() => null)
+          return quota
+            ? `AppFolder 可写；已用 ${quota.used} / ${quota.total} 字节`
+            : 'AppFolder 可写'
+        })
+      )
+
+      sections.push(
+        await checkSection('替身状态', 'deploy_relay', async () => {
+          const relay = activeAccount()?.relay ?? null
+          const address = relaySummary()
+          if (relay === null) throw notConfigured('替身（仓库）', '替身')
+          if (address.owner === null || address.repo === null || relay.deployedAt === null) {
+            throw notConfigured('替身（仓库）', '替身')
+          }
+          const selfCheck = relay.lastSelfCheck
+          if (selfCheck && !selfCheck.ok) {
+            throw new YichuanError('internal', `最近一次自检失败：${selfCheck.message ?? '未知原因'}。`, {
+              action: 'deploy_relay'
+            })
+          }
+          const version = relay.version !== null ? ` v${relay.version}` : ''
+          return `${address.owner}/${address.repo} @ ${relay.branch}${version}`
+        })
+      )
+
+      sections.push(
+        await checkSection('本地 git / tar', 'fix_workspace', async () => {
+          const [gitPath, tarPath] = await Promise.all([runner.which('git'), runner.which('tar')])
+          if (!gitPath || !tarPath) {
+            throw new YichuanError('not_configured', '系统缺少 git 或 tar，可执行文件不可用。', {
+              action: 'fix_workspace'
+            })
+          }
+          return `git: ${gitPath}；tar: ${tarPath}`
+        })
+      )
+
+      sections.push(
+        await checkSection('工作目录', 'fix_workspace', async () => {
+          const root = config().workspace.root
+          if (!root) return '未设置（可选）'
+          const stat = await fs.stat(root).catch(() => null)
+          if (!stat || !stat.isDirectory()) {
+            throw new YichuanError('invalid_request', '工作目录不存在。', { action: 'fix_workspace' })
+          }
+          return root
+        })
+      )
+
+      return { at: clock.now(), ok: sections.every((section) => section.ok), sections }
+    },
+
+    async exportLogs(): Promise<ExportLogsResult> {
+      const exportsDir = path.join(paths.dataDir, 'exports')
+      const stamp = new Date(clock.now()).toISOString().replace(/[:.]/gu, '-')
+      const stage = path.join(exportsDir, `${stamp}.stage`)
+      const target = path.join(exportsDir, `${stamp}.tar`)
+      await ensureDir(stage)
+      let files = 0
+      try {
+        const logFile = paths.logFile
+        const logStat = await fs.stat(logFile).catch(() => null)
+        if (logStat) {
+          await fs.copyFile(logFile, path.join(stage, 'app.jsonl'))
+          files += 1
+        }
+        const tasksStat = await fs.stat(paths.tasksFile).catch(() => null)
+        if (tasksStat) {
+          await fs.copyFile(paths.tasksFile, path.join(stage, 'tasks.json'))
+          files += 1
+        }
+        await writeJsonAtomic(path.join(stage, 'config.json'), sanitizeForExport(config()))
+        files += 1
+        await writeJsonAtomic(path.join(stage, 'meta.json'), {
+          app: deps.appVersion,
+          exportedAt: new Date(clock.now()).toISOString(),
+          dataDir: paths.dataDir
+        })
+        files += 1
+        await archive.pack(stage, target)
+      } finally {
+        await fs.rm(stage, { recursive: true, force: true }).catch(() => undefined)
+      }
+      return { path: target, files }
+    },
+
+    async clearAppFolder() {
+      return withBusy('清理云端', async () => {
+        const graph = await graphClient()
+        const removed = await graph.deleteAll()
+        emit({ type: 'snapshot-changed', reason: 'appfolder-cleared' })
+        return { removed }
+      })
+    }
+  }
+
+  return service
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+const KIND_LABELS: Record<TaskRecord['kind'], string> = {
+  push: '推送',
+  fetch: '拉取',
+  snapshot: '发布',
+  export: '导出',
+  doctor: '自检',
+  download: '下载'
+}
+
+function stotedDuration(task: TaskRecord): number {
+  if (!task.finishedAt) return 0
+  return Math.max(0, task.finishedAt - task.createdAt)
+}
+
+/** Remove anything that smells like a credential before exporting the config. */
+function sanitizeForExport(value: unknown): unknown {
+  const secretKey = /(token|secret|pat|password|credential|authorization)/iu
+  const walk = (input: unknown): unknown => {
+    if (Array.isArray(input)) return input.map(walk)
+    if (input && typeof input === 'object') {
+      const output: Record<string, unknown> = {}
+      for (const [key, child] of Object.entries(input as Record<string, unknown>)) {
+        output[key] = secretKey.test(key) ? '[redacted]' : walk(child)
+      }
+      return output
+    }
+    return input
+  }
+  return walk(value)
+}
+
+/** Re-exported for callers that want the same route metadata as the service. */
+export { APP_VERSION, PERMISSION_ITEMS, refShortName, type RelayStatus }

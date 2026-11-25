@@ -13,7 +13,7 @@
  */
 
 import * as path from 'node:path'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import type { CommandResult, CommandRunner, GitPort } from '../ports'
 import { ensureDir } from './json'
 
@@ -31,7 +31,7 @@ export function createGit(runner: CommandRunner): GitPort {
   const must = async (cwd: string | undefined, args: string[], what: string): Promise<CommandResult> => {
     const result = await git(cwd, args)
     if (result.code !== 0) {
-      throw new BighubError('local_git', `${what}失败。`, {
+      throw new YichuanError('local_git', `${what}失败。`, {
         detail: `git ${args.join(' ')} (exit ${result.code}): ${trimDetail(result.stderr)}`
       })
     }
@@ -63,6 +63,37 @@ export function createGit(runner: CommandRunner): GitPort {
       return /^[0-9a-f]{40,64}$/i.test(sha) ? sha : null
     },
 
+    async pushRemote(repoPath: string): Promise<{ code: number; stdout: string; stderr: string }> {
+      // D74: exactly what the user would type in a terminal, so git's own
+      // upstream/credential machinery applies.
+      return git(repoPath, ['push'])
+    },
+
+    async pullRemote(repoPath: string): Promise<{ code: number; stdout: string; stderr: string }> {
+      return git(repoPath, ['pull', '--ff-only'])
+    },
+    async setUpstream(repoPath: string, branch: string, remote = 'origin'): Promise<void> {
+      await git(repoPath, ['config', `branch.${branch}.remote`, remote])
+      await git(repoPath, ['config', `branch.${branch}.merge`, `refs/heads/${branch}`])
+    },
+    async upstreams(repoPath: string): Promise<Array<{ name: string; remote: string; branch: string }>> {
+      // `upstream:lstrip=3` turns refs/remotes/<remote>/<branch> into <branch>;
+      // an empty upstream means the branch has no explicit mapping.
+      const result = await git(repoPath, [
+        'for-each-ref',
+        '--format=%(refname:short)%00%(upstream:remotename)%00%(upstream:lstrip=3)',
+        'refs/heads'
+      ])
+      if (result.code !== 0) return []
+      const out: Array<{ name: string; remote: string; branch: string }> = []
+      for (const line of result.stdout.split(/\r?\n/)) {
+        if (line.length === 0) continue
+        const [name, remote, branch] = line.split('\u0000')
+        if (!name || !remote || !branch) continue
+        out.push({ name, remote, branch })
+      }
+      return out
+    },
     async branches(repoPath: string): Promise<Array<{ name: string; sha: string; current: boolean }>> {
       const result = await git(repoPath, ['for-each-ref', '--format=%(refname:short)%00%(objectname)', 'refs/heads'])
       if (result.code !== 0) return []
@@ -172,7 +203,7 @@ export function createGit(runner: CommandRunner): GitPort {
       // `HEAD` instead of `refs/heads/*`. Map whatever the bundle advertises.
       const heads = await git(repoPath, ['bundle', 'list-heads', bundleFile])
       if (heads.code !== 0) {
-        throw new BighubError('local_git', '从 bundle 读取分支失败。', {
+        throw new YichuanError('local_git', '从 bundle 读取分支失败。', {
           detail: `git bundle list-heads: ${trimDetail(heads.stderr || primary.stderr)}`
         })
       }
@@ -189,7 +220,7 @@ export function createGit(runner: CommandRunner): GitPort {
           ? await git(repoPath, ['fetch', bundleFile, ...refspecs])
           : await git(repoPath, ['fetch', bundleFile, '+refs/*:refs/remotes/origin/*'])
       if (fallback.code !== 0) {
-        throw new BighubError('local_git', '从 bundle 初始化本地仓库失败。', {
+        throw new YichuanError('local_git', '从 bundle 初始化本地仓库失败。', {
           detail: `${trimDetail(primary.stderr)}\n${trimDetail(fallback.stderr)}`
         })
       }

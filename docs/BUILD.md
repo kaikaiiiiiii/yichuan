@@ -11,7 +11,7 @@
 
 | 做 | 不做 |
 |---|---|
-| GUI 触发的 push / fetch / pull / snapshot / export | 命令行 `kg`（推迟到 P2） |
+| GUI 触发的 push / fetch / pull / snapshot / export | 命令行 `yic`（推迟到 P2） |
 | 设置面板（PAT / OD / 替身 / 工作目录 / Github 缓存） | LFS、submodule |
 | 索引、首屏、探测、对账、远端仓库浏览 | 并发、多账号、通知进阶、深色模式 |
 | 单仓库、单分支、单任务（v1） | 安装包（当前打包受阻，见 ACCEPTANCE §4） |
@@ -28,7 +28,7 @@
 | 打包 | **electron-builder**（NSIS） | Windows installer 首选 |
 | 渲染层 | **React** | 侧栏 + 主屏的结构用组件模型最直接 |
 | 状态 | 主进程是唯一状态源，渲染层只读快照 + IPC 事件 | 不引状态库，避免双份真相 |
-| 持久化 | JSON 文件（`%APPDATA%/Bighub/`） | 数据量小，可人工检视 |
+| 持久化 | JSON 文件（`%APPDATA%/Yichuan/`） | 数据量小，可人工检视 |
 | 凭据 | **Electron `safeStorage`**（Windows 下即 DPAPI） | 内置，不需要 keytar |
 | 本地端口 | `node:http` | 只有几条路由，不值得引框架 |
 | GitHub API | 手写 `fetch` 封装 | 十来个接口，不引 octokit |
@@ -42,7 +42,7 @@
 ## 2. 仓库结构
 
 ```
-Bighub/
+Yichuan/
 ├── AGENTS.md                     工程约定
 ├── docs/                         DECISIONS / DESIGN / FUNCTIONS / GUI / RELAY / BUILD / IMPLEMENTATION / ACCEPTANCE
 │
@@ -63,7 +63,7 @@ Bighub/
 │       │   ├── objects/          对象索引（git 仓库 / 普通目录）
 │       │   ├── tasks/            任务引擎：打包 → 上传 → dispatch → 轮询 → 对账
 │       │   │   └── kinds/        APP 侧的四种任务处理
-│       │   └── services/         BighubService（唯一状态源）+ 本地 HTTP server
+│       │   └── services/         YichuanService（唯一状态源）+ 本地 HTTP server
 │       ├── preload/              IPC 桥
 │       ├── shared/               IPC 契约
 │       └── renderer/             React 界面（本地库 / Github 代码库 / 任务中心 / 设置）
@@ -71,7 +71,7 @@ Bighub/
 │           └── components/
 │
 └── relay/                        替身模板（整目录推到用户的替身库）
-    ├── .github/workflows/kg.yml
+    ├── .github/workflows/yic.yml
     └── relay/
         ├── main.mjs
         ├── crypto.mjs
@@ -106,7 +106,7 @@ Bighub/
 
 | 任务 | 验收 |
 |---|---|
-| 配置读写（`%APPDATA%/Bighub/config.json`） | 重启后设置仍在 |
+| 配置读写（`%APPDATA%/Yichuan/config.json`） | 重启后设置仍在 |
 | 凭据加解密（safeStorage） | 配置文件里看不到明文 |
 | 录入 PAT + 逐项权限检查 | 设置页逐项显示"已覆盖 / 缺失" |
 | OD OAuth（回环）+ 保存 refresh token | 显示已授权账号 |
@@ -149,11 +149,11 @@ Bighub/
 |---|---|---|
 | 1 | OD 上传/下载吞吐未知 | 先按上传会话实现；真实使用后再调分块大小 |
 | 2 | `workflow_dispatch` 返回 run id 依赖 API 版本头 | M2 时先手动验证一次 |
-| 3 | **Windows 上 `kg` 没有 stdout**（GUI 子系统程序） | P2 再解决；P1 不出 `kg`，全部走 GUI |
+| 3 | **Windows 上 `yic` 没有 stdout**（GUI 子系统程序） | P2 再解决；P1 不出 `yic`，全部走 GUI |
 | 4 | 区间 bundle 需要基点，`depth` 浅取未验证 | 先实现；失败时降级为全量 clone |
-| 5 | electron-builder 在当前 Windows 打包卡住 | 暂不产出安装包，用 `bighub.bat` 运行未打包版本；后续单独排查 |
+| 5 | electron-builder 在当前 Windows 打包卡住 | 暂不产出安装包，用 `yichuan.bat` 运行未打包版本；后续单独排查 |
 
-第 3 条是推迟 `kg` 的真正原因：Electron 是 GUI 子系统，从 cmd 启动拿不到 stdout。要么给 `kg` 单独做一个可执行文件，要么想办法 attach 控制台——这本身是 P2 的一个设计题，不该拖进 P1。
+第 3 条是推迟 `yic` 的真正原因：Electron 是 GUI 子系统，从 cmd 启动拿不到 stdout。要么给 `yic` 单独做一个可执行文件，要么想办法 attach 控制台——这本身是 P2 的一个设计题，不该拖进 P1。
 
 ---
 

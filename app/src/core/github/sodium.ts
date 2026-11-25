@@ -31,7 +31,7 @@ import {
   timingSafeEqual
 } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 
 // ---------------------------------------------------------------------------
 // BLAKE2b (RFC 7693), unkeyed, configurable digest size
@@ -131,7 +131,7 @@ function blake2bCompress(h: bigint[], block: Buffer, byteCount: bigint, last: bo
 export function blake2b(input: Buffer, digestSize: number = 64): Buffer {
   const outLen = digestSize
   if (!Number.isInteger(outLen) || outLen < 1 || outLen > 64) {
-    throw new BighubError('internal', 'BLAKE2b 摘要长度不合法。', { detail: `digestSize: ${String(outLen)}` })
+    throw new YichuanError('internal', 'BLAKE2b 摘要长度不合法。', { detail: `digestSize: ${String(outLen)}` })
   }
   const h: bigint[] = BLAKE2B_IV.slice()
   h[0] = (h[0] ?? 0n) ^ (0x01010000n ^ BigInt(outLen))
@@ -287,7 +287,7 @@ function bigIntToLeBytes(value: bigint, length: number): Buffer {
 /** Poly1305 one-time authenticator. */
 export function poly1305(message: Buffer, key: Buffer): Buffer {
   if (key.length !== 32) {
-    throw new BighubError('internal', 'Poly1305 密钥长度不正确。', { detail: `got ${key.length}` })
+    throw new YichuanError('internal', 'Poly1305 密钥长度不正确。', { detail: `got ${key.length}` })
   }
   const r = leBytesToBigInt(key.subarray(0, 16)) & CLAMP_MASK
   const s = leBytesToBigInt(key.subarray(16, 32))
@@ -311,10 +311,10 @@ export const SECRETBOX_KEY_BYTES = 32
 /** XSalsa20-Poly1305 secretbox: returns `tag[16] || ciphertext`. */
 export function secretboxSeal(message: Buffer, nonce: Buffer, key: Buffer): Buffer {
   if (nonce.length !== SECRETBOX_NONCE_BYTES) {
-    throw new BighubError('internal', 'secretbox nonce 长度不正确。', { detail: `got ${nonce.length}` })
+    throw new YichuanError('internal', 'secretbox nonce 长度不正确。', { detail: `got ${nonce.length}` })
   }
   if (key.length !== SECRETBOX_KEY_BYTES) {
-    throw new BighubError('internal', 'secretbox 密钥长度不正确。', { detail: `got ${key.length}` })
+    throw new YichuanError('internal', 'secretbox 密钥长度不正确。', { detail: `got ${key.length}` })
   }
   const subkey = hsalsa20(key, nonce.subarray(0, 16))
   const stream = salsa20Keystream(subkey, nonce.subarray(16, 24), 32 + message.length)
@@ -330,7 +330,7 @@ export function secretboxSeal(message: Buffer, nonce: Buffer, key: Buffer): Buff
 /** Open `tag || ciphertext`; throws `package_corrupt` when the tag mismatches. */
 export function secretboxOpen(box: Buffer, nonce: Buffer, key: Buffer): Buffer {
   if (box.length < SECRETBOX_TAG_BYTES) {
-    throw new BighubError('package_corrupt', '密文长度不正确。', { detail: `secretbox length ${box.length}` })
+    throw new YichuanError('package_corrupt', '密文长度不正确。', { detail: `secretbox length ${box.length}` })
   }
   const tag = box.subarray(0, SECRETBOX_TAG_BYTES)
   const ciphertext = box.subarray(SECRETBOX_TAG_BYTES)
@@ -339,7 +339,7 @@ export function secretboxOpen(box: Buffer, nonce: Buffer, key: Buffer): Buffer {
   const polyKey = stream.subarray(0, 32)
   const expected = poly1305(ciphertext, polyKey)
   if (tag.length !== expected.length || !timingSafeEqual(tag, expected)) {
-    throw new BighubError('package_corrupt', '密文校验失败，数据可能已损坏。', {
+    throw new YichuanError('package_corrupt', '密文校验失败，数据可能已损坏。', {
       detail: 'poly1305 tag mismatch'
     })
   }
@@ -359,14 +359,14 @@ const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex')
 
 function privateKeyFromRaw(raw: Buffer) {
   if (raw.length !== 32) {
-    throw new BighubError('invalid_request', '公钥/私钥长度不正确。', { detail: `x25519 key length ${raw.length}` })
+    throw new YichuanError('invalid_request', '公钥/私钥长度不正确。', { detail: `x25519 key length ${raw.length}` })
   }
   return createPrivateKey({ key: Buffer.concat([X25519_PKCS8_PREFIX, raw]), format: 'der', type: 'pkcs8' })
 }
 
 function publicKeyFromRaw(raw: Buffer) {
   if (raw.length !== 32) {
-    throw new BighubError('invalid_request', '公钥长度不正确。', { detail: `x25519 public key length ${raw.length}` })
+    throw new YichuanError('invalid_request', '公钥长度不正确。', { detail: `x25519 public key length ${raw.length}` })
   }
   return createPublicKey({ key: Buffer.concat([X25519_SPKI_PREFIX, raw]), format: 'der', type: 'spki' })
 }
@@ -374,18 +374,18 @@ function publicKeyFromRaw(raw: Buffer) {
 function rawPublicKey(key: KeyObject): Buffer {
   const jwk = key.export({ format: 'jwk' }) as { x?: string }
   if (typeof jwk.x !== 'string') {
-    throw new BighubError('internal', '无法导出 X25519 公钥。', { detail: 'JWK export missing x' })
+    throw new YichuanError('internal', '无法导出 X25519 公钥。', { detail: 'JWK export missing x' })
   }
   return Buffer.from(jwk.x, 'base64url')
 }
 
 function decodeBase64Key(value: string, what: string): Buffer {
   if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new BighubError('invalid_request', `${what}为空。`, { detail: 'empty key' })
+    throw new YichuanError('invalid_request', `${what}为空。`, { detail: 'empty key' })
   }
   const raw = Buffer.from(value, 'base64')
   if (raw.length !== 32) {
-    throw new BighubError('invalid_request', `${what}不正确。`, { detail: `expected 32 bytes, got ${raw.length}` })
+    throw new YichuanError('invalid_request', `${what}不正确。`, { detail: `expected 32 bytes, got ${raw.length}` })
   }
   return raw
 }
@@ -402,7 +402,7 @@ export function sealBox(publicKeyBase64: string, message: Buffer | string): stri
   try {
     recipient = publicKeyFromRaw(recipientRaw)
   } catch (err) {
-    throw new BighubError('invalid_request', '公钥格式不正确。', {
+    throw new YichuanError('invalid_request', '公钥格式不正确。', {
       detail: err instanceof Error ? err.message : String(err),
       cause: err
     })
@@ -414,7 +414,7 @@ export function sealBox(publicKeyBase64: string, message: Buffer | string): stri
   try {
     sharedSecret = diffieHellman({ privateKey: ephemeralPrivate, publicKey: recipient })
   } catch (err) {
-    throw new BighubError('invalid_request', '公钥无法用于加密。', {
+    throw new YichuanError('invalid_request', '公钥无法用于加密。', {
       detail: err instanceof Error ? err.message : String(err),
       cause: err
     })
@@ -433,7 +433,7 @@ export function openBox(secretKeyBase64: string, sealedBase64: string): Buffer {
   const secretRaw = decodeBase64Key(secretKeyBase64, '私钥')
   const sealed = Buffer.from(sealedBase64, 'base64')
   if (sealed.length < SEALEDBOX_OVERHEAD) {
-    throw new BighubError('package_corrupt', '密文长度不正确。', { detail: `sealed length ${sealed.length}` })
+    throw new YichuanError('package_corrupt', '密文长度不正确。', { detail: `sealed length ${sealed.length}` })
   }
   const ephemeralRaw = sealed.subarray(0, 32)
   const box = sealed.subarray(32)
@@ -443,7 +443,7 @@ export function openBox(secretKeyBase64: string, sealedBase64: string): Buffer {
   try {
     sharedSecret = diffieHellman({ privateKey: secretKey, publicKey: publicKeyFromRaw(ephemeralRaw) })
   } catch (err) {
-    throw new BighubError('package_corrupt', '密文中的公钥无效。', {
+    throw new YichuanError('package_corrupt', '密文中的公钥无效。', {
       detail: err instanceof Error ? err.message : String(err),
       cause: err
     })

@@ -30,7 +30,7 @@ import type {
 // ---------------------------------------------------------------------------
 
 export interface AppPaths {
-  /** %APPDATA%/Bighub (overridable in tests). */
+  /** %APPDATA%/Yichuan (overridable in tests). */
   dataDir: string
   configFile: string
   indexFile: string
@@ -129,6 +129,13 @@ export interface GitPort {
   currentBranch(path: string): Promise<string | null>
   headSha(path: string): Promise<string | null>
   branches(path: string): Promise<Array<{ name: string; sha: string; current: boolean }>>
+  /**
+   * Explicit local→remote branch mapping (`branch.<name>.remote` + `.merge`).
+   * Untracked branches are absent from the result (D70).
+   */
+  upstreams(path: string): Promise<Array<{ name: string; remote: string; branch: string }>>
+  /** Write `branch.<name>.remote` / `.merge` so the branch becomes tracked. */
+  setUpstream(path: string, branch: string, remote?: string): Promise<void>
   /** e.g. `[{name:'origin', url:'https://github.com/a/b.git'}]` */
   remotes(path: string): Promise<Array<{ name: string; url: string }>>
   revListCount(path: string, range: string): Promise<number>
@@ -155,6 +162,10 @@ export interface GitPort {
   checkout(path: string, ref: string): Promise<void>
   /** `git rev-parse <rev>`; null when unknown. */
   revParse(path: string, rev: string): Promise<string | null>
+  /** D74: plain `git push` using the configured upstream. */
+  pushRemote(path: string): Promise<{ code: number; stdout: string; stderr: string }>
+  /** D74: plain `git pull --ff-only` using the configured upstream. */
+  pullRemote(path: string): Promise<{ code: number; stdout: string; stderr: string }>
 }
 
 /** tar-based package tool (BUILD P1 decision P1 in IMPLEMENTATION.md). */
@@ -227,7 +238,7 @@ export interface DispatchResult {
 }
 
 export interface DispatchOptions {
-  /** workflow file name or id, e.g. `kg.yml`. */
+  /** workflow file name or id, e.g. `yic.yml`. */
   workflowFile: string
   /** The single JSON input (RELAY.md §2). */
   inputs: Record<string, string>
@@ -273,8 +284,19 @@ export interface GithubApi {
   downloadWorkflowRunLogs(owner: string, repo: string, runId: number): Promise<Buffer>
   getRepoSecretPublicKey(owner: string, repo: string): Promise<{ keyId: string; key: string }>
   putRepoSecret(owner: string, repo: string, name: string, sealedBase64: string): Promise<void>
-  /** Create/update files on a branch using the Git Data API (relay injection). */
-  upsertFiles(owner: string, repo: string, branch: string, files: RepoFile[], message: string): Promise<{ commitSha: string }>
+  /**
+   * Commit files to a branch using the Git Data API (relay injection).
+   * With `replace`, the resulting tree contains **exactly** `files` — anything
+   * already in the repo that is not in the list is dropped.
+   */
+  upsertFiles(
+    owner: string,
+    repo: string,
+    branch: string,
+    files: RepoFile[],
+    message: string,
+    options?: { replace?: boolean }
+  ): Promise<{ commitSha: string }>
   /** Raw file content at a ref, or null. */
   getFile(owner: string, repo: string, path: string, ref?: string): Promise<{ sha: string; content: Buffer } | null>
 }
@@ -493,11 +515,15 @@ export interface ProbeService {
 
 /** F05–F07 relay lifecycle (see relaydeploy/). */
 export interface RelayDeployer {
-  deploy(input?: { owner?: string; repo?: string; visibility?: 'public' | 'private' }): Promise<RelayDeployResult>
-  upgrade(): Promise<RelayDeployResult>
+  /**
+   * Deploy **or** re-deploy the relay. The path is never configured: it is
+   * always `<login>/yichuan-relay`, derived from the PAT that manages the relay.
+   * The template tree is force-replaced, so whatever was there before is gone.
+   */
+  deploy(): Promise<RelayDeployResult>
   /** Live status read from GitHub (deployed commit, template version). */
   status(): Promise<RelaySummary>
-  /** The permanent KG_KEY, generating and storing it on first use. */
+  /** The permanent YIC_KEY, generating and storing it on first use. */
   relayKey(): Promise<string>
 }
 

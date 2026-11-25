@@ -21,6 +21,7 @@ import {
   formatDuration,
   formatRelativeTime,
   isActiveTask,
+  remoteLabel,
   shortTaskId,
   taskActionLabel,
   taskDuration,
@@ -59,7 +60,6 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
   const [branchesError, setBranchesError] = useState<string | null>(null)
   const [remotes, setRemotes] = useState<RemoteView[] | null>(null)
   const [expandedRef, setExpandedRef] = useState<string | null>(null)
-  const [renameOpen, setRenameOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
 
   const loadBranches = useCallback(async (): Promise<void> => {
@@ -117,7 +117,11 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
     [app.snapshot.tasks, object.id]
   )
 
-  const remoteText = object.remote ? `${object.remote.owner}/${object.remote.repo}` : '未关联远端'
+  const remoteText = object.remote
+    ? `${object.remote.owner}/${object.remote.repo}`
+    : object.remotes?.[0]
+      ? `${remoteLabel(object.remotes[0].url)}（非 GitHub）`
+      : '未关联远端'
 
   const probe = (): void => {
     void app.run('探测远端', () => api.probeObject(object.id)).then((result) => {
@@ -132,7 +136,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
       // pretending it worked.
       app.notifyError(
         new RendererError({
-          name: 'BighubError',
+          name: 'YichuanError',
           class: 'network',
           message: `探测失败：${result.probe.error ?? '未知原因'}`,
           action: 'retry'
@@ -145,7 +149,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
   const sync = (): void => {
     void app.run('同步对象', () => api.syncObject(object.id, { all: true })).then((tasks) => {
       if (tasks) {
-        app.toast(tasks.length > 0 ? `已创建 ${tasks.length} 个同步任务` : '没有需要同步的分支')
+        app.toast(tasks.length > 0 ? `已创建 ${tasks.length} 个同步任务` : '没有可同步的分支（同步只覆盖已映射的分支）')
         void app.reload()
         void loadBranches()
       }
@@ -188,9 +192,6 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
             </span>
             <h1 className="screen-title">{object.name}</h1>
             <Badge tone={object.badge} title={badgeTitle(object)}>{badgeLabel(object)}</Badge>
-            <button type="button" className="icon-btn" title="重命名" onClick={() => setRenameOpen(true)}>
-              ✎
-            </button>
           </div>
           <p className="screen-subtitle">
             <span>{remoteText}</span>
@@ -239,7 +240,11 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
         {remotes === null ? (
           <p className="muted">正在读取 git remote…</p>
         ) : remotes.length === 0 ? (
-          <p className="muted">这个仓库没有配置远端。</p>
+          <p className="muted">
+            {object.remote
+              ? `本地 git 里没有 remote；驿传记录的远端是 ${object.remote.owner}/${object.remote.repo}。`
+              : '这个仓库没有配置远端。'}
+          </p>
         ) : (
           <ul className="remote-path-list">
             {remotes.map((remote) => (
@@ -292,6 +297,11 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
                         <span className="branch-name">{branch.name}</span>
                         {branch.isCurrent ? <span className="branch-current-tag">当前</span> : null}
                         {branch.remoteOnly ? <span className="branch-other-tag">仅远端</span> : null}
+                        {!branch.localOnly && !branch.remoteOnly && branch.upstream === null ? (
+                          <span className="branch-other-tag" title="没有 branch.<name>.merge 映射，不参与同步">
+                            未映射
+                          </span>
+                        ) : null}
                       </td>
                       <td>
                         <Badge tone={branch.localOnly ? 'neutral' : branchBadge(branch)}>
@@ -330,7 +340,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
                         <td colSpan={4}>
                           <div className="branch-explain">
                             <p className="branch-explain-title">
-                              「{branch.name}」本地与远端各有对方没有的提交。bighub 不替你决定怎么处理，三条出路：
+                              「{branch.name}」本地与远端各有对方没有的提交。yichuan 不替你决定怎么处理，三条出路：
                             </p>
                             <ul>
                               <li>
@@ -362,18 +372,10 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
         </p>
       </section>
 
+      <TransportPanel object={object} />
+
       <TaskTimeline object={object} tasks={objectTasks.slice(0, 10)} now={now} />
 
-      {renameOpen ? (
-        <RenameDialog
-          object={object}
-          onClose={() => setRenameOpen(false)}
-          onRenamed={() => {
-            setRenameOpen(false)
-            void app.reload()
-          }}
-        />
-      ) : null}
       {removeOpen ? (
         <RemoveObjectDialog
           object={object}
@@ -408,7 +410,6 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
   const app = useApp()
   const now = useNow(30_000)
   const [publishOpen, setPublishOpen] = useState(false)
-  const [renameOpen, setRenameOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
 
   const objectTasks = useMemo(
@@ -422,8 +423,8 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
   const lastPublish = objectTasks.find((task) => task.kind === 'snapshot' && task.state === 'done') ?? null
   const target = object.target
   const targetText = target
-    ? `${target.owner}/${target.repo} · 分支 ${target.ref.replace(/^refs\/heads\//, '')}`
-    : '未关联目标'
+    ? `${target.url} · 分支 ${target.ref.replace(/^refs\/heads\//, '')}`
+    : '未关联发布远端'
 
   const initLocalGit = (): void => {
     void app.run('初始化 git 仓库', () => api.initLocalGit(object.id)).then((updated) => {
@@ -443,9 +444,6 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
             </span>
             <h1 className="screen-title">{object.name}</h1>
             <Badge tone={object.badge} title={badgeTitle(object)}>{badgeLabel(object)}</Badge>
-            <button type="button" className="icon-btn" title="重命名" onClick={() => setRenameOpen(true)}>
-              ✎
-            </button>
           </div>
           <p className="screen-subtitle">
             <span className="mono">{object.path}</span>
@@ -505,6 +503,8 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
         )}
       </section>
 
+      <TransportPanel object={object} />
+
       <TaskTimeline object={object} tasks={objectTasks.slice(0, 10)} now={now} />
 
       {publishOpen ? <PublishDialog object={object} onClose={() => setPublishOpen(false)} /> : null}
@@ -515,16 +515,6 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
           onRemoved={() => {
             setRemoveOpen(false)
             app.setView({ kind: 'objects' })
-            void app.reload()
-          }}
-        />
-      ) : null}
-      {renameOpen ? (
-        <RenameDialog
-          object={object}
-          onClose={() => setRenameOpen(false)}
-          onRenamed={() => {
-            setRenameOpen(false)
             void app.reload()
           }}
         />
@@ -605,7 +595,7 @@ function RemoveObjectDialog({
   return (
     <Dialog
       title={`移除「${object.name}」`}
-      subtitle="只从 Bighub 的索引里移除，不会动磁盘上的目录，也不会动远端。"
+      subtitle="只从 Yichuan 的索引里移除，不会动磁盘上的目录，也不会动远端。"
       onClose={onClose}
       footer={
         <>
@@ -623,59 +613,76 @@ function RemoveObjectDialog({
   )
 }
 
-function RenameDialog({
-  object,
-  onClose,
-  onRenamed
-}: {
-  object: ObjectView
-  onClose: () => void
-  onRenamed: () => void
-}) {
+/** D74: per-repo transport, either inherit the global default or pin one. */
+function TransportPanel({ object }: { object: ObjectView }) {
   const app = useApp()
-  const [name, setName] = useState(object.name)
-  const [formError, setFormError] = useState<string | null>(null)
+  const own = object.transport !== undefined && object.transport !== 'inherit' ? object.transport : null
+  const [independent, setIndependent] = useState(own !== null)
+  const [mode, setMode] = useState<'relay' | 'git'>(own === 'git' ? 'git' : 'relay')
+  // D75: the relay only reaches GitHub remotes.
+  const relayAvailable = object.kind !== 'repo' || object.remote !== null
 
-  const submit = async (): Promise<void> => {
-    const value = name.trim()
-    if (!value) {
-      setFormError('名称不能为空。')
-      return
-    }
-    const record = await app.run('重命名对象', () => api.renameObject(object.id, value))
-    if (record) onRenamed()
+  const save = (transport: 'inherit' | 'relay' | 'git'): void => {
+    void app.run('保存传输路径', async () => {
+      await api.setObjectTransport(object.id, transport)
+      await app.reload()
+      app.toast('传输路径已保存。')
+      return true
+    })
   }
 
   return (
-    <Dialog
-      title="重命名对象"
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            关闭
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => void submit()}>
-            保存
-          </button>
-        </>
-      }
-    >
-      <div className="form">
-        <label className="form-label" htmlFor="rename-input">
-          显示名称
-        </label>
-        <input
-          id="rename-input"
+    <section className="card">
+      <header className="card-head">
+        <h2>传输路径</h2>
+        <span className="card-hint">{independent ? '独立设置' : '跟随全局'}</span>
+      </header>
+      <div className="field">
+        <select
           className="input"
-          type="text"
-          value={name}
-          spellCheck={false}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <p className="form-hint">只改显示名称，不改磁盘目录。</p>
-        {formError ? <p className="form-error">{formError}</p> : null}
+          value={independent ? 'independent' : 'inherit'}
+          onChange={(event) => {
+            const next = event.target.value === 'inherit'
+            setIndependent(!next)
+            save(next ? 'inherit' : mode)
+          }}
+        >
+          <option value="inherit">使用全局设置</option>
+          <option value="independent" disabled={!relayAvailable}>代码库独立设置</option>
+        </select>
       </div>
-    </Dialog>
+      {independent ? (
+        <div className="radio-stack">
+          <label className="switch-row">
+            <input
+              type="radio"
+              name={`transport-${object.id}`}
+              checked={mode === 'relay'}
+              disabled={!relayAvailable}
+              onChange={() => {
+                setMode('relay')
+                save('relay')
+              }}
+            />
+            <span>使用 OneDrive 中转，替身操作</span>
+          </label>
+          <label className="switch-row">
+            <input
+              type="radio"
+              name={`transport-${object.id}`}
+              checked={mode === 'git'}
+              onChange={() => {
+                setMode('git')
+                save('git')
+              }}
+            />
+            <span>使用 git 直接操作</span>
+          </label>
+        </div>
+      ) : null}
+      {object.kind === 'repo' && !object.remote ? (
+        <p className="form-hint">远端不是 GitHub，只能用 git 直接操作。</p>
+      ) : null}
+    </section>
   )
 }

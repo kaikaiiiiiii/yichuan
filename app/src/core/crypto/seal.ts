@@ -1,5 +1,5 @@
 /**
- * KG_KEY envelope: ChaCha20-Poly1305 (RELAY.md §5, IMPLEMENTATION.md §7).
+ * YIC_KEY envelope: ChaCha20-Poly1305 (RELAY.md §5, IMPLEMENTATION.md §7).
  *
  * Wire format (shared with the relay's `crypto.mjs`):
  *
@@ -11,11 +11,11 @@
  * Node/OpenSSL do. Using the same pure implementation on the APP side keeps the
  * wire format identical everywhere. The key itself is 32 random bytes from
  * `crypto.randomBytes(32)`, base64 encoded; it is generated once, stored in the
- * OS key chain and written as the relay repo's single `KG_KEY` secret (D14).
+ * OS key chain and written as the relay repo's single `YIC_KEY` secret (D14).
  */
 
 import { randomBytes } from 'node:crypto'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import {
   CHACHA20_KEY_BYTES,
   CHACHA20_NONCE_BYTES,
@@ -28,23 +28,23 @@ export const SEAL_NONCE_BYTES = CHACHA20_NONCE_BYTES
 export const SEAL_TAG_BYTES = POLY1305_TAG_BYTES
 export const RELAY_KEY_BYTES = CHACHA20_KEY_BYTES
 
-/** New base64 KG_KEY (32 bytes). */
+/** New base64 YIC_KEY (32 bytes). */
 export function generateRelayKey(): string {
   return randomBytes(RELAY_KEY_BYTES).toString('base64')
 }
 
 function decodeKey(keyBase64: string): Buffer {
   if (typeof keyBase64 !== 'string' || keyBase64.length === 0) {
-    throw new BighubError('invalid_request', '加密密钥无效。', { detail: 'empty relay key' })
+    throw new YichuanError('invalid_request', '加密密钥无效。', { detail: 'empty relay key' })
   }
   let key: Buffer
   try {
     key = Buffer.from(keyBase64, 'base64')
   } catch (err) {
-    throw new BighubError('invalid_request', '加密密钥格式不正确。', { detail: String(err) })
+    throw new YichuanError('invalid_request', '加密密钥格式不正确。', { detail: String(err) })
   }
   if (key.length !== RELAY_KEY_BYTES) {
-    throw new BighubError('invalid_request', '加密密钥长度不正确。', {
+    throw new YichuanError('invalid_request', '加密密钥长度不正确。', {
       detail: `expected ${RELAY_KEY_BYTES} bytes, got ${key.length}`
     })
   }
@@ -58,7 +58,7 @@ export function sealBuffer(keyBase64: string, plaintext: Buffer): Buffer {
   try {
     return Buffer.concat([nonce, chacha20Poly1305Seal(key, nonce, plaintext)])
   } catch (err) {
-    throw new BighubError('internal', '加密失败。', {
+    throw new YichuanError('internal', '加密失败。', {
       detail: err instanceof Error ? err.message : String(err),
       cause: err
     })
@@ -69,7 +69,7 @@ export function sealBuffer(keyBase64: string, plaintext: Buffer): Buffer {
 export function openBuffer(keyBase64: string, sealed: Buffer): Buffer {
   const key = decodeKey(keyBase64)
   if (sealed.length < SEAL_NONCE_BYTES + SEAL_TAG_BYTES) {
-    throw new BighubError('package_corrupt', '密文长度不正确，无法解密。', {
+    throw new YichuanError('package_corrupt', '密文长度不正确，无法解密。', {
       detail: `sealed length ${sealed.length}`
     })
   }
@@ -78,7 +78,7 @@ export function openBuffer(keyBase64: string, sealed: Buffer): Buffer {
   try {
     return chacha20Poly1305Open(key, nonce, body)
   } catch (err) {
-    throw new BighubError('package_corrupt', '密文校验失败，数据可能已损坏。', {
+    throw new YichuanError('package_corrupt', '密文校验失败，数据可能已损坏。', {
       detail: err instanceof Error ? err.message : String(err),
       cause: err
     })
@@ -96,7 +96,7 @@ export function openString(keyBase64: string, sealed: string): string {
   try {
     raw = Buffer.from(sealed, 'base64')
   } catch (err) {
-    throw new BighubError('package_corrupt', '密文格式不正确。', { detail: String(err) })
+    throw new YichuanError('package_corrupt', '密文格式不正确。', { detail: String(err) })
   }
   return openBuffer(keyBase64, raw).toString('utf8')
 }

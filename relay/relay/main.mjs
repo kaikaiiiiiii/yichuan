@@ -3,9 +3,9 @@
  * Relay entry point (RELAY.md §2/§3, IMPLEMENTATION.md P4).
  *
  * One `workflow_dispatch` input carries the complete task manifest as JSON;
- * `KG_KEY` is the relay repo's single long-lived secret. This file:
+ * `YIC_KEY` is the relay repo's single long-lived secret. This file:
  *
- *  1. parses/validates KG_TASK and rejects unknown schema/kind explicitly,
+ *  1. parses/validates YIC_TASK and rejects unknown schema/kind explicitly,
  *  2. unpacks the uplink task package when there is one (hash + inner manifest),
  *  3. dispatches to one of the five kinds,
  *  4. writes one downlink result package (`status.json` + `log.txt` + payload),
@@ -33,17 +33,19 @@ import * as fetchKind from './kinds/fetch.mjs'
 import * as snapshotKind from './kinds/snapshot.mjs'
 import * as exportKind from './kinds/export.mjs'
 import * as doctorKind from './kinds/doctor.mjs'
+import * as downloadKind from './kinds/download.mjs'
 
 const KIND_MODULES = Object.freeze({
   push: pushKind,
   fetch: fetchKind,
   snapshot: snapshotKind,
   export: exportKind,
-  doctor: doctorKind
+  doctor: doctorKind,
+  download: downloadKind
 })
 
 export const UPLINK_KINDS = Object.freeze(new Set(['push', 'snapshot']))
-export const DOWNLINK_KINDS = Object.freeze(new Set(['fetch', 'export', 'doctor']))
+export const DOWNLINK_KINDS = Object.freeze(new Set(['fetch', 'export', 'doctor', 'download']))
 export const KNOWN_KINDS = Object.freeze(new Set([...UPLINK_KINDS, ...DOWNLINK_KINDS]))
 
 const TXN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
@@ -86,7 +88,7 @@ function assertTarget(manifest) {
 }
 
 /**
- * Structural validation of one KG_TASK manifest. Returns a RelayError or null.
+ * Structural validation of one YIC_TASK manifest. Returns a RelayError or null.
  * Schema and kind are checked first so an out-of-date relay refuses cleanly
  * instead of half-running a task it does not understand (RELAY.md §9).
  */
@@ -151,7 +153,7 @@ export function preflight(manifest) {
     if (manifest.od.out !== `out/${manifest.txn}.tar`) {
       return new RelayError('internal', 'task manifest od.out does not match the task id')
     }
-    if (manifest.kind !== 'doctor') {
+    if (manifest.kind !== 'doctor' && manifest.kind !== 'download') {
       const targetError = assertTarget(manifest)
       if (targetError) return targetError
     }
@@ -197,10 +199,10 @@ function makeOdFactory({ env, manifest, log }) {
   let client = null
   return function requireOd() {
     if (client) return client
-    if (typeof env.KG_KEY !== 'string' || env.KG_KEY.length === 0) {
-      throw new RelayError('internal', 'KG_KEY is missing')
+    if (typeof env.YIC_KEY !== 'string' || env.YIC_KEY.length === 0) {
+      throw new RelayError('internal', 'YIC_KEY is missing')
     }
-    const plaintext = openSealedText(env.KG_KEY, manifest.od.token)
+    const plaintext = openSealedText(env.YIC_KEY, manifest.od.token)
     const token = secretFromPlaintext(plaintext)
     if (!token) throw new RelayError('internal', 'OneDrive token is empty')
     log.addSecret(plaintext)
@@ -213,7 +215,7 @@ function makeOdFactory({ env, manifest, log }) {
 function makeCredentialFactory({ env, manifest, log }) {
   return function credential() {
     if (manifest.credential === null || manifest.credential === undefined) return null
-    const plaintext = openSealedText(env.KG_KEY, manifest.credential)
+    const plaintext = openSealedText(env.YIC_KEY, manifest.credential)
     const secret = secretFromPlaintext(plaintext)
     log.addSecret(plaintext)
     log.addSecret(secret)
@@ -244,7 +246,7 @@ function verifyInnerManifest({ manifest, pkgDir }) {
     throw new RelayError('package_corrupt', 'task package manifest.json is not valid JSON')
   }
   if (!isPlainObject(inner) || inner.txn !== manifest.txn || inner.kind !== manifest.kind) {
-    throw new RelayError('package_corrupt', 'task package manifest does not match KG_TASK')
+    throw new RelayError('package_corrupt', 'task package manifest does not match YIC_TASK')
   }
 }
 
@@ -258,11 +260,11 @@ async function emitStatusPackage({ env, manifest, error, phase, startedAt, log }
   const outPath = manifest.od.out
   if (!isSafeRelativeOdPath(outPath) || !outPath.startsWith('out/')) return false
   if (typeof manifest.od.token !== 'string' || manifest.od.token.length === 0) return false
-  if (typeof env.KG_KEY !== 'string' || env.KG_KEY.length === 0) return false
+  if (typeof env.YIC_KEY !== 'string' || env.YIC_KEY.length === 0) return false
 
   let token
   try {
-    const plaintext = openSealedText(env.KG_KEY, manifest.od.token)
+    const plaintext = openSealedText(env.YIC_KEY, manifest.od.token)
     log.addSecret(plaintext)
     token = secretFromPlaintext(plaintext)
     log.addSecret(token)
@@ -272,7 +274,7 @@ async function emitStatusPackage({ env, manifest, error, phase, startedAt, log }
   }
   if (!token) return false
 
-  const tmpRoot = fs.mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), 'kg-status-'))
+  const tmpRoot = fs.mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), 'yic-status-'))
   try {
     const od = createOdClient({ token })
     const status = buildStatus({ manifest, ok: false, phase, error, startedAt, redactor: log.redact })
@@ -292,29 +294,29 @@ async function emitStatusPackage({ env, manifest, error, phase, startedAt, log }
 
 /**
  * Run one task. Returns the process exit code (0 ok, 1 task failure,
- * 2 usage/input error). Never prints KG_TASK, KG_KEY or any secret.
+ * 2 usage/input error). Never prints YIC_TASK, YIC_KEY or any secret.
  */
 export async function main(env = process.env) {
-  const rawTask = env.KG_TASK
+  const rawTask = env.YIC_TASK
   if (typeof rawTask !== 'string' || rawTask.trim().length === 0) {
-    process.stderr.write("relay: KG_TASK is required (it carries the workflow_dispatch input 'task')\n")
+    process.stderr.write("relay: YIC_TASK is required (it carries the workflow_dispatch input 'task')\n")
     return 2
   }
   let manifest
   try {
     manifest = JSON.parse(rawTask)
   } catch {
-    process.stderr.write('relay: KG_TASK is not valid JSON\n')
+    process.stderr.write('relay: YIC_TASK is not valid JSON\n')
     return 2
   }
   if (!isPlainObject(manifest)) {
-    process.stderr.write('relay: KG_TASK must be a JSON object\n')
+    process.stderr.write('relay: YIC_TASK must be a JSON object\n')
     return 2
   }
 
   const kindValue = typeof manifest.kind === 'string' ? manifest.kind : 'unknown'
-  const log = createLogger({ txn: manifest.txn, kind: kindValue, secrets: [env.KG_KEY] })
-  log.addSecret(env.KG_KEY)
+  const log = createLogger({ txn: manifest.txn, kind: kindValue, secrets: [env.YIC_KEY] })
+  log.addSecret(env.YIC_KEY)
   if (isPlainObject(manifest.od)) log.addSecret(manifest.od.token)
   if (typeof manifest.credential === 'string') log.addSecret(manifest.credential)
 
@@ -338,7 +340,7 @@ export async function main(env = process.env) {
 
     const requireOd = makeOdFactory({ env, manifest, log })
     const credential = makeCredentialFactory({ env, manifest, log })
-    tmpRoot = fs.mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), 'kg-relay-'))
+    tmpRoot = fs.mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), 'yic-relay-'))
     const workDir = path.join(tmpRoot, 'work')
     const pkgDir = path.join(tmpRoot, 'pkg')
     const payloadDir = path.join(tmpRoot, 'payload')
@@ -346,7 +348,7 @@ export async function main(env = process.env) {
 
     const ctx = {
       manifest,
-      keyBase64: env.KG_KEY,
+      keyBase64: env.YIC_KEY,
       log,
       workDir,
       pkgDir,

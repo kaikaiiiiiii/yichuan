@@ -32,6 +32,35 @@ export interface InspectRepoResult {
   remote: RemoteInfo | null
 }
 
+/**
+ * Remote URLs may embed credentials (`http://user:token@host/repo.git`). They
+ * must never reach the persisted index or the renderer (IMPLEMENTATION §security).
+ */
+export function sanitizeRemoteUrl(raw: string): string {
+  const value = (raw ?? '').trim()
+  if (value.length === 0) return value
+  const scpLike = /^[^@/\s]+@[^:/\s]+:[^/]/u.test(value)
+  if (scpLike) return value
+  try {
+    const parsed = new URL(value)
+    if (parsed.username.length > 0 || parsed.password.length > 0) {
+      parsed.username = ''
+      parsed.password = ''
+    }
+    return parsed.toString().replace(/\/$/u, '')
+  } catch {
+    return value
+  }
+}
+
+/** Compact label for a remote: `pi.local:3000/kaikai/hide-blog`. */
+export function remoteLabel(url: string): string {
+  const clean = sanitizeRemoteUrl(url)
+  if (clean.length === 0) return ''
+  const scp = /^[^@/\s]+@([^:/\s]+):(.+)$/u.exec(clean)
+  const text = scp ? `${scp[1]}/${scp[2]}` : clean.replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '')
+  return text.replace(/\.git$/u, '')
+}
 export function toFullRef(ref: string | null | undefined): string | null {
   if (!ref || ref.trim().length === 0) return null
   const value = ref.trim()
@@ -63,7 +92,7 @@ export async function inspectRepo(options: InspectRepoOptions): Promise<InspectR
     headSha,
     branches,
     remotes,
-    remote: origin ? parseGithubRemote(origin.url) : null
+    remote: origin ? parseGithubRemote(sanitizeRemoteUrl(origin.url)) : null
   }
 }
 
@@ -93,6 +122,16 @@ export async function buildBranchStatuses(options: BuildBranchStatusesOptions): 
   const localBranches: Array<{ name: string; sha: string; current: boolean }> =
     object.kind === 'repo' ? await git.branches(object.path).catch(() => []) : []
 
+  // D70: a branch takes part in a sync only when it has an explicit mapping
+  // (`branch.<name>.remote` + `.merge`). The mapping may point at a remote
+  // branch with a different name, so relations are computed against it.
+  const upstreamMap = new Map<string, string>()
+  if (object.kind === 'repo') {
+    for (const entry of await git.upstreams(object.path).catch(() => [])) {
+      upstreamMap.set(entry.name, entry.branch)
+    }
+  }
+
   const remoteTips: Record<string, string> = {}
   if (fresh) {
     for (const [ref, sha] of Object.entries(fresh)) {
@@ -115,7 +154,10 @@ export async function buildBranchStatuses(options: BuildBranchStatusesOptions): 
   for (const ref of [...refs].sort()) {
     const local = localBranches.find((branch) => `refs/heads/${branch.name}` === ref)
     const localSha = local?.sha ?? null
-    const remoteSha = remoteTips[ref] ?? null
+    const upstream = local ? (upstreamMap.get(local.name) ?? null) : null
+    // Tracked: compare against the mapped remote branch. Untracked: same name.
+    const compareRef = upstream ? `refs/heads/${upstream}` : ref
+    const remoteSha = remoteTips[compareRef] ?? null
     const isCurrent = Boolean(local?.current) || (object.currentBranch !== null && ref === `refs/heads/${object.currentBranch}`)
 
     const status: BranchStatus = {
@@ -128,7 +170,8 @@ export async function buildBranchStatuses(options: BuildBranchStatusesOptions): 
       hasRemoteUpdate: false,
       isCurrent,
       remoteOnly: false,
-      localOnly: false
+      localOnly: false,
+      upstream
     }
 
     if (localSha && remoteSha) {
@@ -170,6 +213,19 @@ export async function buildBranchStatuses(options: BuildBranchStatusesOptions): 
     }
 
     statuses.push(status)
+  }
+
+  // A repo whose remote is not GitHub cannot be observed at all: reporting
+  // "仅本地" would claim the branch has no upstream when it does.
+  if (object.kind === 'repo' && !object.remote) {
+    for (const status of statuses) {
+      status.relation = 'unknown'
+      status.localOnly = false
+      status.remoteOnly = false
+      status.remoteSha = null
+      status.ahead = null
+      status.hasRemoteUpdate = false
+    }
   }
 
   return statuses

@@ -54,12 +54,12 @@ export async function run(ctx) {
       const plaintext = openSealedText(ctx.keyBase64, manifest.od.token)
       ctx.log.addSecret(plaintext)
       keyOk = true
-      checks.push({ name: 'kg_key', ok: true, detail: 'sealed token opened' })
+      checks.push({ name: 'yic_key', ok: true, detail: 'sealed token opened' })
     } else {
-      checks.push({ name: 'kg_key', ok: false, detail: 'manifest has no sealed token' })
+      checks.push({ name: 'yic_key', ok: false, detail: 'manifest has no sealed token' })
     }
   } catch (error) {
-    checks.push({ name: 'kg_key', ok: false, detail: `sealed token could not be opened (${error?.errorClass || 'internal'})` })
+    checks.push({ name: 'yic_key', ok: false, detail: `sealed token could not be opened (${error?.errorClass || 'internal'})` })
   }
 
   const schemaOk = manifest.schema === MANIFEST_SCHEMA
@@ -79,7 +79,7 @@ export async function run(ctx) {
   const reportPath = path.join(ctx.payloadDir, 'doctor.json')
   fs.mkdirSync(ctx.payloadDir, { recursive: true })
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8')
-  if (!keyOk) throw new RelayError('internal', 'KG_KEY could not open the sealed token')
+  if (!keyOk) throw new RelayError('internal', 'YIC_KEY could not open the sealed token')
   // `ok` only gates the status.json flag; the report itself always travels in
   // the package so the APP can show which check failed.
   return { sha: null, bytes: fs.statSync(reportPath).size, ok: checks.every((check) => check.ok) }

@@ -6,7 +6,7 @@
  * every user authorizes his/her own OneDrive against it. The client id is a
  * public identifier (like Joplin's or rclone's built-in app id), so shipping it
  * inside the app is normal and safe. There is deliberately **no client secret**:
- * Bighub is a public client using authorization-code + PKCE.
+ * Yichuan is a public client using authorization-code + PKCE.
  *
  * End users therefore never touch Azure. The value below is the app registration
  * owned by this build's developer and is **not user-configurable**: there is no

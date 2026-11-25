@@ -123,7 +123,7 @@ function segmentDistance(px, py, ax, ay, bx, by) {
 }
 
 /**
- * Draw the Bighub mark into an RGBA buffer.
+ * Draw the Yichuan mark into an RGBA buffer.
  * @param {number} size final pixel size
  * @param {number} scale geometry space (size * SS)
  */

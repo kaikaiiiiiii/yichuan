@@ -73,7 +73,7 @@ function downlinkFixture({ key, kind, target, base = null, options = {}, credent
 }
 
 test('push: applies the bundle with a lease, advances the ref, writes nothing to OD', async (t) => {
-  const root = tempDir('kg-e2e-push-')
+  const root = tempDir('yic-e2e-push-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -108,7 +108,7 @@ test('push: applies the bundle with a lease, advances the ref, writes nothing to
 })
 
 test('push: depth hint that misses the base falls back to a full fetch (P7)', async (t) => {
-  const root = tempDir('kg-e2e-push-depth-')
+  const root = tempDir('yic-e2e-push-depth-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -160,7 +160,7 @@ test('push: depth hint that misses the base falls back to a full fetch (P7)', as
 })
 
 test('fetch: produces a bundle that can be fetched back; incremental after that', async (t) => {
-  const root = tempDir('kg-e2e-fetch-')
+  const root = tempDir('yic-e2e-fetch-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -207,7 +207,7 @@ test('fetch: produces a bundle that can be fetched back; incremental after that'
 })
 
 test('fetch: target ref that does not exist reports target_not_found in the result package', async (t) => {
-  const root = tempDir('kg-e2e-fetch-missing-')
+  const root = tempDir('yic-e2e-fetch-missing-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -225,7 +225,7 @@ test('fetch: target ref that does not exist reports target_not_found in the resu
 })
 
 test('fetch: works when KG_GRAPH_BASE is a bare Graph root (APP fake Graph shape)', async (t) => {
-  const root = tempDir('kg-e2e-graphroot-')
+  const root = tempDir('yic-e2e-graphroot-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -242,7 +242,7 @@ test('fetch: works when KG_GRAPH_BASE is a bare Graph root (APP fake Graph shape
 })
 
 test('export: payload/files.tar carries the file tree without .git', async (t) => {
-  const root = tempDir('kg-e2e-export-')
+  const root = tempDir('yic-e2e-export-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -270,7 +270,7 @@ test('export: payload/files.tar carries the file tree without .git', async (t) =
 })
 
 test('push: canonical https URL + git url.insteadOf + http.extraheader works (APP e2e path)', async (t) => {
-  const root = tempDir('kg-e2e-rewrite-')
+  const root = tempDir('yic-e2e-rewrite-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -312,7 +312,7 @@ test('push: canonical https URL + git url.insteadOf + http.extraheader works (AP
 })
 
 test('snapshot: deterministic mirror commit, replay is a no-op, no OD traffic', async (t) => {
-  const root = tempDir('kg-e2e-snapshot-')
+  const root = tempDir('yic-e2e-snapshot-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -320,7 +320,7 @@ test('snapshot: deterministic mirror commit, replay is a no-op, no OD traffic', 
   })
   const key = makeKey()
   const files = { 'index.html': '<html>snapshot</html>\n', 'assets/app.js': 'console.log(1)\n' }
-  const author = { name: 'Big Hub', email: 'bighub@example.com' }
+  const author = { name: 'Big Hub', email: 'yichuan@example.com' }
   const options = { mode: 'mirror', message: 'snapshot test', created_at: '2026-01-01T00:00:00.000Z' }
 
   const empty1 = path.join(root, 'empty1.git')
@@ -395,14 +395,14 @@ test('snapshot: deterministic mirror commit, replay is a no-op, no OD traffic', 
 })
 
 test('snapshot: mirror removes extra files, overlay keeps them', async (t) => {
-  const root = tempDir('kg-e2e-snapshot-modes-')
+  const root = tempDir('yic-e2e-snapshot-modes-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
     rm(root)
   })
   const key = makeKey()
-  const author = { name: 'Big Hub', email: 'bighub@example.com' }
+  const author = { name: 'Big Hub', email: 'yichuan@example.com' }
   const createdAt = '2026-02-02T00:00:00.000Z'
 
   const mirrorSeed = seedRemote(root, 'mirror.git', { 'README.md': 'old readme\n' })
@@ -443,7 +443,7 @@ test('snapshot: mirror removes extra files, overlay keeps them', async (t) => {
 })
 
 test('doctor: writes payload/doctor.json and a status package without a target', async (t) => {
-  const root = tempDir('kg-e2e-doctor-')
+  const root = tempDir('yic-e2e-doctor-')
   const graph = await createFakeGraph()
   t.after(async () => {
     await graph.close()
@@ -459,11 +459,11 @@ test('doctor: writes payload/doctor.json and a status package without a target',
   assert.ok(fs.existsSync(doctorPath))
   const report = JSON.parse(fs.readFileSync(doctorPath, 'utf8'))
   assert.equal(report.manifest_schema, 1)
-  assert.equal(report.relay_version, 1)
+  assert.equal(report.relay_version, 2)
   assert.ok(report.node)
   assert.ok(report.git)
   const names = report.checks.map((check) => check.name)
-  for (const expected of ['node', 'git', 'tar', 'kg_key', 'schema']) {
+  for (const expected of ['node', 'git', 'tar', 'yic_key', 'schema']) {
     assert.ok(names.includes(expected), `doctor check missing: ${expected}`)
   }
   assert.equal(report.checks.every((check) => check.ok), true, 'all doctor checks should pass in this environment')

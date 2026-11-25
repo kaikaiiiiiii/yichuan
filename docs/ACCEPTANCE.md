@@ -2,6 +2,7 @@
 
 > 对应 `BUILD.md` §3 的里程碑。每个里程碑都给出**可重复执行的验证方式**；凡是需要真实凭据的步骤单独标注。
 > 无凭据环境下可验证到 M4 的**逻辑闭环**（本地假 GitHub/假 Graph + 真 git + 真 relay），见 §3。
+> **注**：产品已从 Bighub 定名为「驿传」（D63）。下列历史记录中的仓库名 `kaikaiiiiiii/bighub-relay` 与 run 链接保持原样——那是改名前的真实部署，不改写成新名字，以免记录失真。
 
 ---
 
@@ -16,7 +17,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 ```
 
 构建产物：`app/out/main/index.js`、`app/out/preload/index.js`、`app/out/renderer/index.html`。
-安装包：`cd app && npm run dist`（electron-builder NSIS，输出 `app/release/`）。**当前机器打包会卡住，暂无可用安装包**；日常使用 `bighub.bat`。
+安装包：`cd app && npm run dist`（electron-builder NSIS，输出 `app/release/`）。**当前机器打包会卡住，暂无可用安装包**；日常使用 `yichuan.bat`。
 
 ---
 
@@ -28,14 +29,14 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 |---|---|---|
 | electron-vite 工程，`npm run dev` 开窗 | 运行 `npm run dev`；看到侧栏 + 主区布局 | 已验证（dev 实机运行；生产构建与打包产物另测） |
 | 托盘 + 关闭到托盘 + 单实例锁 | 关窗后进程仍在；托盘菜单可唤回；二次启动不产生第二个实例 | 已验证（实机：关闭到托盘后进程常驻；第二实例 exit 0 且首实例存活） |
-| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取 `%APPDATA%\Bighub\service.json` 的 port/token：<br>`curl -H "x-bighub-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"bighub","version":"0.1.0",...}` | 历史已验证（当时有打包产物；当前安装包不可用，见 §4；未打包版本同样可用） |
-| 渲染层侧栏 + 主区空布局 | 界面骨架可见 | 已验证（gui-dev 逐屏截图核验；最新构建 main 287 kB / preload 1.2 kB / renderer 778 kB JS + 50 kB CSS） |
+| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取 `%APPDATA%\Yichuan\service.json` 的 port/token：<br>`curl -H "x-yichuan-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"yichuan","version":"0.1.0",...}` | 历史已验证（当时有打包产物；当前安装包不可用，见 §4；未打包版本同样可用） |
+| 渲染层侧栏 + 主区空布局 | 界面骨架可见 | 已验证（gui-dev 逐屏截图核验；最新构建 main 333 kB / preload 1.8 kB / renderer 811 kB JS + 58 kB CSS） |
 
 ### M1 · 设置与凭据
 
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
-| 配置读写（`%APPDATA%/Bighub/config.json`） | 改设置 → 重启 APP → 设置仍在；`unit.platform.config` 覆盖原子写/损坏回退 | 自动 |
+| 配置读写（`%APPDATA%/Yichuan/config.json`） | 改设置 → 重启 APP → 设置仍在；`unit.platform.config` 覆盖原子写/损坏回退 | 自动 |
 | 凭据加解密（safeStorage） | `secrets.json` 里只有 base64 密文，无明文 PAT；`unit.platform.secretStore` | 自动 + 人工检查文件 |
 | PAT 录入 + 逐项权限检查 | 设置 → 账号 → 输入一份默认 PAT → 权限项明细（默认折叠，可展开）逐项显示 已覆盖 / 未验证 / 缺失；`unit.platform.patManager` | 自动（假 GitHub，9 项逐项判断；默认单 PAT 写入全部项，单项补录只覆盖该项）+ 界面已截图核验；真实 PAT 待人工 |
 | OD OAuth（回环）+ 保存 refresh token | 设置 → OneDrive → 授权（内置开发者共享 client id；普通用户无需 Azure）→ 浏览器回环 → 显示账号；`unit.platform.oauth/loopback` | 自动（假 token 端点 + 回环流程）；真实授权按 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md) 人工验收 |
@@ -58,11 +59,12 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 |---|---|---|
 | 对象索引读写（`index.json`） | 添加目录 → 重启 → 列表仍在；`unit.engine.objectStore` | 已验证（单测；索引原子写 + 损坏回退） |
 | 添加本地仓库 | 本地库右下角「＋ 添加目录」→ 选择含 `.git` 的目录 → 自动按 git 仓库出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addDirectory；e2e 覆盖） |
-| 添加目录自动识别 `.git` | 添加对话框只填路径：普通目录 → `kind=dir,target=null`；含 `.git` → `kind=repo`；详情里可 `git init` 转为 repo | 已验证（`e2e.publish` add-directory 测试 + 真实临时目录 UI 添加/初始化） |
-| 普通目录发布目标 | 发布对话框在无 target 时填 owner/repo/ref，可勾选创建私有/公开仓库；已有 target 只显示覆盖/追加 | 已验证（`e2e.publish` 配置目标并入队 snapshot；UI 字段检查；真实新建仓库未执行） |
-| 本地库卡片网格 + 属性抽屉 | 左侧「本地库」→ 圆角卡片网格（名称大字、图标+远端小字、多个 remote 显示“多个远端”）；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置；检测到 booklet/Bighub 的多个 remote） |
+| 添加目录自动识别 `.git` | 添加对话框只填路径：普通目录 → 无 target；含 `.git` → git 仓库；详情里可 `git init` 转为 repo | 已验证（`e2e.publish` add-directory 测试 + 真实临时目录 UI 添加/初始化） |
+| 目录属性现场重建 | 删除 `.git` 后刷新/5s watcher：对象从 repo 变为普通目录；索引 schema 2 不含 `kind/name/target/remote` | 已验证（e2e metadata 测试 + UI 卡片变为「普通目录」） |
+| 发布目标 `.yic/publish` | 已有发布目标迁移到目录内 `.yic/publish`；文件为 `remote/branch/lastUpdate` 三行文本；`.yic/.gitignore` 为 `*`；snapshot 不含 `.yic` | 已验证（真实 `D:\Coding\test` 迁移 + e2e） |
+| 本地库卡片网格 + 属性抽屉 | 左侧「本地库」→ 圆角卡片网格（名称大字、图标+远端小字、多个 remote 显示“多个远端”）；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置；检测到 booklet/Yichuan 的多个 remote） |
 | Github 代码库缓存 + 每日自动更新 | 左侧「Github 代码库」→ 首次无缓存显示获取入口 → 刷新 icon 拉取 34 个仓库 → 重启后直接显示缓存；设置勾选每日自动更新；点击仓库打开属性抽屉删除远端仓库 | 已验证（真实 PAT 拉取 34 个仓库并写入 config；刷新/缓存/详情抽屉截图；删除按钮确认文字校验） |
-| 本地远端列表 + 双向跳转 | 本地库 miscJar 详情显示全部 remote URL；出现「跳到远端」→ GitHub MiscJar 详情出现「跳到本地」→ 跳回本地；Bighub 多 remote 列表完整 | 已验证（真实本机对象；CDP 往返切换、remote 行数/URL 检查） |
+| 本地远端列表 + 双向跳转 | 本地库 miscJar 详情显示全部 remote URL；出现「跳到远端」→ GitHub MiscJar 详情出现「跳到本地」→ 跳回本地；Yichuan 多 remote 列表完整 | 已验证（真实本机对象；CDP 往返切换、remote 行数/URL 检查） |
 | 工作目录扫描（遇 `.git` 剪枝） | 设置工作目录 → 空状态「扫描工作目录」→ 候选列表；`unit.engine.scanner` | 已验证（单测 D34 剪枝/嵌套/linked worktree；gui-dev 实机对话框） |
 | 探测 + 状态徽标 | 对象详情 →「探测」→ 分支表出现 一致/领先 N/远端有更新/未知；`unit.engine.badge/probe` | 已验证（e2e.push probe ahead=1；e2e.fetch behind/remoteUpdate；单测六词映射） |
 
@@ -107,7 +109,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | push 预检（已一致/分叉） | `e2e.push.test.ts` | 不产生 run/包；分叉报 `diverged` 且提示先拉取 |
 | fetch/pull | `e2e.fetch.test.ts` | tracking ref 更新、当前分支 merge、out 包清理 |
 | snapshot 发布（mirror/overlay、确定性提交） | `e2e.publish.test.ts` | 目标树一致；同内容两次同 SHA |
-| 添加目录 / 后配发布目标 | `e2e.publish.test.ts` | `.git` 自动识别 kind；`initLocalGit` 转 repo；`publishDirectory` 配置 target 并入队 snapshot |
+| 添加目录 / 后配发布目标 | `e2e.publish.test.ts` | `.git` 自动识别 kind；`initLocalGit` 转 repo；`publishDirectory` 写 `.yic/publish` 并入队 snapshot |
+| 目录属性归目录 | `e2e.publish.test.ts` / `unit.engine.publishFile.test.ts` | `.git` 删除后 kind=dir；索引 schema 2 不含目录属性；`.yic/publish` 文本 round-trip |
 | doctor 自检 | `e2e.doctor.test.ts` | 结果包 status ok、relay 版本/schema 写回、selfcheck ok |
 
 ---
@@ -117,8 +120,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 - 真实 GitHub `workflow_dispatch` 的 run id 返回依赖 API/服务端行为；无返回时 APP 用「时间窗 + 未认领 run」兜底匹配（BUILD 风险 #2）。
 - 真实 OD 吞吐/配额、Actions 排队延迟未做实测（D61：先做 APP）。
 - 首次全量 clone 未做体积预警（U11）。
-- `kg` CLI 属 P2（本地 HTTP 契约已就绪）。
-- **安装包当前不可用**：`npm run dist` 在本机 electron-builder 打包阶段卡住；`app/release/` 已清理，目前通过 `bighub.bat` 运行未打包版本。
+- `yic` CLI 属 P2（本地 HTTP 契约已就绪）。
+- **安装包当前不可用**：`npm run dist` 在本机 electron-builder 打包阶段卡住；`app/release/` 已清理，目前通过 `yichuan.bat` 运行未打包版本。
 - 仅 Windows 目标。
 
 ---
@@ -128,13 +131,16 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **119 tests / 119 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
-| 替身测试 | `cd app && npm run test:relay` | **60 tests / 60 pass / 0 fail**（零依赖 node:test） |
-| 构建 | `cd app && npm run build` | main 287.43 kB / preload 1.23 kB / renderer 778.34 kB JS + 50.26 kB CSS，全部成功 |
+| 内核单测 + 端到端 | `cd app && npm test` | **141 tests / 141 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
+| 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
-| 未打包运行 | `electron .`（或 `bighub.bat`） | 进程常驻；`/api/ping` 返回版本；GUI 已重启到最新构建 |
+| 未打包运行 | `electron .`（或 `yichuan.bat`） | 进程常驻；`/api/ping` 返回版本；GUI 已重启到最新构建 |
 | 单实例锁 | 启动第二个实例 | 第二实例 0 退出，首实例存活 |
 | 稳定性复跑 | e2e 全套 ×3、publish×10 | 全绿（Windows 并发原子写 EPERM 已回归覆盖） |
 | 清理 | 验证后删除临时目录 | 无残留测试对象/临时目录 |
 
-> 历史记录：2026-11-20 曾用 electron-builder 产出 NSIS 安装包并通过打包产物 ping 验证；该产物已随 `app/release/` 清理，当前交付方式为 `bighub.bat`。
+> 历史记录：2026-11-20 曾用 electron-builder 产出 NSIS 安装包并通过打包产物 ping 验证；该产物已随 `app/release/` 清理，当前交付方式为 `yichuan.bat`。
+
+| 多账号（D66） | 侧栏 `Github` 为分组标题 + 每账号一行；设置页顶部标签页可切换 / 改名 / `+` | `unit.engine.accounts`（5 项：新增/切换/改名/移除/未知 id）+ `unit.platform.accountsMigration`（3 项：旧凭据迁移） | **已实测**（2026-11-24，真实数据）：迁移后 `github.acc-legacy.pat.*` 共 9 项、`relay.acc-legacy.yicKey` 就位；CDP 读到侧栏 `Github / kaikaiiiiiii`，标签页 `GitHub 账号：kaikaiiiiiii · 凭据：默认 PAT（全部权限项） · 上次检查：刚刚`；改名后侧栏与标签页同步为「主力号」，清空后回退登录名 |
+| 空仓库首推（409） | 新建的 `<login>/yichuan-relay` 在**零提交**状态下部署不应失败 | `unit.platform.github`：`empty repo answers 409 on ref reads`、`replace mode sends no base_tree` | **已实测**（2026-11-24）：k6i 账号部署成功，`k6i/yichuan-relay` 版本 1、自检通过（19 ms）。修复点：Git Data API 在空库上连 blob 都返回 409，改用 Contents API 建第一个提交（`.yichuan-bootstrap`），随后被 `replace` 整树覆盖掉 |

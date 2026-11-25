@@ -5,6 +5,8 @@
  * destinations: 代码库 / 任务中心 / 设置.
  */
 
+import { useEffect, useState } from 'react'
+import { api } from '../api'
 import { useApp } from '../state'
 import { isActiveTask } from '../format'
 
@@ -44,11 +46,26 @@ function SettingsIcon() {
 }
 
 export function Sidebar() {
-  const { snapshot, view, setView } = useApp()
+  const { snapshot, view, setView, switchAccount } = useApp()
   const libraryActive = view.kind === 'objects' || view.kind === 'object'
   const githubActive = view.kind === 'github'
   const activeTasks = snapshot.tasks.filter(isActiveTask).length
   const githubRepoCount = snapshot.github.remoteRepos?.repos.length ?? 0
+  const accounts = snapshot.github.accounts
+  // Avatars cannot be loaded from the network here (D68): the relay downloads
+  // them into the app cache and the main process hands them over as data URLs.
+  const [avatars, setAvatars] = useState<Record<string, string>>({})
+  const avatarSignature = accounts.map((account) => `${account.id}:${account.avatarCached ? 1 : 0}`).join('|')
+
+  useEffect(() => {
+    let cancelled = false
+    void api.listAvatars().then((next) => {
+      if (!cancelled) setAvatars(next)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [avatarSignature])
 
   return (
     <aside className="sidebar">
@@ -59,7 +76,7 @@ export function Sidebar() {
           </svg>
         </div>
         <div className="sidebar-brand-text">
-          <span className="sidebar-brand-name">Bighub</span>
+          <span className="sidebar-brand-name">Yichuan</span>
           <span className="sidebar-brand-version">v{snapshot.app.version}</span>
         </div>
       </div>
@@ -75,18 +92,46 @@ export function Sidebar() {
           <span className="sidebar-nav-label">本地库</span>
           <span className="sidebar-nav-count sidebar-nav-count--objects">{snapshot.objects.length}</span>
         </button>
-        <button
-          type="button"
-          className={`sidebar-nav-btn${githubActive ? ' is-active' : ''}`}
-          onClick={() => setView({ kind: 'github' })}
-          aria-current={githubActive ? 'page' : undefined}
-        >
-          <GithubIcon />
-          <span className="sidebar-nav-label">Github 代码库</span>
-          {githubRepoCount > 0 ? (
-            <span className="sidebar-nav-count sidebar-nav-count--github">{githubRepoCount}</span>
-          ) : null}
-        </button>
+
+        {/* Github 只是分组标题；真正的入口是下面每个账号（D66）。 */}
+        <div className="sidebar-group">
+          <div className="sidebar-nav-btn sidebar-nav-btn--static" aria-hidden="true">
+            <GithubIcon />
+            <span className="sidebar-nav-label">Github</span>
+            {githubRepoCount > 0 && accounts.length <= 1 ? (
+              <span className="sidebar-nav-count sidebar-nav-count--github">{githubRepoCount}</span>
+            ) : null}
+          </div>
+          {accounts.length === 0 ? (
+            <div className="sidebar-account-empty">未添加账号</div>
+          ) : (
+            accounts.map((account) => (
+              <button
+                key={account.id}
+                type="button"
+                className={`sidebar-nav-btn sidebar-account${
+                  githubActive && account.active ? ' is-active' : ''
+                }`}
+                onClick={() => {
+                  if (!account.active) void switchAccount(account.id)
+                  setView({ kind: 'github' })
+                }}
+                aria-current={githubActive && account.active ? 'page' : undefined}
+                title={account.login ?? account.displayName}
+              >
+                <span className="sidebar-account-mark" aria-hidden="true">
+                  {avatars[account.id] ? (
+                    <img src={avatars[account.id]} alt="" />
+                  ) : (
+                    (account.displayName.slice(0, 1) || '?')
+                  )}
+                </span>
+                <span className="sidebar-nav-label sidebar-nav-label--account">{account.displayName}</span>
+                {account.active ? <span className="sidebar-account-active" aria-hidden="true" /> : null}
+              </button>
+            ))
+          )}
+        </div>
       </nav>
 
       <div className="sidebar-spacer" />

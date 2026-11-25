@@ -635,7 +635,7 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
     // --- health-ish / logs --------------------------------------------------
     if (segments[0] === 'fake-logs') {
       const runId = Number(segments[1] ?? '0')
-      const text = `fake run ${runId} log\nkg txn=test kind=push bytes=0 elapsed=0ms\n`
+      const text = `fake run ${runId} log\nyic txn=test kind=push bytes=0 elapsed=0ms\n`
       const zip = makeStoredZip(`run-${runId}.log`, Buffer.from(text, 'utf8'))
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': String(zip.length) })
       res.end(zip)
@@ -1025,11 +1025,11 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
         const area = rest[1]
         if (area === 'workflows') {
           if (rest.length === 2 && method === 'GET') {
-            sendJson(res, 200, { total_count: 1, workflows: [{ id: 1, name: 'kg', path: '.github/workflows/kg.yml', state: 'active' }] })
+            sendJson(res, 200, { total_count: 1, workflows: [{ id: 1, name: 'yic', path: '.github/workflows/yic.yml', state: 'active' }] })
             return
           }
           if (rest.length === 3 && method === 'GET') {
-            sendJson(res, 200, { id: 1, name: 'kg', path: `.github/workflows/${rest[2]}`, state: 'active' })
+            sendJson(res, 200, { id: 1, name: 'yic', path: `.github/workflows/${rest[2]}`, state: 'active' })
             return
           }
           if (rest.length >= 4 && rest[3] === 'dispatches' && method === 'POST') {
@@ -1064,7 +1064,7 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
               jobs: [
                 {
                   id: runId * 100,
-                  name: 'kg',
+                  name: 'yic',
                   status: 'completed',
                   conclusion: 'success',
                   steps: [
@@ -1298,14 +1298,14 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
       id: runId,
       owner: state.user.login,
       repo: 'unknown',
-      workflowFile: 'kg.yml',
+      workflowFile: 'yic.yml',
       status: 'queued',
       conclusion: null,
       createdAt: now,
       updatedAt: null,
       runStartedAt: null,
       event: 'workflow_dispatch',
-      name: 'kg.yml',
+      name: 'yic.yml',
       displayTitle: `run ${runId}`,
       headBranch: 'main',
       htmlUrl: `https://github.com/${state.user.login}/unknown/actions/runs/${runId}`,
@@ -1314,7 +1314,7 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
       jobs: [
         {
           id: runId * 100,
-          name: 'kg',
+          name: 'yic',
           status: 'queued',
           conclusion: null,
           steps: [{ name: 'Set up job', status: 'queued', conclusion: null }]

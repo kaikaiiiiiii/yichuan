@@ -6,14 +6,17 @@
  * property drawer on the right instead of replacing the whole screen.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ObjectView, TaskRecord } from '../../core/types'
-import { badgeLabel, badgeTitle, formatRelativeTime, isActiveTask } from '../format'
+import { badgeLabel, badgeTitle, formatRelativeTime, isActiveTask, remoteLabel } from '../format'
+import { api, openPath, openTerminal, pathForFile, platform as platformLabels } from '../api'
 import { useApp } from '../state'
 import { Badge } from '../components/Badge'
 import { CloneDialog } from '../components/CloneDialog'
 import { ObjectIcon } from '../components/ObjectIcon'
 import { ScanDialog } from '../components/ScanDialog'
+import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
+import { PublishDialog } from '../components/PublishDialog'
 
 function SortIcon({ byName }: { byName: boolean }) {
   return (
@@ -27,20 +30,100 @@ export function ObjectsScreen() {
   const app = useApp()
   const { snapshot, view } = app
   const [scanOpen, setScanOpen] = useState(false)
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; object: ObjectView } | null>(null)
+  const [publishTarget, setPublishTarget] = useState<ObjectView | null>(null)
+  const [labels, setLabels] = useState<{ fileManagerLabel: string; terminalLabel: string } | null>(null)
+
+  useEffect(() => {
+    void api
+      platformLabels()
+      .then((info) => setLabels(info))
+      .catch(() => undefined)
+  }, [])
+
+  const fileManagerLabel = labels?.fileManagerLabel ?? '文件管理器'
+  const terminalLabel = labels?.terminalLabel ?? '终端'
   const [cloneOpen, setCloneOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<'activity' | 'name'>('activity')
 
   const selectedId = view.kind === 'object' ? view.id : null
 
+  /**
+   * 右键菜单：本地库的三种动作（D67）。
+   * - 打开目录：任何有真实路径的对象
+   * - 同步所有分支：仅 git 仓库，且只同步两边都存在的分支
+   * - 发布：仅普通目录（发布不会把它变成 git 仓库，只记住目标）
+   */
+  const menuItems = (object: ObjectView) => {
+    const isRemoteOnly = object.path.startsWith('remote://')
+    const items: ContextMenuItem[] = [
+      {
+        icon: '📁',
+        label: `在 ${fileManagerLabel} 中打开`,
+        disabled: isRemoteOnly,
+        onSelect: () => {
+          void app.run('打开目录', async () => {
+            await openPath(object.path)
+            return true
+          })
+        }
+      },
+      {
+        icon: '⌨',
+        label: `在 ${terminalLabel} 中打开`,
+        disabled: isRemoteOnly,
+        onSelect: () => {
+          void app.run('打开终端', async () => {
+            await openTerminal(object.path)
+            return true
+          })
+        }
+      }
+    ]
+    if (object.kind === 'repo') {
+      items.push({
+        icon: '↻',
+        label: '同步已映射分支',
+        onSelect: () => {
+          void app.run('同步已映射分支', async () => {
+            const tasks = await api.syncObject(object.id)
+            app.toast(
+              tasks.length > 0
+                ? `已创建 ${tasks.length} 个同步任务。`
+                : '已映射的分支都已一致（未建立映射的分支不参与同步）。'
+            )
+            await app.reload()
+            return tasks
+          })
+        }
+      })
+    }
+    if (object.kind === 'dir') {
+      items.push({
+        icon: '⤴',
+        label: object.target ? '修改发布设置…' : '发布…',
+        onSelect: () => setPublishTarget(object)
+      })
+    }
+    return items
+  }
+
+
   const objects = useMemo(() => {
     const needle = search.trim().toLowerCase()
+    // A one-letter query should match the object name, not every path. All
+    // local paths start with `D:\...`, so including `path` here made a single
+    // letter look like it did nothing.
+    const nameOnly = needle.length === 1
     const filtered = needle
       ? snapshot.objects.filter((object) => {
+          if (object.name.toLowerCase().includes(needle)) return true
+          if (nameOnly) return false
           const remote = object.remote ? `${object.remote.owner}/${object.remote.repo}` : ''
           const target = object.target ? `${object.target.owner}/${object.target.repo}` : ''
           return (
-            object.name.toLowerCase().includes(needle) ||
             remote.toLowerCase().includes(needle) ||
             target.toLowerCase().includes(needle) ||
             object.path.toLowerCase().includes(needle)
@@ -54,6 +137,75 @@ export function ObjectsScreen() {
     return filtered
   }, [snapshot.objects, search, sort])
 
+  // --- Drag & drop from the OS (D72) ---------------------------------------
+  const [dropCount, setDropCount] = useState(0)
+  const dragDepth = useRef(0)
+
+  const carriedFiles = (event: React.DragEvent): number => {
+    const items = event.dataTransfer?.items
+    if (items) {
+      let files = 0
+      for (let index = 0; index < items.length; index += 1) {
+        if (items[index]?.kind === 'file') files += 1
+      }
+      if (files > 0) return files
+    }
+    return event.dataTransfer?.files?.length ?? 0
+  }
+
+  const dragProps = {
+    onDragEnter: (event: React.DragEvent): void => {
+      const count = carriedFiles(event)
+      if (count === 0) return
+      event.preventDefault()
+      dragDepth.current += 1
+      setDropCount(count)
+    },
+    onDragOver: (event: React.DragEvent): void => {
+      const count = carriedFiles(event)
+      if (count === 0) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+      if (count !== dropCount) setDropCount(count)
+    },
+    onDragLeave: (): void => {
+      // dragleave carries no reliable payload (a child element can fire it), so
+      // the counter alone decides when the drag really left the screen.
+      if (dragDepth.current === 0) return
+      dragDepth.current -= 1
+      if (dragDepth.current === 0) setDropCount(0)
+    },
+    onDrop: (event: React.DragEvent): void => {
+      const files = Array.from(event.dataTransfer?.files ?? [])
+      if (files.length === 0) return
+      event.preventDefault()
+      dragDepth.current = 0
+      setDropCount(0)
+      const paths = [...new Set(files.map((file) => pathForFile(file)).filter((value) => value.length > 0))]
+      if (paths.length === 0) return
+      void app.run('添加目录', async () => {
+        const result = await api.addDropped(paths)
+        await app.reload()
+        // Only counts: duplicates are a normal thing to do, not a problem.
+        const parts: string[] = []
+        if (result.added.length > 0) parts.push(`新增 ${result.added.length} 个`)
+        if (result.duplicates.length > 0) parts.push(`重复 ${result.duplicates.length} 个`)
+        if (parts.length > 0) app.toast(`${parts.join('，')}。`)
+        if (result.failed.length > 0) {
+          app.toast(`有 ${result.failed.length} 个没添加成功：\n${result.failed.map((item) => item.message).join('\n')}`)
+        }
+        return result.added.length
+      })
+    }
+  }
+
+  const dropTile =
+    dropCount > 0 ? (
+      <div className="library-drop" aria-hidden="true">
+        <span className="library-drop-plus">＋</span>
+        {dropCount > 1 ? <span className="library-drop-count">{dropCount}</span> : null}
+      </div>
+    ) : null
   const onCloned = (task: TaskRecord): void => {
     setCloneOpen(false)
     void app.reload()
@@ -63,7 +215,7 @@ export function ObjectsScreen() {
 
   if (snapshot.objects.length === 0) {
     return (
-      <section className="library library--empty">
+      <section className="library library--empty" ref={sectionRef} {...dragProps}>
         <header className="library-head">
           <div>
             <h1 className="screen-title">本地库</h1>
@@ -123,6 +275,7 @@ export function ObjectsScreen() {
             <span aria-hidden="true">＋</span> 添加目录
           </button>
         </div>
+        {dropCount > 0 ? <div className="library-grid">{dropTile}</div> : null}
         {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
         {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
       </section>
@@ -133,7 +286,7 @@ export function ObjectsScreen() {
   const dirCount = snapshot.objects.length - repoCount
 
   return (
-    <section className="library">
+    <section className="library" ref={sectionRef} {...dragProps}>
       <header className="library-head">
         <div>
           <h1 className="screen-title">本地库</h1>
@@ -183,8 +336,13 @@ export function ObjectsScreen() {
               object={object}
               selected={object.id === selectedId}
               onClick={() => app.openObject(object.id)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                setMenu({ x: event.clientX, y: event.clientY, object })
+              }}
             />
           ))}
+          {dropTile}
         </div>
       )}
 
@@ -193,6 +351,18 @@ export function ObjectsScreen() {
           <span aria-hidden="true">＋</span> 添加目录
         </button>
       </div>
+      {menu ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          host={sectionRef.current}
+          items={menuItems(menu.object)}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
+      {publishTarget ? (
+        <PublishDialog object={publishTarget} onClose={() => setPublishTarget(null)} />
+      ) : null}
       {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
       {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
     </section>
@@ -202,11 +372,13 @@ export function ObjectsScreen() {
 function RepoFolder({
   object,
   selected,
-  onClick
+  onClick,
+  onContextMenu
 }: {
   object: ObjectView
   selected: boolean
   onClick: () => void
+  onContextMenu: (event: React.MouseEvent) => void
 }) {
   const app = useApp()
   const remoteText =
@@ -216,7 +388,8 @@ function RepoFolder({
         ? `${object.remote.owner}/${object.remote.repo}`
         : object.target
           ? `${object.target.owner}/${object.target.repo}`
-          : '未关联'
+          : // A non-GitHub remote is still a remote (D73): show its host/path.
+            (object.remotes?.[0] ? remoteLabel(object.remotes[0].url) : '未关联')
   const activeTasks = app.snapshot.tasks.filter(
     (task) => task.objectId === object.id && isActiveTask(task)
   ).length
@@ -243,6 +416,7 @@ function RepoFolder({
       type="button"
       className={`repo-folder repo-folder--${object.kind}${selected ? ' is-selected' : ''}`}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       aria-pressed={selected}
       title={object.path}
     >

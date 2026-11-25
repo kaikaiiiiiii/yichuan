@@ -12,7 +12,7 @@
  */
 
 import * as path from 'node:path'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import type { Clock, SecretBackend, SecretStore } from '../ports'
 import { readJson, writeJsonAtomic } from '../util/json'
 
@@ -47,7 +47,7 @@ export function createSecretStore(options: SecretStoreOptions): SecretStore {
 
   const assertAvailable = (): void => {
     if (!backend.available) {
-      throw new BighubError('not_configured', SECRET_BACKEND_UNAVAILABLE, {
+      throw new YichuanError('not_configured', SECRET_BACKEND_UNAVAILABLE, {
         action: 'open_settings',
         detail: 'SecretBackend.available === false (safeStorage/DPAPI unavailable)'
       })
@@ -110,7 +110,7 @@ export function createSecretStore(options: SecretStoreOptions): SecretStore {
     async set(key: string, value: string): Promise<void> {
       assertAvailable()
       if (typeof value !== 'string' || value.length === 0) {
-        throw new BighubError('invalid_request', '凭据内容为空，未保存。', { detail: `key: ${key}` })
+        throw new YichuanError('invalid_request', '凭据内容为空，未保存。', { detail: `key: ${key}` })
       }
       const loaded = await load()
       loaded[key] = backend.encrypt(value)

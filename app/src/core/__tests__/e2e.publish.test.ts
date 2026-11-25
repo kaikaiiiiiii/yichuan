@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { test } from 'node:test'
 import { bareRef, bareTreeFiles, createE2eHarness } from '../testing/harness'
+import { writePublishFile } from '../objects/publishFile'
 
 test('e2e publish: snapshot mirrors a plain directory to gh-pages deterministically', { timeout: 120_000 }, async () => {
   const h = await createE2eHarness()
@@ -23,8 +24,8 @@ test('e2e publish: snapshot mirrors a plain directory to gh-pages deterministica
     const siteDir = path.join(h.root, 'site')
     await fs.mkdir(path.join(siteDir, 'assets'), { recursive: true })
     await fs.mkdir(path.join(siteDir, 'css'), { recursive: true })
-    await fs.writeFile(path.join(siteDir, 'index.html'), '<!doctype html><h1>Bighub</h1>\n', 'utf8')
-    await fs.writeFile(path.join(siteDir, 'assets', 'app.js'), 'console.log("bighub")\n', 'utf8')
+    await fs.writeFile(path.join(siteDir, 'index.html'), '<!doctype html><h1>Yichuan</h1>\n', 'utf8')
+    await fs.writeFile(path.join(siteDir, 'assets', 'app.js'), 'console.log("yichuan")\n', 'utf8')
     await fs.writeFile(path.join(siteDir, 'css', 'style.css'), 'body { margin: 0 }\n', 'utf8')
 
     const object = await h.service.addDir({ path: siteDir, owner: 'tester', repo: 'target-3', ref: 'refs/heads/gh-pages' })
@@ -47,8 +48,8 @@ test('e2e publish: snapshot mirrors a plain directory to gh-pages deterministica
     // The published tree is exactly the directory content.
     const files = await bareTreeFiles(target.bare, 'refs/heads/gh-pages')
     assert.deepEqual([...files.keys()].sort(), ['assets/app.js', 'css/style.css', 'index.html'])
-    assert.equal(files.get('index.html'), '<!doctype html><h1>Bighub</h1>\n')
-    assert.equal(files.get('assets/app.js'), 'console.log("bighub")\n')
+    assert.equal(files.get('index.html'), '<!doctype html><h1>Yichuan</h1>\n')
+    assert.equal(files.get('assets/app.js'), 'console.log("yichuan")\n')
     assert.equal(files.get('css/style.css'), 'body { margin: 0 }\n')
 
     // Uplink package consumed by the relay and removed from OD (D50).
@@ -104,6 +105,45 @@ test('e2e publish: overlay keeps existing files and adds the snapshot files', { 
     assert.deepEqual([...tree.keys()].sort(), ['extra.html', 'home.html'])
     assert.equal(tree.get('home.html'), 'home v1\n')
     assert.equal(tree.get('extra.html'), 'extra\n')
+  } finally {
+    await h.cleanup()
+  }
+})
+
+test('e2e metadata: deleting .git demotes the object; .yic/publish owns the target', { timeout: 60_000 }, async () => {
+  const h = await createE2eHarness()
+  try {
+    const repo = await h.makeLocalRepo('demote-me')
+    const object = await h.service.addRepo({ path: repo.dir })
+    assert.equal(object.kind, 'repo')
+
+    await fs.rm(path.join(repo.dir, '.git'), { recursive: true, force: true })
+    await h.service.refresh()
+    const afterDelete = (await h.service.snapshot()).objects.find((entry) => entry.id === object.id)
+    assert.equal(afterDelete?.kind, 'dir')
+    assert.equal(afterDelete?.badge, 'unknown')
+
+    const publishDir = path.join(h.root, 'owned-target')
+    await fs.mkdir(publishDir, { recursive: true })
+    await writePublishFile(publishDir, { remote: 'https://github.com/tester/owned.git', branch: 'gh-pages' })
+    const loaded = await h.service.addDirectory({ path: publishDir })
+    assert.equal(loaded.kind, 'dir')
+    assert.equal(loaded.target?.owner, 'tester')
+    assert.equal(loaded.target?.repo, 'owned')
+    assert.equal(loaded.target?.ref, 'refs/heads/gh-pages')
+    assert.equal(loaded.name, 'owned-target')
+
+    const stored = JSON.parse(await fs.readFile(h.paths.indexFile, 'utf8')) as {
+      schema: number
+      objects: Array<Record<string, unknown>>
+    }
+    assert.equal(stored.schema, 2)
+    const storedObject = stored.objects.find((entry) => entry['id'] === loaded.id)
+    assert.ok(storedObject)
+    assert.equal('kind' in storedObject, false)
+    assert.equal('name' in storedObject, false)
+    assert.equal('target' in storedObject, false)
+    assert.equal('remote' in storedObject, false)
   } finally {
     await h.cleanup()
   }

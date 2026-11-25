@@ -18,7 +18,7 @@
  *    still backed by the PAT — the capability shows up when the operation runs.
  */
 
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import type {
   Clock,
   GithubApi,
@@ -31,6 +31,8 @@ import { PERMISSION_ITEMS, SECRET_KEYS, PERMISSION_UNVERIFIED_DETAIL, PERMISSION
 import type { GithubUser, PermissionItem, PermissionReport, PermissionState } from '../types'
 
 export interface PatManagerOptions {
+  /** Account whose PAT namespace this manager owns (D66). */
+  accountId: string
   secrets: SecretStore
   githubFactory: GithubClientFactory
   clock: Clock
@@ -63,7 +65,8 @@ function emptyState(item: PermissionItem): PermissionState {
 }
 
 export function createPatManager(options: PatManagerOptions): PatManager {
-  const { secrets, githubFactory, clock } = options
+  const { secrets, githubFactory, clock, accountId } = options
+  const patKey = (item: PermissionItem): string => SECRET_KEYS.patFor(accountId, item)
   const states = new Map<PermissionItem, PermissionState>()
   for (const item of PERMISSION_ITEMS) states.set(item, emptyState(item))
   let user: GithubUser | null = null
@@ -145,15 +148,15 @@ export function createPatManager(options: PatManagerOptions): PatManager {
 
   const probe = async (pat: string): Promise<ProbeOutcome> => {
     if (typeof pat !== 'string' || pat.trim().length === 0) {
-      throw new BighubError('auth', INVALID_PAT_MESSAGE, { action: 'reauthorize', detail: 'empty PAT' })
+      throw new YichuanError('auth', INVALID_PAT_MESSAGE, { action: 'reauthorize', detail: 'empty PAT' })
     }
     const client = makeClient(pat.trim())
     let authenticatedUser: GithubUser
     try {
       authenticatedUser = await client.getAuthenticatedUser()
     } catch (err) {
-      if (err instanceof BighubError && err.errorClass === 'network') throw err
-      throw new BighubError('auth', INVALID_PAT_MESSAGE, {
+      if (err instanceof YichuanError && err.errorClass === 'network') throw err
+      throw new YichuanError('auth', INVALID_PAT_MESSAGE, {
         action: 'reauthorize',
         detail: err instanceof Error ? err.message : String(err),
         cause: err
@@ -175,7 +178,7 @@ export function createPatManager(options: PatManagerOptions): PatManager {
 
   const submit = async (pat: string, item?: PermissionItem): Promise<PermissionReport> => {
     if (item !== undefined && !isPermissionItem(item)) {
-      throw new BighubError('invalid_request', '权限项名称不正确。', { detail: `unknown item: ${String(item)}` })
+      throw new YichuanError('invalid_request', '权限项名称不正确。', { detail: `unknown item: ${String(item)}` })
     }
     const outcome = await probe(pat)
     const at = clock.now()
@@ -186,14 +189,14 @@ export function createPatManager(options: PatManagerOptions): PatManager {
       record(item, coverage, at)
       // An explicit per-item submission always wins, even when the capability
       // cannot be proven without side effects (fine-grained write scopes).
-      await secrets.set(SECRET_KEYS.patFor(item), lastPat)
+      await secrets.set(patKey(item), lastPat)
     } else {
       // Default: one PAT backs every permission item. The probe result is still
       // reported per row; operations surface missing permissions themselves.
       for (const permission of PERMISSION_ITEMS) {
         const coverage = outcome.coverage.get(permission) ?? { covered: false, detail: '无法探测该权限项' }
         record(permission, coverage, at)
-        await secrets.set(SECRET_KEYS.patFor(permission), lastPat)
+        await secrets.set(patKey(permission), lastPat)
       }
     }
     cache = { checkedAt: at, states: orderedStates(), user }
@@ -208,7 +211,7 @@ export function createPatManager(options: PatManagerOptions): PatManager {
         try {
           return await submit(pat)
         } catch (err) {
-          if (!(err instanceof BighubError) || err.errorClass !== 'auth') throw err
+          if (!(err instanceof YichuanError) || err.errorClass !== 'auth') throw err
           // Token no longer works: downgrade every row rather than reporting
           // stale coverage.
           const at = clock.now()
@@ -228,10 +231,10 @@ export function createPatManager(options: PatManagerOptions): PatManager {
 
   const resolve = async (item: PermissionItem): Promise<string | null> => {
     if (!isPermissionItem(item)) return null
-    const direct = await secrets.get(SECRET_KEYS.patFor(item))
+    const direct = await secrets.get(patKey(item))
     if (direct !== null) return direct
     if (item !== 'github.read') {
-      const read = await secrets.get(SECRET_KEYS.patFor('github.read'))
+      const read = await secrets.get(patKey('github.read'))
       if (read !== null) return read
     }
     return null
@@ -240,7 +243,7 @@ export function createPatManager(options: PatManagerOptions): PatManager {
   const removeAll = async (): Promise<void> => {
     const keys = await secrets.keys()
     for (const key of keys) {
-      if (key.startsWith(SECRET_KEYS.patPrefix)) await secrets.remove(key)
+      if (key.startsWith(SECRET_KEYS.patPrefixFor(accountId))) await secrets.remove(key)
     }
     const at = clock.now()
     for (const item of PERMISSION_ITEMS) states.set(item, { item, covered: false, checkedAt: at, detail: null })
@@ -250,10 +253,11 @@ export function createPatManager(options: PatManagerOptions): PatManager {
   }
 
   const invalidate = async (item?: PermissionItem): Promise<void> => {
-    const keys = (await secrets.keys()).filter((key) => key.startsWith(SECRET_KEYS.patPrefix))
+    const prefix = SECRET_KEYS.patPrefixFor(accountId)
+    const keys = (await secrets.keys()).filter((key) => key.startsWith(prefix))
     const at = clock.now()
     for (const key of keys) {
-      const suffix = key.slice(SECRET_KEYS.patPrefix.length)
+      const suffix = key.slice(prefix.length)
       if (!isPermissionItem(suffix)) continue
       if (item !== undefined && suffix !== item) continue
       const pat = await secrets.get(key)

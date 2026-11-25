@@ -41,7 +41,7 @@ export function sha256(value) {
   return createHash('sha256').update(value).digest('hex')
 }
 
-export function tempDir(prefix = 'kg-test-') {
+export function tempDir(prefix = 'yic-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
 }
 
@@ -598,10 +598,10 @@ export async function createFakeGraph({ token = GRAPH_TOKEN } = {}) {
 
 export function runRelay({ task, key, graphBase, env = {}, timeoutMs = 240000, omitTask = false }) {
   const childEnv = { ...process.env, ...env }
-  if (!omitTask) childEnv.KG_TASK = typeof task === 'string' ? task : JSON.stringify(task)
-  if (key !== undefined) childEnv.KG_KEY = key
+  if (!omitTask) childEnv.YIC_TASK = typeof task === 'string' ? task : JSON.stringify(task)
+  if (key !== undefined) childEnv.YIC_KEY = key
   if (graphBase !== undefined) childEnv.KG_GRAPH_BASE = graphBase
-  if (omitTask) delete childEnv.KG_TASK
+  if (omitTask) delete childEnv.YIC_TASK
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [MAIN_MJS], {
       cwd: RELAY_ROOT,
@@ -644,7 +644,7 @@ export function newTxn() {
   return `20261120T080000-${randomBytes(3).toString('hex')}`
 }
 
-/** A complete, valid-looking KG_TASK manifest; override per fixture. */
+/** A complete, valid-looking YIC_TASK manifest; override per fixture. */
 export function makeManifest(overrides = {}) {
   const txn = overrides.txn || newTxn()
   return {
@@ -700,7 +700,7 @@ export function assertCleanStdout(assert, stdout, secrets, extraForbidden = []) 
   for (const line of lines) {
     assert.match(
       line,
-      /^kg txn=[A-Za-z0-9._-]+ kind=[a-z]+ event=[a-z_]+( bytes=\d+)?( ms=\d+)?( error_class=[a-z_]+)?$/,
+      /^yic txn=[A-Za-z0-9._-]+ kind=[a-z]+ event=[a-z_]+( bytes=\d+)?( ms=\d+)?( error_class=[a-z_]+)?$/,
       `unexpected stdout line: ${line}`
     )
   }

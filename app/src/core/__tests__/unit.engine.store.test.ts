@@ -12,6 +12,7 @@ import type { GitPort } from '../ports'
 import type { ObjectRecord, ProbeResult } from '../types'
 import { createPaths } from '../util/paths'
 import { createClock } from '../util/clock'
+import { remoteLabel, sanitizeRemoteUrl } from '../objects/inspector'
 import { createObjectIndex, normalizeLocalPath } from '../objects/store'
 import { createTaskStore, TASK_HISTORY_LIMIT } from '../tasks/store'
 import { buildBranchStatuses, computeBranchStatuses, deriveBadge } from '../objects/inspector'
@@ -20,7 +21,7 @@ import type { TaskRecord } from '../types'
 const clock = createClock()
 
 async function tempPaths(): Promise<{ dir: string; paths: ReturnType<typeof createPaths>; cleanup: () => Promise<void> }> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bighub-store-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-store-'))
   return {
     dir,
     paths: createPaths({ dataDir: dir }),
@@ -35,8 +36,9 @@ function objectRecord(overrides: Partial<ObjectRecord> = {}): ObjectRecord {
   return {
     id: `obj_${Math.random().toString(36).slice(2)}`,
     kind: 'repo',
+    transport: 'relay',
     name: 'repo',
-    path: path.join(os.tmpdir(), 'bighub-fake-repo'),
+    path: path.join(os.tmpdir(), 'yichuan-fake-repo'),
     remote: { owner: 'me', repo: 'proj', url: 'https://github.com/me/proj.git' },
     target: null,
     bases: {},
@@ -54,6 +56,7 @@ function taskRecord(id: string, state: TaskRecord['state'], createdAt: number, k
   return {
     id,
     kind,
+    transport: 'relay',
     direction: kind === 'push' || kind === 'snapshot' ? 'uplink' : 'downlink',
     objectId: 'obj_1',
     objectName: 'proj',
@@ -93,7 +96,7 @@ test('object index: add / dedupe / find / persist / remove', async () => {
     await index.load()
     assert.equal(index.list().length, 0)
 
-    const repoPath = await fs.mkdtemp(path.join(os.tmpdir(), 'bighub-repo-'))
+    const repoPath = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-repo-'))
     try {
       const record = objectRecord({ path: repoPath })
       await index.add(record)
@@ -105,7 +108,7 @@ test('object index: add / dedupe / find / persist / remove', async () => {
         (error: unknown) => String(error).includes('已登记')
       )
       // Same remote, different local path: a repo object may exist once.
-      const otherPath = await fs.mkdtemp(path.join(os.tmpdir(), 'bighub-repo2-'))
+      const otherPath = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-repo2-'))
       try {
         await assert.rejects(
           index.add(objectRecord({ path: otherPath })),
@@ -223,6 +226,8 @@ test('task store: structural corruption backs up and starts empty', async () => 
 
 interface FakeGitOptions {
   localBranches: Array<{ name: string; sha: string; current: boolean }>
+  /** D70: explicit local→remote mappings. */
+  upstreams?: Array<{ name: string; remote: string; branch: string }>
   knownCommits?: Set<string>
   /** ancestor pairs [ancestor, descendant] */
   ancestors?: Array<[string, string]>
@@ -232,6 +237,8 @@ interface FakeGitOptions {
 function fakeGit(options: FakeGitOptions): GitPort {
   return {
     branches: async () => options.localBranches,
+    upstreams: async () => options.upstreams ?? [],
+    setUpstream: async () => undefined,
     catFileExists: async (_path: string, rev: string) => options.knownCommits?.has(rev) ?? false,
     isAncestor: async (_path: string, ancestor: string, descendant: string) =>
       options.ancestors?.some(([a, d]) => a === ancestor && d === descendant) ?? false,
@@ -331,7 +338,8 @@ test('badge: syncing wins; missing/failed probe is unknown; dir objects use thei
         hasRemoteUpdate: true,
         isCurrent: true,
         remoteOnly: false,
-        localOnly: false
+        localOnly: false,
+        upstream: null
       }
     ]
   }
@@ -342,6 +350,7 @@ test('badge: syncing wins; missing/failed probe is unknown; dir objects use thei
 
   const dirObject = objectRecord({
     kind: 'dir',
+    transport: 'relay',
     remote: null,
     target: { owner: 'me', repo: 'site', url: 'https://github.com/me/site.git', ref: 'refs/heads/gh-pages' },
     bases: { 'refs/heads/gh-pages': C }
@@ -361,7 +370,8 @@ test('badge: syncing wins; missing/failed probe is unknown; dir objects use thei
         hasRemoteUpdate: false,
         isCurrent: false,
         remoteOnly: true,
-        localOnly: false
+        localOnly: false,
+        upstream: null
       }
     ]
   }
@@ -373,4 +383,16 @@ test('badge: syncing wins; missing/failed probe is unknown; dir objects use thei
     git: fakeGit({ localBranches: [{ name: 'main', sha: A, current: true }], knownCommits: new Set([A, B]) })
   })
   assert.equal(cached.length, 1)
+})
+
+test('remote urls: credentials are stripped before display or persistence (D73)', () => {
+  assert.equal(
+    sanitizeRemoteUrl('http://kaikai:secret@pi.local:3000/kaikai/hide-blog.git'),
+    'http://pi.local:3000/kaikai/hide-blog.git'
+  )
+  assert.equal(sanitizeRemoteUrl('git@github.com:me/repo.git'), 'git@github.com:me/repo.git')
+  assert.equal(sanitizeRemoteUrl('https://github.com/me/repo.git'), 'https://github.com/me/repo.git')
+  assert.equal(remoteLabel('http://kaikai:secret@pi.local:3000/kaikai/hide-blog.git'), 'pi.local:3000/kaikai/hide-blog')
+  assert.equal(remoteLabel('git@github.com:me/repo.git'), 'github.com/me/repo')
+  assert.equal(remoteLabel(''), '')
 })

@@ -160,6 +160,16 @@ export function App() {
   const openTaskCenter = useCallback((): void => setView({ kind: 'task-center' }), [])
   const openSettings = useCallback((): void => setView({ kind: 'settings' }), [])
   const openAddObject = useCallback((): void => setAddObjectOpen(true), [])
+  const switchAccount = useCallback(
+    async (id: string): Promise<void> => {
+      await run('切换账号', async () => {
+        await api.switchAccount(id)
+        await reload()
+        return true
+      })
+    },
+    [run, reload]
+  )
 
   // Esc is the expected way out of a right-side property drawer.
   useEffect(() => {
@@ -197,7 +207,8 @@ export function App() {
       openGithubRepo,
       openTaskCenter,
       openSettings,
-      openAddObject
+      openAddObject,
+      switchAccount
     }
   }, [
     snapshot,
@@ -213,7 +224,8 @@ export function App() {
     openGithubRepo,
     openTaskCenter,
     openSettings,
-    openAddObject
+    openAddObject,
+    switchAccount
   ])
 
   if (!snapshot) {
@@ -221,7 +233,7 @@ export function App() {
       return (
         <div className="boot-screen">
           <div className="boot-card">
-            <h1>Bighub 启动失败</h1>
+            <h1>Yichuan 启动失败</h1>
             <p>{fatalError.message}</p>
             <button type="button" className="btn btn-primary" onClick={() => void reload()}>
               重试
@@ -234,7 +246,7 @@ export function App() {
       <div className="boot-screen">
         <div className="boot-card boot-card--loading">
           <div className="boot-spinner" aria-hidden="true" />
-          <p>Bighub 正在启动…</p>
+          <p>Yichuan 正在启动…</p>
         </div>
       </div>
     )

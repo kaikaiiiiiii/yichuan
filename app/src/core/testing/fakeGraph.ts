@@ -182,15 +182,15 @@ export async function createFakeGraphServer(options: FakeGraphOptions = {}): Pro
         driveId: 'drive1',
         driveType: 'personal',
         id: parentPath.length > 0 ? `folder_${sha1(`folder:${parentPath}`).slice(0, 16)}` : 'approot',
-        name: parentPath.split('/').filter(Boolean).pop() ?? 'Bighub',
-        path: `/drive/root:/Apps/Bighub${parentPath.length > 0 ? `/${parentPath}` : ''}`
+        name: parentPath.split('/').filter(Boolean).pop() ?? 'Yichuan',
+        path: `/drive/root:/Apps/Yichuan${parentPath.length > 0 ? `/${parentPath}` : ''}`
       },
       '@microsoft.graph.downloadUrl': `${baseUrl}/me/drive/special/approot:/${path}:/content`
     }
   }
 
   const folderItemJson = (path: string): Record<string, unknown> => {
-    const name = path.split('/').filter(Boolean).pop() ?? 'Bighub'
+    const name = path.split('/').filter(Boolean).pop() ?? 'Yichuan'
     const parentPath = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
     const childCount = directChildren(path).length
     return {
@@ -205,7 +205,7 @@ export async function createFakeGraphServer(options: FakeGraphOptions = {}): Pro
         driveType: 'personal',
         id: parentPath.length > 0 ? `folder_${sha1(`folder:${parentPath}`).slice(0, 16)}` : 'approot',
         name: parentPath.split('/').filter(Boolean).pop() ?? 'root',
-        path: `/drive/root:/Apps/Bighub${parentPath.length > 0 ? `/${parentPath}` : ''}`
+        path: `/drive/root:/Apps/Yichuan${parentPath.length > 0 ? `/${parentPath}` : ''}`
       }
     }
   }

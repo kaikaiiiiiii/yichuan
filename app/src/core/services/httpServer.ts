@@ -1,10 +1,10 @@
 /**
  * Local loopback HTTP API (DESIGN §2.1, D20/D25/D26, P12).
  *
- * The `kg` front end (and any external tool) talks to the running app through
+ * The `yic` front end (and any external tool) talks to the running app through
  * this tiny `node:http` server:
  *  - loopback only, never 0.0.0.0,
- *  - every route except the health probe requires `x-bighub-token`,
+ *  - every route except the health probe requires `x-yichuan-token`,
  *  - JSON bodies are capped at 1 MB,
  *  - no CORS headers (a browser page must not be able to drive it),
  *  - errors use the shared taxonomy: `{ok:false,error:{class,message,action}}`.
@@ -13,14 +13,14 @@
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
-import type { BighubService, TaskListFilter } from '../api'
+import type { YichuanService, TaskListFilter } from '../api'
 import type { Clock, Logger } from '../ports'
 import { APP_VERSION } from '../types'
 import type { CreateTaskRequest, ErrorAction, ErrorClass } from '../types'
-import { BighubError, isBighubError, toBighubError } from '../errors'
+import { YichuanError, isYichuanError, toYichuanError } from '../errors'
 
 export interface LocalHttpServerOptions {
-  service: BighubService
+  service: YichuanService
   token: string
   /** Desired port; 0 asks the OS for a free one. */
   port: number
@@ -44,7 +44,7 @@ interface ErrorBody {
 }
 
 function errorBody(error: unknown): { status: number; body: { ok: false; error: ErrorBody } } {
-  if (isBighubError(error)) {
+  if (isYichuanError(error)) {
     const status =
       error.errorClass === 'auth'
         ? 401
@@ -59,7 +59,7 @@ function errorBody(error: unknown): { status: number; body: { ok: false; error: 
       }
     }
   }
-  const normalized = toBighubError(error)
+  const normalized = toYichuanError(error)
   return {
     status: 500,
     body: {
@@ -81,7 +81,7 @@ function readBody(request: IncomingMessage): Promise<unknown> {
         tooLarge = true
         chunks.length = 0
         reject(
-          new BighubError('invalid_request', '请求体超过 1MB 限制。', {
+          new YichuanError('invalid_request', '请求体超过 1MB 限制。', {
             action: 'none',
             detail: `body > ${MAX_BODY_BYTES} bytes`
           })
@@ -100,7 +100,7 @@ function readBody(request: IncomingMessage): Promise<unknown> {
       try {
         resolve(JSON.parse(text))
       } catch {
-        reject(new BighubError('invalid_request', '请求体不是合法 JSON。', { action: 'none' }))
+        reject(new YichuanError('invalid_request', '请求体不是合法 JSON。', { action: 'none' }))
       }
     })
     request.on('error', (error) => reject(error))
@@ -131,7 +131,7 @@ function tokenMatches(expected: string, provided: string | undefined): boolean {
 
 function asRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new BighubError('invalid_request', '请求体必须是 JSON 对象。', { action: 'none' })
+    throw new YichuanError('invalid_request', '请求体必须是 JSON 对象。', { action: 'none' })
   }
   return value as Record<string, unknown>
 }
@@ -139,7 +139,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 function requireString(body: Record<string, unknown>, key: string): string {
   const value = body[key]
   if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new BighubError('invalid_request', `缺少参数 ${key}。`, { action: 'none' })
+    throw new YichuanError('invalid_request', `缺少参数 ${key}。`, { action: 'none' })
   }
   return value
 }
@@ -173,7 +173,7 @@ export function createLocalHttpServer(options: LocalHttpServerOptions): LocalHtt
     // Health probe: intentionally unauthenticated (BUILD.md M0).
     if (pathname === PING_PATH && method === 'GET') {
       sendJson(response, 200, {
-        name: 'bighub',
+        name: 'yichuan',
         version: APP_VERSION,
         pid: process.pid,
         startedAt
@@ -181,7 +181,7 @@ export function createLocalHttpServer(options: LocalHttpServerOptions): LocalHtt
       return
     }
 
-    if (!tokenMatches(token, request.headers['x-bighub-token'] as string | undefined)) {
+    if (!tokenMatches(token, request.headers['x-yichuan-token'] as string | undefined)) {
       sendJson(response, 401, {
         ok: false,
         error: { class: 'auth', message: '缺少或错误的本地服务令牌。', action: 'reauthorize' }
@@ -227,7 +227,7 @@ export function createLocalHttpServer(options: LocalHttpServerOptions): LocalHtt
           sendJson(response, 200, { ok: true, result: record })
           return
         }
-        throw new BighubError('invalid_request', 'kind 必须是 repo 或 dir。', { action: 'none' })
+        throw new YichuanError('invalid_request', 'kind 必须是 repo 或 dir。', { action: 'none' })
       }
 
       const objectMatch = /^\/api\/objects\/([^/]+)$/u.exec(pathname)
@@ -261,7 +261,7 @@ export function createLocalHttpServer(options: LocalHttpServerOptions): LocalHtt
         const id = decodeURIComponent(taskMatch[1] as string)
         const task = await service.getTask(id)
         if (!task) {
-          throw new BighubError('invalid_request', '任务不存在。', { action: 'none', detail: id })
+          throw new YichuanError('invalid_request', '任务不存在。', { action: 'none', detail: id })
         }
         sendJson(response, 200, { ok: true, result: task })
         return
@@ -285,7 +285,7 @@ export function createLocalHttpServer(options: LocalHttpServerOptions): LocalHtt
       })
     } catch (error) {
       const mapped = errorBody(error)
-      if (!isBighubError(error)) {
+      if (!isYichuanError(error)) {
         logger.warn('http', '本地接口异常', {
           method,
           path: pathname,
@@ -305,7 +305,7 @@ export function createLocalHttpServer(options: LocalHttpServerOptions): LocalHtt
         httpServer.once('error', (error) => {
           server = null
           reject(
-            new BighubError('network', '本地服务端口启动失败。', {
+            new YichuanError('network', '本地服务端口启动失败。', {
               action: 'open_settings',
               detail: error.message
             })

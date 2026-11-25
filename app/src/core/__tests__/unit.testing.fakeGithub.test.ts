@@ -177,9 +177,9 @@ test('fake github: dispatch, run lookup, jobs and logs', async () => {
     }
   })
   try {
-    await postJson(`${server.url}/user/repos`, { name: 'bighub-relay', private: true, auto_init: true })
+    await postJson(`${server.url}/user/repos`, { name: 'yichuan-relay', private: true, auto_init: true })
     const manifest = { schema: 1, txn: '20260101T000000-abcdef', kind: 'push', target: { url: 'https://github.com/tester/target-1.git', ref: 'refs/heads/main' } }
-    const dispatched = await postJson(`${server.url}/repos/tester/bighub-relay/actions/workflows/kg.yml/dispatches`, {
+    const dispatched = await postJson(`${server.url}/repos/tester/yichuan-relay/actions/workflows/yic.yml/dispatches`, {
       ref: 'main',
       inputs: { task: JSON.stringify(manifest) }
     })
@@ -190,23 +190,23 @@ test('fake github: dispatch, run lookup, jobs and logs', async () => {
     const ctx = await until(() => contexts[0])
     assert.equal(ctx.runId, runId)
     assert.equal(ctx.owner, 'tester')
-    assert.equal(ctx.repo, 'bighub-relay')
-    assert.equal(ctx.workflowFile, 'kg.yml')
+    assert.equal(ctx.repo, 'yichuan-relay')
+    assert.equal(ctx.workflowFile, 'yic.yml')
     assert.deepEqual(JSON.parse(ctx.manifestJson ?? '{}'), manifest)
     assert.equal(server.registrations.length, 1)
 
-    const queued = await getJson(`${server.url}/repos/tester/bighub-relay/actions/runs/${runId}`)
+    const queued = await getJson(`${server.url}/repos/tester/yichuan-relay/actions/runs/${runId}`)
     assert.equal(queued.status, 200)
     assert.equal((queued.body as { status: string }).status, 'queued')
 
     await until(() => (server.state.runs.get(runId)?.status === 'completed' ? true : false))
-    const completed = await getJson(`${server.url}/repos/tester/bighub-relay/actions/runs/${runId}`)
+    const completed = await getJson(`${server.url}/repos/tester/yichuan-relay/actions/runs/${runId}`)
     assert.equal((completed.body as { status: string }).status, 'completed')
     assert.equal((completed.body as { conclusion: string }).conclusion, 'success')
     assert.equal(typeof (completed.body as { created_at: string }).created_at, 'string')
 
     const runList = await getJson(
-      `${server.url}/repos/tester/bighub-relay/actions/runs?event=workflow_dispatch&per_page=10&created=${encodeURIComponent(
+      `${server.url}/repos/tester/yichuan-relay/actions/runs?event=workflow_dispatch&per_page=10&created=${encodeURIComponent(
         `>=${new Date(Date.now() - 60_000).toISOString()}`
       )}`
     )
@@ -214,14 +214,14 @@ test('fake github: dispatch, run lookup, jobs and logs', async () => {
     const runs = runList.body as { total_count: number; workflow_runs: Array<{ id: number }> }
     assert.equal(runs.workflow_runs.some((run) => run.id === runId), true)
 
-    const jobs = await getJson(`${server.url}/repos/tester/bighub-relay/actions/runs/${runId}/jobs`)
+    const jobs = await getJson(`${server.url}/repos/tester/yichuan-relay/actions/runs/${runId}/jobs`)
     assert.equal(jobs.status, 200)
     const jobList = jobs.body as { jobs: Array<{ status: string; conclusion: string }> }
     assert.equal(jobList.jobs.length, 1)
     assert.equal(jobList.jobs[0]?.conclusion, 'success')
 
     // Logs are a 302 to the zip endpoint; fetch follows it.
-    const logs = await fetch(`${server.url}/repos/tester/bighub-relay/actions/runs/${runId}/logs`)
+    const logs = await fetch(`${server.url}/repos/tester/yichuan-relay/actions/runs/${runId}/logs`)
     assert.equal(logs.status, 200)
     const zip = Buffer.from(await logs.arrayBuffer())
     assert.deepEqual([...zip.subarray(0, 2)], [0x50, 0x4b])
@@ -259,7 +259,7 @@ test('fake github: git data API upsert is readable through the contents API', as
       message: 'inject relay',
       tree: newTreeSha,
       parents: [head.object.sha],
-      author: { name: 'Bighub', email: 'bighub@example.com', date: new Date().toISOString() }
+      author: { name: 'Yichuan', email: 'yichuan@example.com', date: new Date().toISOString() }
     })
     assert.equal(newCommit.status, 201)
     const commitSha = (newCommit.body as { sha: string }).sha
@@ -289,13 +289,13 @@ test('fake github: actions secrets public key and storage', async () => {
     assert.equal(keyBody.key_id, 'k')
     assert.equal(Buffer.from(keyBody.key, 'base64').length, 32)
 
-    const put = await getJson(`${server.url}/repos/tester/target-2/actions/secrets/KG_KEY`, {
+    const put = await getJson(`${server.url}/repos/tester/target-2/actions/secrets/YIC_KEY`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ encrypted_value: 'sealed-base64', key_id: keyBody.key_id })
     })
     assert.ok(put.status < 300)
-    assert.equal(server.state.secrets.get('tester/target-2')?.get('KG_KEY'), 'sealed-base64')
+    assert.equal(server.state.secrets.get('tester/target-2')?.get('YIC_KEY'), 'sealed-base64')
   } finally {
     await server.close()
   }

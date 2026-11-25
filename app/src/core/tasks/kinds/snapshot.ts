@@ -9,7 +9,7 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { BighubError } from '../../errors'
+import { YichuanError } from '../../errors'
 import { odInPath } from '../../protocol'
 import type { KindContext, TaskPlan } from '../types'
 import { packageDirOf } from '../types'
@@ -27,24 +27,24 @@ import {
 } from './common'
 
 /** Directories that must never end up in a published snapshot. */
-const SNAPSHOT_EXCLUDES = new Set(['.git'])
+const SNAPSHOT_EXCLUDES = new Set(['.git', '.yic'])
 
 export async function prepareSnapshot(ctx: KindContext, task: TaskRecord): Promise<TaskPlan> {
   const object = task.objectId ? ctx.deps.index.get(task.objectId) : undefined
-  if (!object) throw new BighubError('invalid_request', '对象不存在或已被移除。', { action: 'check_target' })
+  if (!object) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'check_target' })
   const target = task.target
-  if (!target) throw new BighubError('invalid_request', '该发布目录尚未关联目标仓库。', { action: 'check_target' })
+  if (!target) throw new YichuanError('invalid_request', '该发布目录尚未关联目标仓库。', { action: 'check_target' })
   const ref = fullRef(target.ref) ?? target.ref
 
   const sourceStat = await fs.stat(object.path).catch(() => null)
   if (!sourceStat || !sourceStat.isDirectory()) {
-    throw new BighubError('invalid_request', '发布目录不存在，请检查本地路径。', { action: 'fix_workspace' })
+    throw new YichuanError('invalid_request', '发布目录不存在，请检查本地路径。', { action: 'fix_workspace' })
   }
 
   // Publish always needs a write credential (D3/D37).
   const pushPat = await resolvePat(ctx, ['repo.push'])
   if (!pushPat) {
-    throw new BighubError('not_configured', '尚未配置发布凭据。请到 设置 → 账号 完成配置。', {
+    throw new YichuanError('not_configured', '尚未配置发布凭据。请到 设置 → 账号 完成配置。', {
       action: 'open_settings',
       detail: 'missing: repo.push'
     })
@@ -68,7 +68,7 @@ export async function prepareSnapshot(ctx: KindContext, task: TaskRecord): Promi
     await ctx.deps.archive.pack(object.path, tmpTar, entries)
     await ctx.deps.archive.extract(tmpTar, filesDir)
   } catch (error) {
-    throw new BighubError('local_git', '打包发布目录失败，请检查目录是否可读。', {
+    throw new YichuanError('local_git', '打包发布目录失败，请检查目录是否可读。', {
       action: 'fix_workspace',
       detail: error instanceof Error ? error.message : String(error)
     })
@@ -77,7 +77,7 @@ export async function prepareSnapshot(ctx: KindContext, task: TaskRecord): Promi
   }
 
   const mode = task.options.mode === 'overlay' ? 'overlay' : 'mirror'
-  const message = task.options.message ?? `Bighub snapshot ${object.name}`
+  const message = task.options.message ?? `Yichuan snapshot ${object.name}`
   const createdAt = task.options.createdAt ?? isoAt(task.createdAt)
 
   const manifest = buildManifest(ctx, {

@@ -16,7 +16,7 @@
  */
 
 import { timingSafeEqual } from 'node:crypto'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import { poly1305 } from '../github/sodium'
 
 export const CHACHA20_KEY_BYTES = 32
@@ -27,10 +27,10 @@ const EMPTY = Buffer.alloc(0)
 
 function validate(key: Buffer, nonce: Buffer): void {
   if (key.length !== CHACHA20_KEY_BYTES) {
-    throw new BighubError('internal', 'ChaCha20 密钥长度不正确。', { detail: `got ${key.length}` })
+    throw new YichuanError('internal', 'ChaCha20 密钥长度不正确。', { detail: `got ${key.length}` })
   }
   if (nonce.length !== CHACHA20_NONCE_BYTES) {
-    throw new BighubError('internal', 'ChaCha20 nonce 长度不正确。', { detail: `got ${nonce.length}` })
+    throw new YichuanError('internal', 'ChaCha20 nonce 长度不正确。', { detail: `got ${nonce.length}` })
   }
 }
 
@@ -146,7 +146,7 @@ export function chacha20Poly1305Open(
 ): Buffer {
   validate(key, nonce)
   if (sealed.length < POLY1305_TAG_BYTES) {
-    throw new BighubError('package_corrupt', '密文长度不正确，无法解密。', {
+    throw new YichuanError('package_corrupt', '密文长度不正确，无法解密。', {
       detail: `sealed length ${sealed.length}`
     })
   }
@@ -154,7 +154,7 @@ export function chacha20Poly1305Open(
   const tag = sealed.subarray(sealed.length - POLY1305_TAG_BYTES)
   const expected = poly1305(macData(aad, ciphertext), oneTimeKey(key, nonce))
   if (!timingSafeEqual(tag, expected)) {
-    throw new BighubError('package_corrupt', '密文校验失败，数据可能已损坏。', {
+    throw new YichuanError('package_corrupt', '密文校验失败，数据可能已损坏。', {
       detail: 'chacha20-poly1305 tag mismatch'
     })
   }

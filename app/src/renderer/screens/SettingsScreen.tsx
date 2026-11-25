@@ -37,6 +37,10 @@ export function SettingsScreen() {
   const [selfCheck, setSelfCheck] = useState<SelfCheckResult | null>(relay.lastSelfCheck)
   const [doctor, setDoctor] = useState<DoctorReport | null>(null)
   const [clearInput, setClearInput] = useState('')
+  // D66: one tab per GitHub account; only 账号 / Github 代码库 / 替身 follow it.
+  const accounts = snapshot.github.accounts
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
   useEffect(() => {
     setWorkspaceDraft(snapshot.workspace.root ?? '')
@@ -55,6 +59,47 @@ export function SettingsScreen() {
   const lastCheckedAt = report.reduce((latest, state) => Math.max(latest, state.checkedAt ?? 0), 0) || null
 
   // ---- account ------------------------------------------------------------
+  /** Short credential summary for a tab title line (D66). */
+  const credentialSummary = (account: (typeof accounts)[number]): string => {
+    if (!account.hasPat) return '未配置'
+    const covered = account.permissions.filter((state) => state.covered).length
+    return covered >= PERMISSION_META.length
+      ? '默认 PAT（全部权限项）'
+      : `默认 PAT（已覆盖 ${covered}/${PERMISSION_META.length}）`
+  }
+
+  const selectAccount = (id: string): void => {
+    if (id === snapshot.github.activeAccountId) return
+    void app.run('切换账号', async () => {
+      await api.switchAccount(id)
+      await app.reload()
+      return true
+    })
+  }
+
+  const addAccount = (): void => {
+    void app.run('添加账号', async () => {
+      await api.addAccount()
+      await app.reload()
+      return true
+    })
+  }
+
+  const startRename = (id: string, current: string): void => {
+    setRenamingId(id)
+    setRenameDraft(current)
+  }
+
+  const commitRename = (id: string): void => {
+    const label = renameDraft.trim()
+    setRenamingId(null)
+    void app.run('重命名账号', async () => {
+      await api.renameAccount(id, label)
+      await app.reload()
+      return true
+    })
+  }
+
   const removePat = async (): Promise<void> => {
     const done = await app.run('移除凭据', async () => {
       await api.removePat()
@@ -94,19 +139,12 @@ export function SettingsScreen() {
   }
 
   // ---- relay --------------------------------------------------------------
+  // Deploy and re-deploy are the same operation (D64): the path is
+  // `<login>/yichuan-relay`, always derived, never configured.
   const deployRelay = (): void => {
     void app.run('部署替身', () => api.deployRelay()).then((summary) => {
       if (summary) {
         app.toast(summary.configured ? `替身已就绪：${summary.owner}/${summary.repo}` : '替身部署完成。')
-        void app.reload()
-      }
-    })
-  }
-
-  const upgradeRelay = (): void => {
-    void app.run('升级替身', () => api.upgradeRelay()).then((summary) => {
-      if (summary) {
-        app.toast('替身已升级。')
         void app.reload()
       }
     })
@@ -123,6 +161,13 @@ export function SettingsScreen() {
   }
 
   // ---- workspace / notifications -----------------------------------------
+  const saveTransport = (transport: 'relay' | 'git'): void => {
+    void app.run('保存传输路径', async () => {
+      await api.updateSettings({ transport })
+      await app.reload()
+      app.toast('传输路径已保存。')
+    })
+  }
   const chooseWorkspace = async (): Promise<void> => {
     const picked = await api.pickDirectory({ title: '选择工作目录', defaultPath: workspaceDraft || undefined })
     if (picked) setWorkspaceDraft(picked)
@@ -188,6 +233,68 @@ export function SettingsScreen() {
           <p className="screen-subtitle">所有一次性配置都在这里手工完成。APP 不做前置检查，未配置时相关操作会直接报错。</p>
         </div>
       </header>
+      {/* ── 账号面板：以下三块随账号切换（D66） ─────────────────────── */}
+      <div className="settings-panel settings-panel--account">
+
+      {/* 账号标签页（D66）：每个标签是一个 GitHub 账号，只分隔 PAT / 代码库 / 替身 */}
+      <div className="account-tabs" role="tablist" aria-label="GitHub 账号">
+        {accounts.map((account) => (
+          <div
+            key={account.id}
+            className={`account-tab${account.active ? ' is-active' : ''}`}
+            role="tab"
+            aria-selected={account.active}
+            tabIndex={0}
+            onClick={() => selectAccount(account.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') selectAccount(account.id)
+            }}
+          >
+            <div className="account-tab-head">
+              {renamingId === account.id ? (
+                <input
+                  className="account-tab-input"
+                  autoFocus
+                  value={renameDraft}
+                  placeholder={account.login ?? '账号名称'}
+                  onChange={(event) => setRenameDraft(event.target.value)}
+                  onClick={(event) => event.stopPropagation()}
+                  onBlur={() => commitRename(account.id)}
+                  onKeyDown={(event) => {
+                    event.stopPropagation()
+                    if (event.key === 'Enter') commitRename(account.id)
+                    if (event.key === 'Escape') setRenamingId(null)
+                  }}
+                />
+              ) : (
+                <span className="account-tab-name">{account.displayName}</span>
+              )}
+              <button
+                type="button"
+                className="account-tab-rename"
+                title="重命名"
+                aria-label="重命名账号"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  startRename(account.id, account.label || account.displayName)
+                }}
+              >
+                ✎
+              </button>
+            </div>
+            <div className="account-tab-meta">
+              GitHub 账号：{account.login ?? '未登录'}
+              <span className="dot">·</span>
+              凭据：{credentialSummary(account)}
+              <span className="dot">·</span>
+              上次检查：{formatRelativeTime(account.lastCheckedAt, now)}
+            </div>
+          </div>
+        ))}
+        <button type="button" className="account-tab-add" title="添加账号" aria-label="添加账号" onClick={addAccount}>
+          +
+        </button>
+      </div>
 
       {/* 账号 ---------------------------------------------------------------- */}
       <SettingsSection
@@ -305,8 +412,13 @@ export function SettingsScreen() {
       {/* GitHub 代码库 ------------------------------------------------------ */}
       <SettingsSection
         title="Github 代码库"
-        desc="GitHub 仓库列表缓存在本机；打开 Github 代码库时直接使用缓存，只有刷新或自动更新才访问 GitHub。"
+        desc="每个账号有独立的一份远端仓库缓存；打开 Github 代码库时直接用缓存，只有刷新或自动更新才访问 GitHub。"
       >
+        <p className="form-hint">
+          当前账号：
+          {snapshot.github.user ? snapshot.github.user.login : '未登录'}
+          {accounts.length > 1 ? '（在顶部标签页切换）' : ''}
+        </p>
         <label className="switch-row">
           <input
             type="checkbox"
@@ -323,58 +435,15 @@ export function SettingsScreen() {
       </SettingsSection>
 
       {/* OneDrive ----------------------------------------------------------- */}
-      <SettingsSection
-        title="OneDrive"
-        desc="只申请 AppFolder 读写权限；长期凭据只存在本机系统凭据库。"
-        actions={
-          onedrive.account ? (
-            <>
-              <button type="button" className="btn btn-sm" onClick={authorize}>
-                重新授权
-              </button>
-              <button type="button" className="btn btn-sm" onClick={signOut}>
-                退出登录
-              </button>
-            </>
-          ) : (
-            <button type="button" className="btn btn-sm btn-primary" onClick={authorize}>
-              授权 OneDrive
-            </button>
-          )
-        }
-      >
-        <p className="form-hint">
-          使用内置的 Bighub 共享应用授权，只申请 <code>Files.ReadWrite.AppFolder</code> 与账号读取权限；
-          每个用户授权自己的 OneDrive，应用 ID 不可修改。
-        </p>
-        {onedrive.account ? (
-          <div className="settings-meta settings-meta--stack">
-            <span>
-              已授权账号：{onedrive.account.displayName}
-              {onedrive.account.email ? `（${onedrive.account.email}）` : ''}
-            </span>
-            <span>授权时间：{onedrive.authorizedAt ? formatDateTime(onedrive.authorizedAt) : '未知'}</span>
-            <span>
-              存储：{snapshot.quota ? `${formatBytes(snapshot.quota.used)} / ${formatBytes(snapshot.quota.total)}` : '未获取'}
-            </span>
-          </div>
-        ) : (
-          <p className="muted">尚未授权。授权后会打开浏览器完成 OAuth 回环授权。</p>
-        )}
-        {odMessage ? <p className="inline-error">{odMessage}</p> : null}
-      </SettingsSection>
 
       {/* 替身 --------------------------------------------------------------- */}
       <SettingsSection
         title="替身"
-        desc="替身是你账号下的一个 GitHub 仓库，任务在它的 Actions 上执行。部署 = 建库 → 注入 workflow → 写 secret → 自检。"
+        desc="替身是你账号下的 <用户名>/yichuan-relay 仓库，任务在它的 Actions 上执行。重新部署 = 建库（没有才建）→ 覆盖代码 → 写 secret → 自检。"
         actions={
           <>
             <button type="button" className="btn btn-sm" onClick={deployRelay}>
               {relay.configured ? '重新部署' : '部署'}
-            </button>
-            <button type="button" className="btn btn-sm" onClick={upgradeRelay}>
-              升级
             </button>
             <button type="button" className="btn btn-sm" onClick={runSelfCheck}>
               自检
@@ -385,7 +454,7 @@ export function SettingsScreen() {
         <div className="settings-meta settings-meta--stack">
           <span>
             仓库：
-            {relay.configured ? (
+            {relay.owner !== null && relay.repo !== null ? (
               relay.repoUrl ? (
                 <button type="button" className="link-btn" onClick={() => void openExternal(relay.repoUrl as string)}>
                   {relay.owner}/{relay.repo} ↗
@@ -394,7 +463,7 @@ export function SettingsScreen() {
                 `${relay.owner}/${relay.repo}`
               )
             ) : (
-              '未部署'
+              '未登录 GitHub'
             )}
           </span>
           <span>
@@ -418,7 +487,76 @@ export function SettingsScreen() {
           <p className="muted">还没有自检记录。点「自检」发一次真正的端到端检查。</p>
         )}
       </SettingsSection>
+      </div>
 
+      {/* ── 全局设置：不随账号变化 ─────────────────────────────────── */}
+      <SettingsSection
+        title="OneDrive"
+        desc="只申请 AppFolder 读写权限；长期凭据只存在本机系统凭据库。"
+        actions={
+          onedrive.account ? (
+            <>
+              <button type="button" className="btn btn-sm" onClick={authorize}>
+                重新授权
+              </button>
+              <button type="button" className="btn btn-sm" onClick={signOut}>
+                退出登录
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-sm btn-primary" onClick={authorize}>
+              授权 OneDrive
+            </button>
+          )
+        }
+      >
+        <p className="form-hint">
+          使用内置的 Yichuan 共享应用授权，只申请 <code>Files.ReadWrite.AppFolder</code> 与账号读取权限；
+          每个用户授权自己的 OneDrive，应用 ID 不可修改。
+        </p>
+        {onedrive.account ? (
+          <div className="settings-meta settings-meta--stack">
+            <span>
+              已授权账号：{onedrive.account.displayName}
+              {onedrive.account.email ? `（${onedrive.account.email}）` : ''}
+            </span>
+            <span>授权时间：{onedrive.authorizedAt ? formatDateTime(onedrive.authorizedAt) : '未知'}</span>
+            <span>
+              存储：{snapshot.quota ? `${formatBytes(snapshot.quota.used)} / ${formatBytes(snapshot.quota.total)}` : '未获取'}
+            </span>
+          </div>
+        ) : (
+          <p className="muted">尚未授权。授权后会打开浏览器完成 OAuth 回环授权。</p>
+        )}
+        {odMessage ? <p className="inline-error">{odMessage}</p> : null}
+      </SettingsSection>
+
+      {/* 传输路径 ---------------------------------------------------------- */}
+      <SettingsSection
+        title="默认的传输路径"
+        desc="新建仓库默认走哪条路。单个仓库可以在它的抽屉里覆盖这一项；远端不是 GitHub 的仓库只能用 git。"
+      >
+        <div className="radio-stack">
+          <label className="switch-row">
+            <input
+              type="radio"
+              name="transport"
+              checked={snapshot.transport !== 'git'}
+              onChange={() => void saveTransport('relay')}
+            />
+            <span>使用 OneDrive 中转，替身操作</span>
+          </label>
+          <label className="switch-row">
+            <input
+              type="radio"
+              name="transport"
+              checked={snapshot.transport === 'git'}
+              onChange={() => void saveTransport('git')}
+            />
+            <span>使用 git 直接操作</span>
+          </label>
+        </div>
+      </SettingsSection>
       {/* 工作目录 ------------------------------------------------------------ */}
       <SettingsSection
         title="工作目录"
@@ -457,7 +595,7 @@ export function SettingsScreen() {
       {/* 诊断 --------------------------------------------------------------- */}
       <SettingsSection
         title="诊断"
-        desc="导出日志包含本地日志与最近任务结果；遇到问题时可一并提供给维护者。"
+        desc="一次性检查环境：GitHub / PAT / 替身这几项针对当前账号，OneDrive、本地 git/tar、工作目录是全局的。"
         actions={
           <>
             <button type="button" className="btn btn-sm" onClick={runDoctor}>
@@ -473,6 +611,7 @@ export function SettingsScreen() {
           <div className="doctor-report">
             <p className="settings-meta">
               诊断时间：{formatDateTime(doctor.at)} · {doctor.ok ? '全部通过' : '存在问题'}
+              {snapshot.github.user ? ` · 账号相关项用的是 ${snapshot.github.user.login}` : ''}
             </p>
             <ul className="doctor-list">
               {doctor.sections.map((section) => (

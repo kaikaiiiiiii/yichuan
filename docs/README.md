@@ -1,4 +1,6 @@
-# Bighub
+# 驿传
+
+> 英文标识 `yichuan` · 命令行 `yic`
 
 **面向不稳定网络的 git 传输中继。** 把不可续传的 git 数据流降级成可续传的文件，经 OneDrive 中转，由 GitHub Actions 上的「替身」代为执行真实的 git 操作。
 
@@ -20,7 +22,7 @@
 ```
 
 - **P1 已实现**：单仓库、单分支、单任务的 GUI 端到端 **push**；设置（PAT / OneDrive / 替身部署 / 工作目录）；索引、工作目录扫描、探测与状态徽标；对账（启动对账 + 定时巡检 + 手动刷新）；替身自检。
-- **同架构已实现、界面已接好**：fetch/pull、snapshot（普通目录覆盖/追加，可在发布时创建目标仓库）、export、clone 的下行应用与任务引擎；CLI `kg` 属 P2（本地 HTTP 接口已就绪）。
+- **同架构已实现、界面已接好**：fetch/pull、snapshot（普通目录覆盖/追加，可在发布时创建目标仓库）、export、clone 的下行应用与任务引擎；CLI `yic` 属 P2（本地 HTTP 接口已就绪）。
 - **不做**（P1 边界）：并发、多账号、LFS、submodule、通知进阶、深色模式。
 
 设计文档（只读）：[DECISIONS](DECISIONS.md) · [DESIGN](DESIGN.md) · [FUNCTIONS](FUNCTIONS.md) · [GUI](GUI.md) · [RELAY](RELAY.md) · [BUILD](BUILD.md)。
@@ -32,17 +34,17 @@ GitHub 令牌与权限事实：[TOKENS.md](TOKENS.md)。
 
 ## 快速开始（开发）
 
-最简单：双击仓库根目录的 `bighub.bat`（或命令行运行它）。它会：
+最简单：双击仓库根目录的 `yichuan.bat`（或命令行运行它）。它会：
 
 1. 首次自动 `npm install`（并补下载 Electron 二进制）；
 2. 清除可能干扰 GUI 的 `ELECTRON_RUN_AS_NODE` 环境变量；
 3. 构建未打包版本并启动窗口（无安装包、无 asar）。
 
 ```powershell
-bighub.bat              # 构建 + 打开 GUI
-bighub.bat --minimized  # 构建 + 最小化到托盘启动
-bighub.bat debug        # 构建 + 前台启动（控制台可见主进程日志）
-bighub.bat dev          # 开发模式：Vite 热更新 + Electron
+yichuan.bat              # 构建 + 打开 GUI
+yichuan.bat --minimized  # 构建 + 最小化到托盘启动
+yichuan.bat debug        # 构建 + 前台启动（控制台可见主进程日志）
+yichuan.bat dev          # 开发模式：Vite 热更新 + Electron
 ```
 
 等价的纯 npm 流程：
@@ -57,10 +59,11 @@ npm run dev          # 开窗；主进程改动需重启，渲染层热更新
 
 1. **设置 → 账号**：填入一份默认 GitHub PAT（默认覆盖全部权限项；权限项明细默认折叠，展开后可对个别项单独补录）。
 2. **设置 → OneDrive**：直接点「授权 OneDrive」——安装包内置开发者共享的 client id，普通用户**无需注册 Azure 应用**（与 Joplin/rclone 相同模式）；登录**个人 Microsoft 账号**即可。应用内不提供 client id 填写入口；开发者更换共享应用需改 `app/src/core/config/builtin.ts` 并重新构建，步骤见 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md)。
-3. **设置 → 替身**：「部署」→ 建库、注入 workflow、写 `KG_KEY` secret、自检。
+3. **设置 → 替身**：「部署」→ 建库、注入 workflow、写 `YIC_KEY` secret、自检。
 4. **设置 → 工作目录**：选择本地仓库根目录。
 5. 侧栏「本地库」右下角「＋ 添加目录」：选择任意本地目录，有 `.git` 自动登记为 git 仓库，没有则登记为普通目录；发布或本地初始化 git 都在详情面板里完成。
-6. 对象详情 →「探测」看状态 →「推」。
+6. 发布目录的远端信息写在目录自己的 `.yic/publish`（`remote` / `branch` / `lastUpdate`）；`.yic` 被 git 忽略且不会进入发布快照。
+7. 对象详情 →「探测」看状态 →「推」。
 
 ## 验证
 
@@ -87,7 +90,7 @@ npm run dist         # Windows NSIS 安装包（当前机器打包会卡住，�
 ## 数据与安全
 
 - 长期凭据只存在 APP：`safeStorage`（Windows DPAPI）加密落盘；渲染层拿不到明文。
-- 任务包里的目标凭据与 OD 临时 token 都是 `KG_KEY` 的 ChaCha20-Poly1305 密文；`KG_KEY` 只写入替身库 secret 与本地密钥库。
+- 任务包里的目标凭据与 OD 临时 token 都是 `YIC_KEY` 的 ChaCha20-Poly1305 密文；`YIC_KEY` 只写入替身库 secret 与本地密钥库。
 - Actions 日志只允许任务标识、类型、字节数、耗时、错误类别。
 - 本地端口只听 `127.0.0.1`，除 `/api/ping` 外要求令牌。
 

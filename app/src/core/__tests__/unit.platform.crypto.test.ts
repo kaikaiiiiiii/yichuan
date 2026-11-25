@@ -1,5 +1,5 @@
 /**
- * Platform unit tests: KG_KEY ChaCha20-Poly1305 envelope + libsodium-compatible
+ * Platform unit tests: YIC_KEY ChaCha20-Poly1305 envelope + libsodium-compatible
  * sealed box (IMPLEMENTATION.md P9).
  *
  * Vectors were generated with libsodium (PyNaCl 1.6.2, libsodium 1.0.20):
@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict'
 import { createCipheriv, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
-import { BighubError } from '../errors'
+import { YichuanError } from '../errors'
 import {
   chacha20Block,
   chacha20Poly1305Open,
@@ -107,25 +107,25 @@ test('crypto: tampering and wrong keys are package_corrupt', () => {
   const flipped = Buffer.from(sealed)
   flipped[12] = (flipped[12] ?? 0) ^ 0xff
   assert.throws(() => openBuffer(key, flipped), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'package_corrupt')
     return true
   })
 
   const otherKey = generateRelayKey()
   assert.throws(() => openBuffer(otherKey, sealed), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'package_corrupt')
     return true
   })
 
   assert.throws(() => openBuffer(key, Buffer.alloc(5)), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'package_corrupt')
     return true
   })
   assert.throws(() => sealString('not-a-32-byte-key', 'x'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'invalid_request')
     return true
   })
@@ -156,7 +156,7 @@ test('sodium: XSalsa20-Poly1305 secretbox matches the libsodium vector', () => {
   const tampered = Buffer.from(box)
   tampered[20] = (tampered[20] ?? 0) ^ 0x01
   assert.throws(() => secretboxOpen(tampered, SECRETBOX_NONCE, SECRETBOX_KEY), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'package_corrupt')
     return true
   })
@@ -168,7 +168,7 @@ test('sodium: sealed box opens a libsodium-generated vector (interop)', () => {
 })
 
 test('sodium: sealBox → openBox round trip (arbitrary sizes)', () => {
-  for (const text of ['', 'hello bighub', 'x'.repeat(1000), '中文内容一并验证']) {
+  for (const text of ['', 'hello yichuan', 'x'.repeat(1000), '中文内容一并验证']) {
     const sealed = sealBox(SEALED_PK, Buffer.from(text, 'utf8'))
     const opened = openBox(SEALED_SK, sealed)
     assert.equal(opened.toString('utf8'), text)
@@ -177,14 +177,14 @@ test('sodium: sealBox → openBox round trip (arbitrary sizes)', () => {
   assert.equal(Buffer.from(sealBox(SEALED_PK, Buffer.alloc(0)), 'base64').length, 32 + 16)
 })
 
-test('sodium: invalid public key and tampered sealed box fail with BighubError', () => {
+test('sodium: invalid public key and tampered sealed box fail with YichuanError', () => {
   assert.throws(() => sealBox(Buffer.alloc(32).toString('base64'), 'x'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.ok(err.errorClass === 'invalid_request')
     return true
   })
   assert.throws(() => sealBox('short-key', 'x'), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'invalid_request')
     return true
   })
@@ -192,7 +192,7 @@ test('sodium: invalid public key and tampered sealed box fail with BighubError',
   const sealed = Buffer.from(sealBox(SEALED_PK, 'tamper'), 'base64')
   sealed[40] = (sealed[40] ?? 0) ^ 0xff
   assert.throws(() => openBox(SEALED_SK, sealed.toString('base64')), (err: unknown) => {
-    assert.ok(err instanceof BighubError)
+    assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'package_corrupt')
     return true
   })

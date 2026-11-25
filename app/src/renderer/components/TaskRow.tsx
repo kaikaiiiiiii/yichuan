@@ -78,7 +78,7 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
         return
       case 'reauthorize':
       case 'open_settings':
-      case 'upgrade_relay':
+      case 'deploy_relay':
       case 'clear_quota':
       case 'fix_workspace':
         app.openSettings()

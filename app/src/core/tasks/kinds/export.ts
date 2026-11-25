@@ -8,7 +8,7 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { BighubError } from '../../errors'
+import { YichuanError } from '../../errors'
 import { PKG_FILES_TAR, odOutPath } from '../../protocol'
 import type { ApplyOutcome, KindContext, ResultPackage, TaskPlan } from '../types'
 import type { TaskRecord } from '../../types'
@@ -27,7 +27,7 @@ import {
 export async function prepareExport(ctx: KindContext, task: TaskRecord): Promise<TaskPlan> {
   const object = task.objectId ? ctx.deps.index.get(task.objectId) : undefined
   let target = task.target
-  if (!target) throw new BighubError('invalid_request', '导出目标缺失，请检查目标仓库与分支。', { action: 'check_target' })
+  if (!target) throw new YichuanError('invalid_request', '导出目标缺失，请检查目标仓库与分支。', { action: 'check_target' })
   let ref = fullRef(target.ref) ?? target.ref
   let targetPatch: Partial<TaskRecord> | undefined
   if (ref === 'HEAD' || target.ref === '') {

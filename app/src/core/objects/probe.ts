@@ -10,7 +10,7 @@
 import type { GitPort, Logger, ObjectIndex, PatManager, ProbeService } from '../ports'
 import type { GithubApi } from '../ports'
 import type { BranchStatus, ObjectRecord, ProbeResult, RemoteInfo } from '../types'
-import { BighubError, classifyNetworkError, describeErrorForLog } from '../errors'
+import { YichuanError, classifyNetworkError, describeErrorForLog } from '../errors'
 import { buildBranchStatuses } from './inspector'
 
 export interface ProbeServiceOptions {
@@ -63,8 +63,8 @@ export function createProbeService(options: ProbeServiceOptions): ProbeService {
     const lsRemote = await git.lsRemote(remote.url).catch(() => null)
     if (lsRemote) return toRemoteRefs(lsRemote)
 
-    const fallbackError = classifyNetworkError(apiError ?? new BighubError('network', '无法读取远端 refs。'))
-    throw new BighubError(fallbackError.errorClass, '无法读取远端状态，请检查网络后重试。', {
+    const fallbackError = classifyNetworkError(apiError ?? new YichuanError('network', '无法读取远端 refs。'))
+    throw new YichuanError(fallbackError.errorClass, '无法读取远端状态，请检查网络后重试。', {
       action: fallbackError.action,
       detail: fallbackError.detail
     })
@@ -90,7 +90,21 @@ export function createProbeService(options: ProbeServiceOptions): ProbeService {
       const at = clock.now()
       const remote = remoteTargetOf(object)
       if (!remote) {
-        return rememberFailure(object, at, new BighubError('not_configured', '该对象尚未关联远端仓库。', { action: 'check_target' }))
+        return rememberFailure(object, at, new YichuanError('not_configured', '该对象尚未关联远端仓库。', { action: 'check_target' }))
+      }
+
+      // A repo whose directory vanished must not look like a clean probe: every
+      // remote branch would be reported as remote-only, the card would say
+      // "远端有更新", and sync would have nothing local to work with.
+      if (object.kind === 'repo' && !(await git.isRepo(object.path).catch(() => false))) {
+        return rememberFailure(
+          object,
+          at,
+          new YichuanError('local_git', '本地仓库目录不存在或不是 git 仓库，请检查路径。', {
+            action: 'fix_workspace',
+            detail: object.path
+          })
+        )
       }
 
       let remoteTips: Record<string, string>

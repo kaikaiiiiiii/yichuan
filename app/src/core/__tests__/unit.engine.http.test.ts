@@ -5,7 +5,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { BighubService } from '../api'
+import type { YichuanService } from '../api'
 import type { AppSnapshot, DoctorReport, ObjectRecord, TaskRecord } from '../types'
 import { createClock } from '../util/clock'
 import { createLocalHttpServer } from '../services/httpServer'
@@ -16,6 +16,7 @@ function objectRecord(id: string): ObjectRecord {
   return {
     id,
     kind: 'repo',
+    transport: 'relay',
     name: 'proj',
     path: 'C:\\work\\proj',
     remote: { owner: 'me', repo: 'proj', url: 'https://github.com/me/proj.git' },
@@ -34,6 +35,7 @@ function taskRecord(id: string): TaskRecord {
   return {
     id,
     kind: 'push',
+    transport: 'relay',
     direction: 'uplink',
     objectId: null,
     objectName: 'proj',
@@ -73,9 +75,10 @@ interface FakeServiceState {
 
 function fakeSnapshot(state: FakeServiceState): AppSnapshot {
   return {
+    transport: 'relay',
     app: { version: '0.0.0-test', startedAt: clock.now(), dataDir: 'C:\\data', httpUrl: 'http://127.0.0.1:1' },
     configured: { github: false, onedrive: false, relay: false, workspace: false },
-    github: { user: null, autoRefreshRepos: false, remoteRepos: null },
+    github: { accounts: [], activeAccountId: null, user: null, autoRefreshRepos: false, remoteRepos: null },
     onedrive: { account: null, authorizedAt: null },
     relay: {
       configured: false,
@@ -100,7 +103,7 @@ function fakeSnapshot(state: FakeServiceState): AppSnapshot {
   }
 }
 
-function fakeService(state: FakeServiceState): BighubService {
+function fakeService(state: FakeServiceState): YichuanService {
   const service = {
     snapshot: async () => fakeSnapshot(state),
     listObjects: async () => state.objects,
@@ -143,7 +146,7 @@ function fakeService(state: FakeServiceState): BighubService {
       sections: [{ name: 'git', ok: true, detail: 'ok', action: 'none' }]
     })
   }
-  return service as unknown as BighubService
+  return service as unknown as YichuanService
 }
 
 async function withServer(
@@ -176,7 +179,7 @@ async function withServer(
 function headers(token?: string): Record<string, string> {
   return {
     'content-type': 'application/json',
-    ...(token ? { 'x-bighub-token': token } : {})
+    ...(token ? { 'x-yichuan-token': token } : {})
   }
 }
 
@@ -185,7 +188,7 @@ test('http: GET /api/ping is unauthenticated; every other route requires the tok
     const ping = await fetch(`${baseUrl}/api/ping`)
     assert.equal(ping.status, 200)
     const pingBody = (await ping.json()) as { name: string; version: string; pid: number; startedAt: number }
-    assert.equal(pingBody.name, 'bighub')
+    assert.equal(pingBody.name, 'yichuan')
     assert.equal(typeof pingBody.version, 'string')
     assert.equal(pingBody.pid, process.pid)
     assert.equal(typeof pingBody.startedAt, 'number')
