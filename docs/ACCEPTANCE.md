@@ -64,6 +64,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 发布目标 `.yic/publish` | 已有发布目标迁移到目录内 `.yic/publish`；文件为 `remote/branch/lastUpdate` 三行文本；`.yic/.gitignore` 为 `*`；snapshot 不含 `.yic` | 已验证（真实 `D:\Coding\test` 迁移 + e2e） |
 | 本地库卡片网格 + 属性抽屉 | 左侧「本地库」→ 圆角卡片网格（名称大字、图标+远端小字、多个 remote 显示“多个远端”）；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置；检测到 booklet/Yichuan 的多个 remote） |
 | Github 代码库缓存 + 每日自动更新 | 左侧「Github 代码库」→ 首次无缓存显示获取入口 → 刷新 icon 拉取 34 个仓库 → 重启后直接显示缓存；设置勾选每日自动更新；点击仓库打开属性抽屉删除远端仓库 | 已验证（真实 PAT 拉取 34 个仓库并写入 config；刷新/缓存/详情抽屉截图；删除按钮确认文字校验） |
+| 远端仓库抽屉操作 | 打开远端仓库属性抽屉；右键或点「⋯」出现「拉取到本地…」「查看远程所有分支…」，与卡片右键菜单一致 | 已验证（CDP 打开抽屉、菜单与定位检查） |
 | 本地远端列表 + 双向跳转 | 本地库 miscJar 详情显示全部 remote URL；出现「跳到远端」→ GitHub MiscJar 详情出现「跳到本地」→ 跳回本地；Yichuan 多 remote 列表完整 | 已验证（真实本机对象；CDP 往返切换、remote 行数/URL 检查） |
 | 工作目录扫描（遇 `.git` 剪枝） | 设置工作目录 → 空状态「扫描工作目录」→ 候选列表；`unit.engine.scanner` | 已验证（单测 D34 剪枝/嵌套/linked worktree；gui-dev 实机对话框） |
 | 探测 + 状态徽标 | 对象详情 →「探测」→ 分支表出现 一致/领先 N/远端有更新/未知；`unit.engine.badge/probe` | 已验证（e2e.push probe ahead=1；e2e.fetch behind/remoteUpdate；单测六词映射） |
