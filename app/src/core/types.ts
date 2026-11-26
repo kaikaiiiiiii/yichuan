@@ -351,6 +351,15 @@ export interface GithubUser {
   avatarUrl: string | null
 }
 
+export interface GithubBranch {
+  /** Short name, e.g. `main`. */
+  name: string
+  /** Full ref, e.g. `refs/heads/main`. */
+  ref: string
+  sha: string
+  isDefault: boolean
+}
+
 export interface GithubRepo {
   owner: string
   name: string
@@ -378,6 +387,9 @@ export interface GithubRepo {
   license?: string | null
   archived?: boolean
   fork?: boolean
+  /** Last explicitly fetched branch list (D84); absent until expanded/refreshed. */
+  branches?: GithubBranch[]
+  branchesFetchedAt?: number | null
 }
 
 /** Locally cached `GET /user/repos` result; rendered without hitting GitHub. */

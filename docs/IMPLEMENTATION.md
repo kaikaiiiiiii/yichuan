@@ -145,6 +145,7 @@ Yichuan/
 | P28 | 多选与批量操作（D81） | 渲染层每屏独立 `useMultiSelect`：显式开启、卡片圆点、Shift 范围、筛选感知的全选/全不选；选择状态通过 `AppContext.batchSelection` 交给外壳渲染独立批量抽屉。服务层 `batchSyncObjects` / `batchPublishObjects` / `batchCloneRepos` / `batchDownloadRepos` 逐项预检并复用单库操作（远程批量抽屉的根目录由 clone/download 共用；`batchDownloadRepos` 接收可选远程分支名并写入 export 任务 target），跳过项写入 `state='skipped'` 的任务记录；`TaskRecord` 增加 `batchId/batchLabel/accountId`，任务引擎按 `accountId` 解析对应账号的 PAT、替身 pin 和 YIC_KEY。任务中心增加「已跳过」分组，跳过仍计入历史保留。 |
 | P29 | 本地库存在性刷新（D82） | `pruneMissingObjects()` 遍历索引：`remote://` 跳过；`fs.stat` ENOENT/ENOTDIR 或目标不是目录则 `index.remove` 并返回 `{id,name,path}`；EACCES/IO 错误写入 `failed` 而不删除。只发一次 `objects-pruned` 事件，不触发扫描/探测。本地库工具栏按钮调用该服务，toast 报告移除数/无法检查数，然后 reload。 |
 | P30 | 任务并发调度（D83） | 引擎队列从单 worker 改为 `pump()`：按 `advanced.maxConcurrentTasks` 维护活跃任务数，`runningObjects: Map<objectKey, taskId>` 保证同一对象只跑一个任务。`takeRunnableTask()` 从队首扫描，跳过对象正忙的任务，因此条件 FIFO；无 `objectId` 的任务用 `task:<id>` 独立键。批量下载改为先对全部仓库做预检并同时 `pullFilesToLocal`（每个内部等待自己的 export 任务），让引擎并发槽位真正被填满。设置页新增任务并发上限，config 迁移/校验补 1–100 约束。 |
+| P31 | 远端分支持久缓存（D84） | `GithubRepo` 增加可选 `branches`/`branchesFetchedAt`；`listRemoteBranches` 先查 30 秒内存缓存和账号仓库缓存，`refreshRemoteBranches` 强制请求 GitHub 并写回账号缓存、发快照事件。详情页展开按钮先渲染 `repo.branches`，后台刷新时保留旧列表，只显示按钮旁小 spinner；切换仓库时重置展开状态，避免把上一个仓库的分支状态带过来。 |
 
 ---
 

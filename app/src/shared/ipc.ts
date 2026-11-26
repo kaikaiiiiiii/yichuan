@@ -149,6 +149,7 @@ export interface IpcMethodMap {
   addDir: { params: [request: AddDirRequest]; result: ObjectRecord }
   listRemoteRepos: { params: []; result: GithubRepo[] }
   listRemoteBranches: { params: [owner: string, repo: string]; result: RemoteBranchView[] }
+  refreshRemoteBranches: { params: [owner: string, repo: string]; result: RemoteBranchView[] }
   refreshRemoteRepos: { params: []; result: import('../core/types').GithubRepoCache }
   addRemoteRepo: { params: [owner: string, repo: string, localPath?: string]; result: ObjectRecord }
   batchSyncObjects: { params: [ids: string[], all: boolean]; result: import('../core/api').BatchOperationResult }
@@ -228,6 +229,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'addDir',
   'listRemoteRepos',
   'listRemoteBranches',
+  'refreshRemoteBranches',
   'refreshRemoteRepos',
   'addRemoteRepo',
   'batchSyncObjects',

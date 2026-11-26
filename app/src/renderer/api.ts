@@ -127,6 +127,7 @@ export const api = {
   addDir: (request: AddDirRequest) => invoke('addDir', request),
   listRemoteRepos: () => invoke('listRemoteRepos'),
   listRemoteBranches: (owner: string, repo: string) => invoke('listRemoteBranches', owner, repo),
+  refreshRemoteBranches: (owner: string, repo: string) => invoke('refreshRemoteBranches', owner, repo),
   refreshRemoteRepos: () => invoke('refreshRemoteRepos'),
   addRemoteRepo: (owner: string, repo: string, localPath?: string) =>
     invoke('addRemoteRepo', owner, repo, localPath),

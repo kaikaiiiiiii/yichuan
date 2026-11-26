@@ -138,6 +138,8 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
       return service.addDir(args[0] as AddDirRequest)
     case 'listRemoteBranches':
       return service.listRemoteBranches(args[0] as string, args[1] as string)
+    case 'refreshRemoteBranches':
+      return service.refreshRemoteBranches(args[0] as string, args[1] as string)
     case 'listRemoteRepos':
       return service.listRemoteRepos()
     case 'refreshRemoteRepos':

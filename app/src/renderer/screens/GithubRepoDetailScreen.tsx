@@ -6,7 +6,7 @@
  * on GitHub.
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { GithubRepo } from '../../core/types'
 import { api, openExternal } from '../api'
 import { formatBytes, formatDateTime } from '../format'
@@ -48,8 +48,18 @@ export function GithubRepoDetailScreen({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [cloneOpen, setCloneOpen] = useState(false)
   const [branchesOpen, setBranchesOpen] = useState(false)
+  const [remoteBranchesOpen, setRemoteBranchesOpen] = useState(false)
+  const [branchesLoading, setBranchesLoading] = useState(false)
+  const branches = repo.branches ?? []
   const canDelete = confirm.trim() === repo.fullName && !app.busy.has('删除远端仓库')
   const fullName = repo.fullName.toLowerCase()
+
+  // The drawer opens another repo without remounting; collapse the old branch
+  // list so the new repo starts from its own cached state.
+  useEffect(() => {
+    setRemoteBranchesOpen(false)
+    setBranchesLoading(false)
+  }, [repo.fullName])
   const localObject = app.snapshot.objects.find(
     (object) =>
       object.kind === 'repo' &&
@@ -58,6 +68,27 @@ export function GithubRepoDetailScreen({
           ? `${object.remote.owner}/${object.remote.repo}`.toLowerCase() === fullName
           : false))
   )
+
+  const refreshBranches = (): void => {
+    if (branchesLoading) return
+    setBranchesLoading(true)
+    void api
+      .refreshRemoteBranches(repo.owner, repo.name)
+      .then(() => app.reload())
+      .catch((error: unknown) => app.notifyError(error))
+      .finally(() => setBranchesLoading(false))
+  }
+
+  const toggleBranches = (): void => {
+    if (remoteBranchesOpen) {
+      setRemoteBranchesOpen(false)
+      return
+    }
+    setRemoteBranchesOpen(true)
+    // Cached branches render immediately; the API refresh fills the latest
+    // snapshot in the background and the small spinner shows the update.
+    refreshBranches()
+  }
 
   const remove = (): void => {
     if (!canDelete) return
@@ -147,7 +178,15 @@ export function GithubRepoDetailScreen({
           </div>
           <div>
             <dt>默认分支</dt>
-            <dd className="mono">{repo.defaultBranch ?? '—'}</dd>
+            <dd className="github-default-branch">
+              <span className="mono">{repo.defaultBranch ?? '—'}</span>
+              <button type="button" className="link-btn" onClick={toggleBranches}>
+                {remoteBranchesOpen ? '收起所有远程分支' : '展开所有远程分支'}
+              </button>
+              {remoteBranchesOpen && branchesLoading ? (
+                <span className="github-inline-spinner" role="status" aria-label="正在更新远程分支" title="正在从 GitHub 更新分支…" />
+              ) : null}
+            </dd>
           </div>
           {repo.permissions ? (
             <div>
@@ -235,6 +274,31 @@ export function GithubRepoDetailScreen({
             </div>
           ) : null}
         </dl>
+        {remoteBranchesOpen ? (
+          <div className="github-branches">
+            <div className="github-branches-head">
+              <span>
+                全部分支{branches.length > 0 ? `（${branches.length}）` : ''}
+              </span>
+              {repo.branchesFetchedAt ? (
+                <span className="muted">缓存于 {formatDateTime(repo.branchesFetchedAt)}</span>
+              ) : null}
+            </div>
+            {branches.length > 0 ? (
+              <ul className="branch-list">
+                {branches.map((branch) => (
+                  <li key={branch.ref} className="branch-item">
+                    <span className="branch-name">{branch.name}</span>
+                    {branch.isDefault ? <span className="branch-tag">默认</span> : null}
+                    <span className="branch-sha">{branch.sha.slice(0, 7)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">{branchesLoading ? '正在读取远程分支…' : '这个仓库还没有分支。'}</p>
+            )}
+          </div>
+        ) : null}
       </section>
 
       <section className="card github-danger">

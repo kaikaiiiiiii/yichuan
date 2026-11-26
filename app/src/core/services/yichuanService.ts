@@ -1322,7 +1322,21 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
     const pat = await requirePat('github.read', '读取 GitHub 仓库列表所需 PAT')
     const repos = await githubAnonymous(pat).listOwnerRepos()
-    const cache: GithubRepoCache = { fetchedAt: clock.now(), repos }
+    // D84: refreshing the repo list must not discard already-fetched branch
+    // lists; keep the per-repo branch cache for repos that still exist.
+    const previous = new Map(
+      (account.repoCache?.repos ?? []).map((repo) => [
+        `${repo.owner}/${repo.name}`.toLowerCase(),
+        repo
+      ])
+    )
+    const merged = repos.map((repo) => {
+      const old = previous.get(`${repo.owner}/${repo.name}`.toLowerCase())
+      return old?.branches
+        ? { ...repo, branches: old.branches, branchesFetchedAt: old.branchesFetchedAt }
+        : repo
+    })
+    const cache: GithubRepoCache = { fetchedAt: clock.now(), repos: merged }
     if (account) await updateAccount(account.id, { repoCache: cache })
     return cache
   }
@@ -1473,6 +1487,72 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
   /** D76: 30s cache of remote branch lists for the pull dialog. */
   const remoteBranchCache = new Map<string, { at: number; branches: RemoteBranchView[] }>()
+
+  async function fetchRemoteBranchesFromApi(owner: string, repo: string): Promise<RemoteBranchView[]> {
+    const pat = await requirePat('github.read', '读取远端分支列表')
+    const client = githubAnonymous(pat)
+    const repoInfo = await client.getRepo(owner, repo).catch(() => null)
+    const refs = await client.listRefs(owner, repo)
+    const defaultRef = repoInfo?.defaultBranch ? `refs/heads/${repoInfo.defaultBranch}` : null
+    return refs
+      .filter((ref) => ref.type === 'branch')
+      .map((ref) => ({
+        name: ref.ref.replace(/^refs\/heads\//u, ''),
+        ref: ref.ref,
+        sha: ref.sha,
+        isDefault: ref.ref === defaultRef
+      }))
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))
+  }
+
+  /** D84: persist the latest branch list inside the account repo cache. */
+  async function persistRemoteBranches(
+    owner: string,
+    repo: string,
+    branches: RemoteBranchView[]
+  ): Promise<void> {
+    const account = activeAccount()
+    const cache = account?.repoCache
+    if (!account || !cache) return
+    const wanted = `${owner}/${repo}`.toLowerCase()
+    const fetchedAt = clock.now()
+    const repos = cache.repos.map((entry) =>
+      `${entry.owner}/${entry.name}`.toLowerCase() === wanted
+        ? { ...entry, branches, branchesFetchedAt: fetchedAt }
+        : entry
+    )
+    await updateAccount(account.id, { repoCache: { ...cache, repos } })
+  }
+
+  async function loadRemoteBranches(
+    owner: string,
+    repo: string,
+    force: boolean
+  ): Promise<RemoteBranchView[]> {
+    const cacheKey = `${owner}/${repo}`.toLowerCase()
+    const now = clock.now()
+    if (!force) {
+      // D76: a short memory cache keeps dialogs from hammering the API.
+      const hit = remoteBranchCache.get(cacheKey)
+      if (hit && now - hit.at < 30_000) return hit.branches
+      const cachedRepo = activeAccount()?.repoCache?.repos.find(
+        (entry) => `${entry.owner}/${entry.name}`.toLowerCase() === cacheKey
+      )
+      if (
+        cachedRepo?.branches &&
+        cachedRepo.branchesFetchedAt !== null &&
+        cachedRepo.branchesFetchedAt !== undefined &&
+        now - cachedRepo.branchesFetchedAt < 30_000
+      ) {
+        return cachedRepo.branches
+      }
+    }
+    const branches = await fetchRemoteBranchesFromApi(owner, repo)
+    remoteBranchCache.set(cacheKey, { at: now, branches })
+    await persistRemoteBranches(owner, repo, branches)
+    return branches
+  }
+
 
   const service: YichuanService = {
     async init() {
@@ -2245,26 +2325,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     },
 
     async listRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]> {
-      // D76: a short cache keeps the dialog from hammering the API on every open.
-      const cacheKey = `${owner}/${repo}`.toLowerCase()
-      const hit = remoteBranchCache.get(cacheKey)
-      if (hit && clock.now() - hit.at < 30_000) return hit.branches
-      const pat = await requirePat('github.read', '读取远端分支列表')
-      const client = githubAnonymous(pat)
-      const repoInfo = await client.getRepo(owner, repo).catch(() => null)
-      const refs = await client.listRefs(owner, repo)
-      const defaultRef = repoInfo?.defaultBranch ? `refs/heads/${repoInfo.defaultBranch}` : null
-      const branches = refs
-        .filter((ref) => ref.type === 'branch')
-        .map((ref) => ({
-          name: ref.ref.replace(/^refs\/heads\//u, ''),
-          ref: ref.ref,
-          sha: ref.sha,
-          isDefault: ref.ref === defaultRef
-        }))
-        .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))
-      remoteBranchCache.set(cacheKey, { at: clock.now(), branches })
-      return branches
+      return loadRemoteBranches(owner, repo, false)
+    },
+    async refreshRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]> {
+      return loadRemoteBranches(owner, repo, true)
     },
     /**
      * D76: pull one remote branch's *files* into a new local directory and

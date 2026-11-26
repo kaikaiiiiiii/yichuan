@@ -277,6 +277,47 @@
   font-size: 11px;
 }
 
+.github-default-branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.github-branches {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.github-branches-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.github-inline-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.github-branches .branch-item {
+  background: var(--surface-2);
+}
+
+.github-branches .branch-item:nth-child(odd) {
+  background: var(--surface);
+}
+
 .github-danger {
   border-color: rgba(192, 40, 28, 0.25);
 }

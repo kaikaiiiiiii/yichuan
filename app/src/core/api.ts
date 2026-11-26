@@ -148,14 +148,7 @@ export interface CloneRequest {
 }
 
 /** One branch of a GitHub repo, for the "查看远程所有分支" panel. */
-export interface RemoteBranchView {
-  /** Short name, e.g. `main`. */
-  name: string
-  /** Full ref, e.g. `refs/heads/main`. */
-  ref: string
-  sha: string
-  isDefault: boolean
-}
+export type RemoteBranchView = import('./types').GithubBranch
 
 export interface ProbeResponse {
   object: ObjectRecord
@@ -285,6 +278,8 @@ export interface YichuanService {
   }): Promise<ObjectRecord>
   /** Branches of a GitHub repo (read through the active account's PAT). */
   listRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]>
+  /** D84: force-refresh remote branches and persist them into the account cache. */
+  refreshRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]>
   retryTask(id: string): Promise<TaskRecord>
   getTask(id: string): Promise<TaskRecord | null>
   listTasks(filter?: TaskListFilter): Promise<TaskRecord[]>
