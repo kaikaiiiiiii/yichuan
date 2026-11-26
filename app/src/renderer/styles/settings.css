@@ -177,6 +177,129 @@
   font-size: 12px;
 }
 
+/* ---- background relay deployment --------------------------------------- */
+
+.relay-deploy {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.relay-deploy--done {
+  border-color: #c9e6d2;
+  background: var(--green-weak);
+}
+
+.relay-deploy--failed {
+  border-color: #f1cbc6;
+  background: var(--red-weak);
+}
+
+.relay-deploy-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.relay-deploy-title {
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.relay-deploy--done .relay-deploy-title {
+  color: var(--green);
+}
+
+.relay-deploy--failed .relay-deploy-title {
+  color: var(--red);
+}
+
+.relay-deploy-note {
+  flex: 1;
+  min-width: 120px;
+  color: var(--text-2);
+}
+
+.relay-deploy-elapsed {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.relay-deploy-track {
+  display: flex;
+  gap: 2px;
+}
+
+.relay-deploy-seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-3);
+}
+
+.relay-deploy-seg.is-done {
+  background: #b9c9ef;
+}
+
+.relay-deploy-seg.is-current {
+  background: var(--accent);
+}
+
+.relay-deploy--failed .relay-deploy-seg.is-current {
+  background: var(--red);
+}
+
+.relay-deploy--done .relay-deploy-seg {
+  background: #b7dcc4;
+}
+
+.relay-deploy-labels {
+  display: flex;
+  gap: 2px;
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.relay-deploy-labels span {
+  flex: 1;
+  text-align: center;
+}
+
+.relay-deploy-labels span.is-done {
+  color: var(--text-2);
+}
+
+.relay-deploy-labels span.is-current {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.relay-deploy--failed .relay-deploy-labels span.is-current {
+  color: var(--red);
+}
+
+.account-tab-deploying {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.account-tab-deploying.is-bad {
+  background: var(--red-weak);
+  color: var(--red);
+}
+
 /* ---- diagnostics -------------------------------------------------------- */
 
 .doctor-list {

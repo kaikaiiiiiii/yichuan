@@ -17,6 +17,7 @@ import type {
   PermissionItem,
   ProbeResult,
   RelayKind,
+  RelayDeployStage,
   RelaySummary,
   RunConclusion,
   RunStatus,
@@ -519,8 +520,10 @@ export interface RelayDeployer {
    * Deploy **or** re-deploy the relay. The path is never configured: it is
    * always `<login>/yichuan-relay`, derived from the PAT that manages the relay.
    * The template tree is force-replaced, so whatever was there before is gone.
+   * `onProgress` (D85) reports the coarse stage so the GUI can show a segmented
+   * background progress bar.
    */
-  deploy(): Promise<RelayDeployResult>
+  deploy(onProgress?: (stage: RelayDeployStage, note?: string) => void): Promise<RelayDeployResult>
   /** Live status read from GitHub (deployed commit, template version). */
   status(): Promise<RelaySummary>
   /** The permanent YIC_KEY, generating and storing it on first use. */

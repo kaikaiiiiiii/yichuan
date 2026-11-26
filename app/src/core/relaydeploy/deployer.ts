@@ -35,7 +35,7 @@ import type {
   SecretStore
 } from '../ports'
 import { SECRET_KEYS } from '../types'
-import type { PermissionItem, RelaySummary } from '../types'
+import type { PermissionItem, RelayDeployStage, RelaySummary } from '../types'
 
 /** Relay state kept locally — **not** an address. The path is always derived. */
 export interface RelayPin {
@@ -151,8 +151,10 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
     repo: string,
     branch: string,
     visibility: 'public' | 'private',
-    existingRepoUrl: string | null
+    existingRepoUrl: string | null,
+    onProgress?: (stage: RelayDeployStage, note?: string) => void
   ): Promise<{ result: RelayDeployResult; repoUrl: string }> => {
+    onProgress?.('template', '读取并写入替身模板')
     const template = await templateLoader.load()
     const managePat = await requirePat('relay.manage', '注入替身模板')
     const manageClient = clientFor(managePat)
@@ -170,6 +172,7 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
       throw wrap(err, '向替身仓库写入模板')
     }
     const secretPat = await requirePat('relay.secret', '写入替身密钥')
+    onProgress?.('secret', '写入长寿命 YIC_KEY')
     try {
       logger.info('relay', 'writing YIC_KEY secret', { owner, repo })
       await writeRelaySecret(clientFor(secretPat), owner, repo, await resolveRelayKey())
@@ -205,7 +208,8 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
   }
 
   return {
-    async deploy(): Promise<RelayDeployResult> {
+    async deploy(onProgress?: (stage: RelayDeployStage, note?: string) => void): Promise<RelayDeployResult> {
+      onProgress?.('prepare', '准备替身部署')
       const pin = options.getPin()
       const owner = (await options.getRelayOwnerDefault()).trim()
       if (owner.length === 0) {
@@ -218,6 +222,7 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
       let branch = pin.branch.trim().length > 0 ? pin.branch : 'main'
 
       // One path, one operation: ensure the repo exists, then overwrite it.
+      onProgress?.('repo', '检查或创建替身仓库')
       const createPat = await requirePat('repo.create', '创建替身仓库')
       const createClient = clientFor(createPat)
       let repoInfo = await findRepoOrNull(createClient, owner, repo)
@@ -244,7 +249,7 @@ export function createRelayDeployer(options: RelayDeployerOptions): RelayDeploye
       if (repoInfo.defaultBranch !== null && repoInfo.defaultBranch.trim().length > 0) {
         branch = repoInfo.defaultBranch.trim()
       }
-      const { result } = await inject(owner, repo, branch, visibility, repoInfo.htmlUrl || null)
+      const { result } = await inject(owner, repo, branch, visibility, repoInfo.htmlUrl || null, onProgress)
       return result
     },
 

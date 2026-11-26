@@ -11,10 +11,11 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react'
-import type { DoctorReport, PermissionItem, SelfCheckResult } from '../../core/types'
-import { PERMISSION_INVALID_DETAIL, PERMISSION_META, PERMISSION_UNVERIFIED_DETAIL } from '../../core/types'
+import type { DoctorReport, PermissionItem, RelayDeployJob, SelfCheckResult } from '../../core/types'
+import { PERMISSION_INVALID_DETAIL, PERMISSION_META, PERMISSION_UNVERIFIED_DETAIL, RELAY_DEPLOY_STAGES } from '../../core/types'
+import { RELAY_DEPLOY_STAGE_LABELS } from '../../shared/labels'
 import { api, openExternal } from '../api'
-import { formatBytes, formatDateTime, formatRelativeTime } from '../format'
+import { formatBytes, formatDateTime, formatDuration, formatRelativeTime } from '../format'
 import { useApp } from '../state'
 import { useNow } from '../useNow'
 import { StateChip } from '../components/Badge'
@@ -28,6 +29,10 @@ export function SettingsScreen() {
   const report = snapshot.credentials.github
   const onedrive = snapshot.onedrive
   const relay = snapshot.relay
+  const relayDeployments = snapshot.relayDeployments ?? []
+  const deployJob =
+    relayDeployments.find((job) => job.accountId === snapshot.github.activeAccountId) ?? null
+  const deploying = deployJob?.state === 'running'
 
   const [patTarget, setPatTarget] = useState<{ item?: PermissionItem } | null>(null)
   const [removePatOpen, setRemovePatOpen] = useState(false)
@@ -148,9 +153,9 @@ export function SettingsScreen() {
   // Deploy and re-deploy are the same operation (D64): the path is
   // `<login>/yichuan-relay`, always derived, never configured.
   const deployRelay = (): void => {
-    void app.run('部署替身', () => api.deployRelay()).then((summary) => {
-      if (summary) {
-        app.toast(summary.configured ? `替身已就绪：${summary.owner}/${summary.repo}` : '替身部署完成。')
+    void app.run('启动部署', () => api.startRelayDeploy()).then((job) => {
+      if (job) {
+        app.toast('替身部署已在后台开始，可以继续切换账号。')
         void app.reload()
       }
     })
@@ -288,6 +293,18 @@ export function SettingsScreen() {
               ) : (
                 <span className="account-tab-name">{account.displayName}</span>
               )}
+              {(() => {
+                const accountJob = relayDeployments.find((job) => job.accountId === account.id)
+                if (!accountJob || accountJob.state === 'done') return null
+                return (
+                  <span
+                    className={`account-tab-deploying${accountJob.state === 'failed' ? ' is-bad' : ''}`}
+                    title={accountJob.state === 'failed' ? '替身部署失败' : '替身正在后台部署'}
+                  >
+                    {accountJob.state === 'failed' ? '部署失败' : '部署中'}
+                  </span>
+                )
+              })()}
               <button
                 type="button"
                 className="account-tab-rename"
@@ -461,8 +478,8 @@ export function SettingsScreen() {
         desc="替身是你账号下的 <用户名>/yichuan-relay 仓库，任务在它的 Actions 上执行。重新部署 = 建库（没有才建）→ 覆盖代码 → 写 secret → 自检。"
         actions={
           <>
-            <button type="button" className="btn btn-sm" onClick={deployRelay}>
-              {relay.configured ? '重新部署' : '部署'}
+            <button type="button" className="btn btn-sm" disabled={deploying} onClick={deployRelay}>
+              {deploying ? '部署中…' : relay.configured ? '重新部署' : '部署'}
             </button>
             <button type="button" className="btn btn-sm" onClick={runSelfCheck}>
               自检
@@ -470,6 +487,7 @@ export function SettingsScreen() {
           </>
         }
       >
+        {deployJob ? <RelayDeployProgress job={deployJob} now={now} /> : null}
         <div className="settings-meta settings-meta--stack">
           <span>
             仓库：
@@ -737,6 +755,58 @@ export function SettingsScreen() {
         </Dialog>
       ) : null}
     </section>
+  )
+}
+
+function RelayDeployProgress({ job, now }: { job: RelayDeployJob; now: number }) {
+  const stageIndex = Math.max(0, RELAY_DEPLOY_STAGES.indexOf(job.stage))
+  const done = job.state === 'done'
+  const failed = job.state === 'failed'
+  const elapsed = formatDuration((job.finishedAt ?? now) - job.startedAt)
+  const title = done ? '替身部署完成' : failed ? '替身部署失败' : '正在后台部署替身'
+  return (
+    <div className={`relay-deploy relay-deploy--${job.state}`} role="status" aria-label={title}>
+      <div className="relay-deploy-head">
+        <span className="relay-deploy-title">{title}</span>
+        {job.state === 'running' ? <span className="relay-deploy-note">{job.note}</span> : null}
+        <span className="relay-deploy-elapsed">{elapsed}</span>
+      </div>
+      <div className="relay-deploy-track" aria-hidden="true">
+        {RELAY_DEPLOY_STAGES.map((stage, index) => (
+          <span
+            key={stage}
+            className={`relay-deploy-seg${
+              done || index < stageIndex ? ' is-done' : ''
+            }${!done && index === stageIndex ? ' is-current' : ''}`}
+            title={RELAY_DEPLOY_STAGE_LABELS[stage]}
+          />
+        ))}
+      </div>
+      <div className="relay-deploy-labels">
+        {RELAY_DEPLOY_STAGES.map((stage, index) => (
+          <span
+            key={stage}
+            className={
+              !done && index === stageIndex
+                ? 'is-current'
+                : done || index < stageIndex
+                  ? 'is-done'
+                  : undefined
+            }
+          >
+            {RELAY_DEPLOY_STAGE_LABELS[stage]}
+          </span>
+        ))}
+      </div>
+      {failed && job.error ? <p className="form-error">{job.error.message}</p> : null}
+      {done ? (
+        <p className="form-hint">
+          {job.summary?.configured && job.summary.owner && job.summary.repo
+            ? `替身已就绪：${job.summary.owner}/${job.summary.repo}`
+            : '替身部署完成。'}
+        </p>
+      ) : null}
+    </div>
   )
 }
 

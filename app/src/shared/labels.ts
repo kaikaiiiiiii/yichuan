@@ -7,6 +7,7 @@
 import type {
   ErrorAction,
   ErrorClass,
+  RelayDeployStage,
   RelayKind,
   SyncBadge,
   TaskPhase,
@@ -50,6 +51,15 @@ export const TASK_PHASE_LABELS: Record<TaskPhase, string> = {
   download: '回传',
   apply: '应用',
   cleanup: '清理'
+}
+
+/** D85: background relay deployment stages. */
+export const RELAY_DEPLOY_STAGE_LABELS: Record<RelayDeployStage, string> = {
+  prepare: '准备',
+  repo: '仓库',
+  template: '模板',
+  secret: '密钥',
+  selfcheck: '自检'
 }
 
 /** Error taxonomy (OPERATIONS.md §7 + APP classes) in user language. */

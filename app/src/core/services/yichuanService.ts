@@ -69,6 +69,7 @@ import type {
   PermissionReport,
   ProbeResult,
   PublishTarget,
+  RelayDeployJob,
   RelaySummary,
   RemoteView,
   ScanCandidate,
@@ -419,6 +420,15 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
   }
 
+  /** D85: permission checks for a specific (possibly non-active) account. */
+  async function hasPatFor(accountId: string, item: PermissionItem): Promise<boolean> {
+    try {
+      return (await patManagerFor(accountId).resolve(item)) !== null
+    } catch {
+      return false
+    }
+  }
+
   async function requirePat(item: PermissionItem, label: string): Promise<string> {
     const pat = await patManager.resolve(item)
     if (!pat) {
@@ -459,31 +469,33 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
   /** One deployer per account: each has its own PATs, relay repo and YIC_KEY. */
   const deployers = new Map<string, RelayDeployer>()
-  function relayDeployer(): RelayDeployer {
-    const account = activeAccount()
+  /** D85: latest background deployment per account; never blocks account switch. */
+  const relayDeployJobs = new Map<string, RelayDeployJob>()
+  function relayDeployer(accountId?: string): RelayDeployer {
+    const account = accountId !== undefined ? accountById(accountId) : activeAccount()
     if (!account) {
       throw new YichuanError('not_configured', '尚未添加 GitHub 账号。请到 设置 → 账号 添加。', {
         action: 'open_settings'
       })
     }
-    const existing = deployers.get(account.id)
+    const id = account.id
+    const existing = deployers.get(id)
     if (existing) return existing
-    const accountId = account.id
     const deployer = createRelayDeployer({
-      accountId,
+      accountId: id,
       templateLoader,
       githubFactory: githubClientFactory,
-      patManager: patManagerFor(accountId),
+      patManager: patManagerFor(id),
       secrets: secretStore,
       getApiBase: apiBase,
       getPin: () => {
-        const relay = accountById(accountId)?.relay
+        const relay = accountById(id)?.relay
         return { branch: relay?.branch ?? 'main', visibility: relay?.visibility ?? 'public' }
       },
       savePin: async (pin) => {
-        const current = accountById(accountId)
+        const current = accountById(id)
         if (!current) return
-        await updateAccount(accountId, {
+        await updateAccount(id, {
           relay: {
             ...current.relay,
             branch: pin.branch,
@@ -497,7 +509,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         emit({ type: 'snapshot-changed', reason: 'relay-deployed' })
       },
       getRelayOwnerDefault: async () => {
-        const owner = accountById(accountId)?.user?.login
+        const owner = accountById(id)?.user?.login
         if (!owner || owner.length === 0) {
           throw new YichuanError('not_configured', '该账号尚未验证 PAT，无法确定 GitHub 用户名。请先录入 PAT。', {
             action: 'open_settings'
@@ -508,7 +520,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       clock,
       logger
     })
-    deployers.set(accountId, deployer)
+    deployers.set(id, deployer)
     return deployer
   }
 
@@ -822,6 +834,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       },
       onedrive: { account: cfg.onedrive.account, authorizedAt: cfg.onedrive.authorizedAt },
       relay: relaySummary(),
+      relayDeployments: [...relayDeployJobs.values()].map((job) => ({ ...job })),
       workspace: { root: cfg.workspace.root },
       notifications: { enabled: cfg.notifications.enabled },
       taskConcurrency: cfg.advanced.maxConcurrentTasks,
@@ -918,11 +931,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
   }
 
-  async function runPostDeploySelfCheck(): Promise<RelaySummary> {
-    const account = activeAccount()
+  async function runPostDeploySelfCheck(accountId: string): Promise<RelaySummary> {
+    const account = accountById(accountId)
     const relay = account?.relay ?? null
     const odOk = await hasOdTokens()
-    const dispatchOk = await hasPat('repo.dispatch')
+    const dispatchOk = await hasPatFor(accountId, 'repo.dispatch')
     if (!odOk || !dispatchOk) {
       const skipped: SelfCheckResult = {
         at: clock.now(),
@@ -936,14 +949,16 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         await updateAccount(account.id, { relay: { ...relay, lastSelfCheck: skipped } })
       }
       emit({ type: 'snapshot-changed', reason: 'relay-selfcheck-skipped' })
-      return relaySummary()
+      return relaySummaryFor(accountById(accountId))
     }
-    const address = relaySummary()
-    if (!engine || address.owner === null || address.repo === null) return relaySummary()
+    const address = relaySummaryFor(accountById(accountId))
+    if (!engine || address.owner === null || address.repo === null) {
+      return relaySummaryFor(accountById(accountId))
+    }
     try {
       await ensureTransferFolders()
       logger.info('service', '替身自检：派发 doctor 任务', { owner: address.owner, repo: address.repo })
-      const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检' })
+      const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检', accountId })
       const settled = await requireEngine().waitFor(task.id, 180_000)
       logger.info('service', '替身自检：结束', { state: settled.state, ok: settled.error === null })
     } catch (error) {
@@ -951,7 +966,47 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
     void ensureAvatars()
     emit({ type: 'snapshot-changed', reason: 'relay-selfcheck' })
-    return relaySummary()
+    return relaySummaryFor(accountById(accountId))
+  }
+
+  function updateRelayDeployJob(accountId: string, patch: Partial<RelayDeployJob>): void {
+    const job = relayDeployJobs.get(accountId)
+    if (!job) return
+    Object.assign(job, patch)
+    emit({ type: 'snapshot-changed', reason: 'relay-deploy-progress' })
+  }
+
+  /** D85: the deployment survives an active-account switch; accountId is captured. */
+  async function runRelayDeployJob(accountId: string): Promise<void> {
+    try {
+      logger.info('service', '部署替身：开始', { accountId })
+      updateRelayDeployJob(accountId, { stage: 'prepare', note: '准备替身部署' })
+      await relayDeployer(accountId).deploy((stage, note) => {
+        updateRelayDeployJob(accountId, { stage, note: note ?? '' })
+      })
+      logger.info('service', '部署替身：仓库与 secret 就绪，开始自检', { accountId })
+      updateRelayDeployJob(accountId, { stage: 'selfcheck', note: '部署后自检' })
+      const summary = await runPostDeploySelfCheck(accountId)
+      updateRelayDeployJob(accountId, {
+        state: 'done',
+        finishedAt: clock.now(),
+        summary,
+        note: '替身部署完成'
+      })
+      logger.info('service', '部署替身：完成', {
+        configured: summary.configured,
+        selfCheck: summary.lastSelfCheck?.ok ?? null
+      })
+    } catch (error) {
+      const normalized = isYichuanError(error) ? error : toYichuanError(error)
+      logger.warn('service', '部署替身失败', { error: describeErrorForLog(error) })
+      updateRelayDeployJob(accountId, {
+        state: 'failed',
+        finishedAt: clock.now(),
+        error: normalized.toTaskError(),
+        note: normalized.message
+      })
+    }
   }
 
   // --- Doctor --------------------------------------------------------------
@@ -1702,11 +1757,16 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (accountById(id) === null) {
         throw new YichuanError('invalid_request', '账号不存在。', { action: 'none', detail: `unknown account ${id}` })
       }
-      const active = taskStore.list().filter((task) => !isTerminalState(task.state))
+      // D85: tasks and deployments carry their own accountId, so switching the
+      // active account cannot redirect them. Only legacy tasks without an
+      // account binding need to finish first.
+      const active = taskStore
+        .list()
+        .filter((task) => !isTerminalState(task.state) && task.accountId === undefined)
       if (active.length > 0) {
-        throw new YichuanError('invalid_request', '有任务正在进行，等它们结束后再切换账号。', {
+        throw new YichuanError('invalid_request', '有未绑定账号的任务正在进行，等它们结束后再切换账号。', {
           action: 'none',
-          detail: `${active.length} active task(s)`
+          detail: `${active.length} active unbound task(s)`
         })
       }
       await configStore.update({ github: { activeAccountId: id } })
@@ -1845,23 +1905,35 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
      * from the managing account, the repo is created if missing, and the whole
      * template tree is force-replaced.
      */
-    async deployRelay() {
-      return withBusy('部署替身', async () => {
-        try {
-          logger.info('service', '部署替身：开始')
-          await relayDeployer().deploy()
-          logger.info('service', '部署替身：仓库与 secret 就绪，开始自检')
-          const summary = await runPostDeploySelfCheck()
-          logger.info('service', '部署替身：完成', {
-            configured: summary.configured,
-            selfCheck: summary.lastSelfCheck?.ok ?? null
-          })
-          return summary
-        } catch (error) {
-          logger.warn('service', '部署替身失败', { error: describeErrorForLog(error) })
-          throw error
-        }
-      })
+    async startRelayDeploy() {
+      const account = activeAccount()
+      if (!account) {
+        throw new YichuanError('not_configured', '尚未添加 GitHub 账号。请到 设置 → 账号 添加。', {
+          action: 'open_settings'
+        })
+      }
+      const existing = relayDeployJobs.get(account.id)
+      if (existing?.state === 'running') {
+        throw new YichuanError('invalid_request', '该账号正在部署替身，请等待当前部署完成。', {
+          action: 'none',
+          detail: `relay deploy already running for ${account.id}`
+        })
+      }
+      const job: RelayDeployJob = {
+        accountId: account.id,
+        state: 'running',
+        stage: 'prepare',
+        note: '准备替身部署',
+        startedAt: clock.now(),
+        finishedAt: null,
+        error: null,
+        summary: null
+      }
+      relayDeployJobs.set(account.id, job)
+      emit({ type: 'snapshot-changed', reason: 'relay-deploy-started' })
+      // Intentionally not awaited: the GUI can switch accounts while this runs.
+      void runRelayDeployJob(account.id)
+      return { ...job }
     },
 
     async relayStatus(refresh?: boolean) {

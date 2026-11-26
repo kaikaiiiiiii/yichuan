@@ -111,7 +111,7 @@ export const api = {
   signOutOnedrive: () => invoke('signOutOnedrive'),
   getQuota: () => invoke('getQuota'),
 
-  deployRelay: () => invoke('deployRelay'),
+  startRelayDeploy: () => invoke('startRelayDeploy'),
 
   relayStatus: (refresh?: boolean) => invoke('relayStatus', refresh),
   runSelfCheck: () => invoke('runSelfCheck'),

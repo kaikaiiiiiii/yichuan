@@ -23,6 +23,7 @@ import type {
   PermissionItem,
   PermissionReport,
   ProbeResult,
+  RelayDeployJob,
   RelaySummary,
   ScanCandidate,
   SelfCheckResult,
@@ -132,7 +133,7 @@ export interface IpcMethodMap {
   signOutOnedrive: { params: []; result: void }
   getQuota: { params: []; result: { used: number; total: number; remaining: number } | null }
 
-  deployRelay: { params: []; result: RelaySummary }
+  startRelayDeploy: { params: []; result: RelayDeployJob }
   relayStatus: { params: [refresh?: boolean]; result: RelaySummary }
   runSelfCheck: { params: []; result: SelfCheckResult }
 
@@ -216,7 +217,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'authorizeOnedrive',
   'signOutOnedrive',
   'getQuota',
-  'deployRelay',
+  'startRelayDeploy',
   'relayStatus',
   'runSelfCheck',
   'listObjects',

@@ -728,6 +728,23 @@ export interface RelaySummary {
   repoUrl: string | null
 }
 
+/** D85: progress stages for the background relay deployment. */
+export const RELAY_DEPLOY_STAGES = ['prepare', 'repo', 'template', 'secret', 'selfcheck'] as const
+export type RelayDeployStage = (typeof RELAY_DEPLOY_STAGES)[number]
+export type RelayDeployState = 'running' | 'done' | 'failed'
+
+/** D85: a deployment runs in the background, independent of the active account. */
+export interface RelayDeployJob {
+  accountId: string
+  state: RelayDeployState
+  stage: RelayDeployStage
+  note: string
+  startedAt: number
+  finishedAt: number | null
+  error: TaskError | null
+  summary: RelaySummary | null
+}
+
 export interface DoctorSection {
   name: string
   ok: boolean
@@ -777,6 +794,8 @@ export interface AppSnapshot {
   }
   onedrive: { account: { id: string; displayName: string; email: string | null } | null; authorizedAt: number | null }
   relay: RelaySummary
+  /** D85: all accounts' latest background deployment jobs. */
+  relayDeployments: RelayDeployJob[]
   workspace: { root: string | null }
   notifications: { enabled: boolean }
   /** D83: max tasks the engine may drive concurrently (same object is serialized). */

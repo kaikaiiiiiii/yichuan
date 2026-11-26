@@ -114,8 +114,8 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
       return service.signOutOnedrive()
     case 'getQuota':
       return service.getQuota()
-    case 'deployRelay':
-      return service.deployRelay()
+    case 'startRelayDeploy':
+      return service.startRelayDeploy()
     case 'relayStatus':
       return service.relayStatus(args[0] as boolean | undefined)
     case 'runSelfCheck':

@@ -318,7 +318,15 @@ test('relay deployer: relayKey generated once and kept in the secret store', asy
 
 test('relay deployer: deploy creates repo, injects template, writes sealed YIC_KEY, saves pin', async () => {
   const harness = makeHarness()
-  const result = await harness.deployer.deploy()
+  const stages: string[] = []
+  const notes: string[] = []
+  const result = await harness.deployer.deploy((stage, note) => {
+    stages.push(stage)
+    if (note) notes.push(note)
+  })
+
+  assert.deepEqual(stages, ['prepare', 'repo', 'template', 'secret'])
+  assert.ok(notes.length >= 3, 'each stage carries a user-facing note')
 
   assert.equal(result.owner, 'octocat')
   assert.equal(result.repo, 'yichuan-relay')

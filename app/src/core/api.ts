@@ -19,6 +19,7 @@ import type {
   PermissionItem,
   PermissionReport,
   ProbeResult,
+  RelayDeployJob,
   RelaySummary,
   RemoteView,
   ScanCandidate,
@@ -226,7 +227,8 @@ export interface YichuanService {
   getQuota(): Promise<{ used: number; total: number; remaining: number } | null>
 
   // --- relay (F05–F07) ---------------------------------------------------
-  deployRelay(): Promise<RelaySummary>
+  /** D85: start a background deployment; returns immediately with the job. */
+  startRelayDeploy(): Promise<RelayDeployJob>
   relayStatus(refresh?: boolean): Promise<RelaySummary>
   runSelfCheck(): Promise<SelfCheckResult>
 
