@@ -305,10 +305,7 @@ export function GithubRepoDetailScreen({
         <header className="card-head">
           <h2>删除远端仓库</h2>
         </header>
-        <p className="muted">
-          调用 GitHub API 删除远端仓库。本地库若有对应仓库不会移除。
-        </p>
-        <p className="danger-warning">警告：仓库删除后无法恢复，且会影响所有协作者。</p>
+        <p className="danger-warning">远程删除后无法恢复，不会删除本地库。</p>
         <label className="form-label github-danger-confirm">
           输入 <code>{repo.fullName}</code> 确认
         </label>
