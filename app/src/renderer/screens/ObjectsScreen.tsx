@@ -335,16 +335,6 @@ export function ObjectsScreen() {
         <div className="library-tools">
           <button
             type="button"
-            className="library-refresh"
-            title="检查登记的本地库目录是否还存在；不存在的条目会从列表移除"
-            aria-label="刷新本地库"
-            disabled={refreshingLibrary}
-            onClick={refreshLibrary}
-          >
-            <RefreshLibraryIcon spinning={refreshingLibrary} />
-          </button>
-          <button
-            type="button"
             className={`library-sort${multi.active ? ' is-active' : ''}`}
             title={multi.active ? '退出批量操作并清空选择' : '批量操作：批量同步或发布'}
             onClick={() => {
@@ -357,6 +347,16 @@ export function ObjectsScreen() {
             }}
           >
             {multi.active ? `退出批量操作${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '批量操作'}
+          </button>
+          <button
+            type="button"
+            className="library-refresh"
+            title="检查登记的本地库目录是否还存在；不存在的条目会从列表移除"
+            aria-label="刷新本地库"
+            disabled={refreshingLibrary}
+            onClick={refreshLibrary}
+          >
+            <RefreshLibraryIcon spinning={refreshingLibrary} />
           </button>
           <label className="library-search">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
