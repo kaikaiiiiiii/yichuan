@@ -252,7 +252,29 @@
   margin: 2px 0 0;
   color: var(--text);
   font-size: 12.5px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.github-meta-wide {
+  grid-column: 1 / -1;
+}
+
+.github-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.github-topic {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
 }
 
 .github-danger {

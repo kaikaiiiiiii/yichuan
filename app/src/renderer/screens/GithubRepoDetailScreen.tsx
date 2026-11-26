@@ -9,10 +9,21 @@
 import { useRef, useState } from 'react'
 import type { GithubRepo } from '../../core/types'
 import { api, openExternal } from '../api'
+import { formatBytes, formatDateTime } from '../format'
 import { useApp } from '../state'
 import { ContextMenu } from '../components/ContextMenu'
 import { CloneRepoDialog } from '../components/CloneRepoDialog'
 import { RemoteBranchesDialog } from '../components/RemoteBranchesDialog'
+
+function repoSizeLabel(sizeKb: number | undefined): string {
+  if (sizeKb === undefined || sizeKb <= 0) return '—'
+  return formatBytes(sizeKb * 1024)
+}
+
+function formatCount(value: number | undefined): string {
+  if (value === undefined) return '—'
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
+}
 
 function GithubMark({ size = 18 }: { size?: number }) {
   return (
@@ -143,6 +154,83 @@ export function GithubRepoDetailScreen({
               <dt>权限</dt>
               <dd>
                 {repo.permissions.admin ? '管理员' : repo.permissions.push ? '可推送' : '只读'}
+              </dd>
+            </div>
+          ) : null}
+          {repo.archived || repo.fork ? (
+            <div>
+              <dt>状态</dt>
+              <dd>
+                {[repo.fork ? 'Fork 仓库' : null, repo.archived ? '已归档' : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </dd>
+            </div>
+          ) : null}
+          {repo.description ? (
+            <div className="github-meta-wide">
+              <dt>描述</dt>
+              <dd>{repo.description}</dd>
+            </div>
+          ) : null}
+          {repo.language ? (
+            <div>
+              <dt>语言</dt>
+              <dd>{repo.language}</dd>
+            </div>
+          ) : null}
+          {repo.stars !== undefined || repo.forks !== undefined || repo.openIssues !== undefined ? (
+            <div>
+              <dt>统计</dt>
+              <dd>
+                Star {formatCount(repo.stars)} · Fork {formatCount(repo.forks)} · Issue{' '}
+                {formatCount(repo.openIssues)}
+              </dd>
+            </div>
+          ) : null}
+          {repo.sizeKb !== undefined ? (
+            <div>
+              <dt>仓库大小</dt>
+              <dd>{repoSizeLabel(repo.sizeKb)}</dd>
+            </div>
+          ) : null}
+          {repo.updatedAt !== undefined && repo.updatedAt !== null ? (
+            <div>
+              <dt>最近更新</dt>
+              <dd>{formatDateTime(repo.updatedAt)}</dd>
+            </div>
+          ) : null}
+          {repo.createdAt !== undefined && repo.createdAt !== null ? (
+            <div>
+              <dt>创建时间</dt>
+              <dd>{formatDateTime(repo.createdAt)}</dd>
+            </div>
+          ) : null}
+          {repo.license ? (
+            <div>
+              <dt>许可证</dt>
+              <dd>{repo.license}</dd>
+            </div>
+          ) : null}
+          {repo.homepage ? (
+            <div className="github-meta-wide">
+              <dt>主页</dt>
+              <dd>
+                <button type="button" className="link-btn" onClick={() => void openExternal(repo.homepage as string)}>
+                  {repo.homepage}
+                </button>
+              </dd>
+            </div>
+          ) : null}
+          {repo.topics && repo.topics.length > 0 ? (
+            <div className="github-meta-wide">
+              <dt>Topics</dt>
+              <dd className="github-topics">
+                {repo.topics.map((topic) => (
+                  <span key={topic} className="github-topic">
+                    {topic}
+                  </span>
+                ))}
               </dd>
             </div>
           ) : null}

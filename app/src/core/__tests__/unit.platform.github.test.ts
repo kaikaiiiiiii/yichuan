@@ -113,6 +113,20 @@ function repoJson(fullName: string, isPrivate = false): Record<string, unknown> 
     default_branch: 'main',
     html_url: `https://github.com/${fullName}`,
     clone_url: `https://github.com/${fullName}.git`,
+    description: 'demo repository',
+    homepage: `https://example.com/${name}`,
+    language: 'TypeScript',
+    stargazers_count: 7,
+    forks_count: 3,
+    open_issues_count: 2,
+    size: 2048,
+    created_at: '2026-11-01T00:00:00Z',
+    updated_at: '2026-11-20T00:00:00Z',
+    pushed_at: '2026-11-19T00:00:00Z',
+    topics: ['demo', 'yichuan'],
+    license: { spdx_id: 'MIT', name: 'MIT License' },
+    archived: false,
+    fork: false,
     permissions: { push: true, pull: true, admin: false }
   }
 }
@@ -445,6 +459,17 @@ test('github client: identity, scopes and 5-page-capped repo listing', async (t)
   const repos = await client.listOwnerRepos()
   assert.equal(repos.length, 102)
   assert.equal(repos[0]?.fullName, 'octocat/repo-0')
+  assert.equal(repos[0]?.description, 'demo repository')
+  assert.equal(repos[0]?.language, 'TypeScript')
+  assert.equal(repos[0]?.stars, 7)
+  assert.equal(repos[0]?.forks, 3)
+  assert.equal(repos[0]?.openIssues, 2)
+  assert.equal(repos[0]?.sizeKb, 2048)
+  assert.equal(repos[0]?.license, 'MIT')
+  assert.deepEqual(repos[0]?.topics, ['demo', 'yichuan'])
+  assert.ok(repos[0]?.createdAt)
+  assert.ok(repos[0]?.updatedAt)
+  assert.ok(repos[0]?.pushedAt)
   assert.equal(repos[101]?.private, true)
   assert.deepEqual(fake.state.repoPages, [1, 2])
 

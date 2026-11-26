@@ -361,6 +361,23 @@ export interface GithubRepo {
   cloneUrl: string
   /** Present when the API returns `permissions`. */
   permissions: { push: boolean; pull: boolean; admin: boolean } | null
+  // Optional display metadata from `GET /user/repos`; older cached entries may
+  // not have these fields yet.
+  description?: string | null
+  homepage?: string | null
+  language?: string | null
+  stars?: number
+  forks?: number
+  openIssues?: number
+  /** Repository size in KiB, as returned by GitHub. */
+  sizeKb?: number
+  createdAt?: number | null
+  updatedAt?: number | null
+  pushedAt?: number | null
+  topics?: string[]
+  license?: string | null
+  archived?: boolean
+  fork?: boolean
 }
 
 /** Locally cached `GET /user/repos` result; rendered without hitting GitHub. */

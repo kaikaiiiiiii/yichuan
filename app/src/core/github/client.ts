@@ -140,6 +140,11 @@ function mapRepo(raw: unknown): GithubRepo {
   const fullName = asString(record?.full_name) ?? ''
   const fallbackOwner = fullName.includes('/') ? (fullName.split('/')[0] ?? '') : ''
   const permissions = asRecord(record?.permissions)
+  const license = asRecord(record?.license)
+  const topics = Array.isArray(record?.topics)
+    ? record.topics.filter((topic): topic is string => typeof topic === 'string')
+    : []
+  const homepage = asString(record?.homepage)
   return {
     owner: asString(ownerRecord?.login) ?? fallbackOwner,
     name: asString(record?.name) ?? (fullName.split('/')[1] ?? ''),
@@ -154,7 +159,21 @@ function mapRepo(raw: unknown): GithubRepo {
           pull: asBoolean(permissions.pull),
           admin: asBoolean(permissions.admin)
         }
-      : null
+      : null,
+    description: asString(record?.description) || null,
+    homepage: homepage && homepage.length > 0 ? homepage : null,
+    language: asString(record?.language) || null,
+    stars: asNumber(record?.stargazers_count) ?? 0,
+    forks: asNumber(record?.forks_count) ?? 0,
+    openIssues: asNumber(record?.open_issues_count) ?? 0,
+    sizeKb: asNumber(record?.size) ?? 0,
+    createdAt: isoToEpoch(record?.created_at),
+    updatedAt: isoToEpoch(record?.updated_at),
+    pushedAt: isoToEpoch(record?.pushed_at),
+    topics,
+    license: asString(license?.spdx_id) || asString(license?.name) || null,
+    archived: asBoolean(record?.archived),
+    fork: asBoolean(record?.fork)
   }
 }
 
