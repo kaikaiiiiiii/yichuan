@@ -141,6 +141,36 @@
   line-height: 1.5;
 }
 
+/* ---- combined add local / clone remote --------------------------------- */
+
+.add-object-merged {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.add-object-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.add-object-section h3 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.add-object-divider {
+  height: 1px;
+  background: var(--border);
+}
+
+.form-submit {
+  align-self: flex-start;
+}
+
 /* ---- scan list ---------------------------------------------------------- */
 
 .scan-list {
