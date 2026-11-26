@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **145 tests / 145 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **146 tests / 146 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **145/145**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **146/146**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -183,4 +183,5 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 远程批量 Clone 跳过 | 选中 `bighub`（本地 `D:\Coding\Bighub` 已存在），点「Clone 到本地」 | 跳过 1 项；任务中心记录 `fetch` 跳过任务及原因「本地已有同名目录」 |
 | 远程批量下载跳过 | 同一选择点「下载分支文件到本地」 | 跳过 1 项；任务中心记录 `export` 跳过任务及同一原因 |
 | 自动化覆盖 | `e2e.batch.test.ts` | 批量同步（跳过普通目录 + 排队 git 任务）、批量发布（overlay + 普通目录远端已存在跳过）、clone/download 已存在目录跳过，全部通过 |
+| 本地库刷新 | 删除一个已登记目录后点本地库刷新按钮 | 条目从列表移除并 toast 数量；存在目录与 `remote://` 登记项保留；不重新扫描工作目录 |
 

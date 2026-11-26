@@ -114,6 +114,13 @@ export interface BatchPublishRequest {
   branch: string
 }
 
+/** D82: result of checking every registered local path. */
+export interface PruneMissingObjectsResult {
+  removed: Array<{ id: string; name: string; path: string }>
+  /** Existing paths that could not be inspected (permissions, IO errors). */
+  failed: Array<{ id: string; name: string; path: string; message: string }>
+}
+
 export interface AddDirRequest {
   path: string
   contributor?: string
@@ -251,6 +258,8 @@ export interface YichuanService {
   /** Register a remote repository without cloning (index source D27). */
   addRemoteRepo(owner: string, repo: string, localPath?: string): Promise<ObjectRecord>
   removeObject(id: string): Promise<void>
+  /** D82: remove index entries whose local path no longer exists. */
+  pruneMissingObjects(): Promise<PruneMissingObjectsResult>
   scanWorkspace(): Promise<ScanCandidate[]>
   setWorkspace(root: string | null): Promise<void>
   /** F23: manual probe (D46); also refreshes the object's cached bases. */

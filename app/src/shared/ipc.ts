@@ -165,6 +165,7 @@ export interface IpcMethodMap {
     result: import('../core/api').BatchOperationResult
   }
   removeObject: { params: [id: string]; result: void }
+  pruneMissingObjects: { params: []; result: import('../core/api').PruneMissingObjectsResult }
   scanWorkspace: { params: []; result: ScanCandidate[] }
   setWorkspace: { params: [root: string | null]; result: void }
   probeObject: { params: [id: string]; result: ProbeResponse }
@@ -234,6 +235,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'batchCloneRepos',
   'batchDownloadRepos',
   'removeObject',
+  'pruneMissingObjects',
   'scanWorkspace',
   'setWorkspace',
   'probeObject',

@@ -144,6 +144,7 @@ Yichuan/
 | P26 | 目录属性归目录（schema 2） | `index.json` 只保留 `id/path/transport/bases/lastProbe/timestamps`；`kind` 由直接 `.git` 标记决定，name 取 basename，remote/remotes/currentBranch 每次扫描 git，发布目标读写 `.yic/publish`。启动迁移旧 `target` 到 `.yic/publish` 并写 schema 2；`refresh`/`probe`/详情读取会重新扫描，另有 5s 的轻量 `.git`/`.yic/publish` 存在性 watcher。`.yic/.gitignore` 为 `*`，snapshot 排除 `.yic`。 |
 | P27 | 按 remote 决定传输路径（D79） | 保存 transport 永远允许；引擎 `resolveTransport` 按仓库偏好/全局选择，任务目标不是 GitHub 时强制 `git`。服务层按 `branch.<name>.remote` 解析分支路线：GitHub 分支显式传 GitHub target，非 GitHub 分支传 `transport: 'git'` 且只允许当前分支；`syncObject` 对非 GitHub 路线入队 pull+push 两个 git 任务，不再要求 GitHub 探测。`inspectRepo` 在 origin 非 GitHub 时选第一个 GitHub remote 作为主 remote，`BranchStatus.upstreamRemote` 保留真实路线。传输面板红字提示，不走顶部 ErrorBanner。 |
 | P28 | 多选与批量操作（D81） | 渲染层每屏独立 `useMultiSelect`：显式开启、卡片圆点、Shift 范围、筛选感知的全选/全不选；选择状态通过 `AppContext.batchSelection` 交给外壳渲染独立批量抽屉。服务层 `batchSyncObjects` / `batchPublishObjects` / `batchCloneRepos` / `batchDownloadRepos` 逐项预检并复用单库操作，跳过项写入 `state='skipped'` 的任务记录；`TaskRecord` 增加 `batchId/batchLabel/accountId`，任务引擎按 `accountId` 解析对应账号的 PAT、替身 pin 和 YIC_KEY。任务中心增加「已跳过」分组，跳过仍计入历史保留。 |
+| P29 | 本地库存在性刷新（D82） | `pruneMissingObjects()` 遍历索引：`remote://` 跳过；`fs.stat` ENOENT/ENOTDIR 或目标不是目录则 `index.remove` 并返回 `{id,name,path}`；EACCES/IO 错误写入 `failed` 而不删除。只发一次 `objects-pruned` 事件，不触发扫描/探测。本地库工具栏按钮调用该服务，toast 报告移除数/无法检查数，然后 reload。 |
 
 ---
 

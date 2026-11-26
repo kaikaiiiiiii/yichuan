@@ -26,6 +26,7 @@ import type {
   LocalServiceInfo,
   OnedriveAuthResult,
   ProbeResponse,
+  PruneMissingObjectsResult,
   PublishDirectoryRequest,
   PublishDirectoryResult,
   RemoteBranchView,
@@ -2086,6 +2087,39 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     async removeObject(id: string) {
       await index.remove(id)
       emit({ type: 'snapshot-changed', reason: 'object-removed' })
+    },
+
+    /** D82: reconcile the index with the filesystem (existence/type only). */
+    async pruneMissingObjects(): Promise<PruneMissingObjectsResult> {
+      const removed: PruneMissingObjectsResult['removed'] = []
+      const failed: PruneMissingObjectsResult['failed'] = []
+      for (const object of index.list().slice()) {
+        if (object.path.startsWith('remote://')) continue
+        const resolved = path.resolve(object.path)
+        let isDirectory = false
+        try {
+          const stat = await fs.stat(resolved)
+          isDirectory = stat.isDirectory()
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException)?.code
+          if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+            failed.push({
+              id: object.id,
+              name: object.name,
+              path: resolved,
+              message: error instanceof Error ? error.message : String(error)
+            })
+            continue
+          }
+        }
+        if (isDirectory) continue
+        await index.remove(object.id)
+        removed.push({ id: object.id, name: object.name, path: resolved })
+      }
+      if (removed.length > 0) {
+        emit({ type: 'snapshot-changed', reason: 'objects-pruned' })
+      }
+      return { removed, failed }
     },
 
     async scanWorkspace(): Promise<ScanCandidate[]> {

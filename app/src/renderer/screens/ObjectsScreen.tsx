@@ -27,6 +27,26 @@ function SortIcon({ byName }: { byName: boolean }) {
   )
 }
 
+function RefreshLibraryIcon({ spinning }: { spinning: boolean }) {
+  return (
+    <svg
+      className={spinning ? 'is-spinning' : undefined}
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M13.2 6.4A5.4 5.4 0 1 0 13 10" />
+      <path d="M13.2 2.8v3.6H9.6" />
+    </svg>
+  )
+}
+
 export function ObjectsScreen() {
   const app = useApp()
   const { snapshot, view } = app
@@ -218,6 +238,19 @@ export function ObjectsScreen() {
     else app.openTaskCenter()
   }
 
+  const refreshingLibrary = app.busy.has('刷新本地库')
+  const refreshLibrary = (): void => {
+    void app.run('刷新本地库', async () => {
+      const result = await api.pruneMissingObjects()
+      const parts: string[] = []
+      if (result.removed.length > 0) parts.push(`已移除 ${result.removed.length} 个不存在的条目`)
+      if (result.failed.length > 0) parts.push(`${result.failed.length} 个路径无法检查`)
+      app.toast(parts.length > 0 ? `${parts.join('，')}。` : '本地库条目都存在。')
+      await app.reload()
+      return result
+    })
+  }
+
   if (snapshot.objects.length === 0) {
     return (
       <section className="library library--empty" ref={sectionRef} {...dragProps}>
@@ -300,6 +333,16 @@ export function ObjectsScreen() {
           </p>
         </div>
         <div className="library-tools">
+          <button
+            type="button"
+            className="library-refresh"
+            title="检查登记的本地库目录是否还存在；不存在的条目会从列表移除"
+            aria-label="刷新本地库"
+            disabled={refreshingLibrary}
+            onClick={refreshLibrary}
+          >
+            <RefreshLibraryIcon spinning={refreshingLibrary} />
+          </button>
           <button
             type="button"
             className={`library-sort${multi.active ? ' is-active' : ''}`}

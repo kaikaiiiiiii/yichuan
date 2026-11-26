@@ -131,6 +131,7 @@ export const api = {
   addRemoteRepo: (owner: string, repo: string, localPath?: string) =>
     invoke('addRemoteRepo', owner, repo, localPath),
   removeObject: (id: string) => invoke('removeObject', id),
+  pruneMissingObjects: () => invoke('pruneMissingObjects'),
   scanWorkspace: () => invoke('scanWorkspace'),
   setWorkspace: (root: string | null) => invoke('setWorkspace', root),
   probeObject: (id: string) => invoke('probeObject', id),
