@@ -159,7 +159,8 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
     case 'batchDownloadRepos':
       return service.batchDownloadRepos(
         args[0] as import('../core/api').BatchRepoTarget[],
-        args[1] as string
+        args[1] as string,
+        args[2] as string | undefined
       )
     case 'removeObject':
       return service.removeObject(args[0] as string)

@@ -181,7 +181,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 批量同步跳过 | 只选普通目录 `test`，点「同步当前分支」 | 结果「已创建 0 个任务，跳过 1 个」；任务中心新增「已跳过」分组，记录原因「不是 git 仓库」及 `batchId` |
 | 批量发布 · 已有 `.yic` | 只选发布目录 `test`，选账号 kaikaiiiiiii、分支 main，点「发布」 | 生成 overlay snapshot 任务，`batchId`/`accountId` 写入任务；任务 done，note「内容未变化，远端已是最新」 |
 | 远程批量 Clone 跳过 | 选中 `bighub`（本地 `D:\Coding\Bighub` 已存在），点「Clone 到本地」 | 跳过 1 项；任务中心记录 `fetch` 跳过任务及原因「本地已有同名目录」 |
-| 远程批量下载跳过 | 同一选择点「下载分支文件到本地」 | 跳过 1 项；任务中心记录 `export` 跳过任务及同一原因 |
+| 远程批量下载跳过 | 同一选择，在共享根目录下把下载分支改为 `gh-pages` 后点「下载分支文件到本地」 | 跳过 1 项；任务中心记录 `export` 跳过任务及同一原因，任务 target 为 `refs/heads/gh-pages` |
+| 远程批量下载指定分支 | 选中 `luming`（远端有 `gh-pages`），共享根目录设为临时目录，下载分支填 `gh-pages` | export 任务 done，任务 target 为 `refs/heads/gh-pages`；落地目录 `.yic/publish` 记录 `branch: gh-pages`，验证后清理临时目录与对象 |
 | 自动化覆盖 | `e2e.batch.test.ts` | 批量同步（跳过普通目录 + 排队 git 任务）、批量发布（overlay + 普通目录远端已存在跳过）、clone/download 已存在目录跳过，全部通过 |
 | 本地库刷新 | 删除一个已登记目录后点本地库刷新按钮 | 条目从列表移除并 toast 数量；存在目录与 `remote://` 登记项保留；不重新扫描工作目录 |
 

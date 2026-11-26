@@ -299,7 +299,11 @@ export interface YichuanService {
   /** D81: batch git clone selected remote repos under a destination root. */
   batchCloneRepos(repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult>
   /** D81: batch export selected remote branch files as publish directories. */
-  batchDownloadRepos(repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult>
+  batchDownloadRepos(
+    repos: BatchRepoTarget[],
+    destinationRoot: string,
+    branch?: string
+  ): Promise<BatchOperationResult>
 
   // --- remote management (F31/F32) --------------------------------------
   deleteRemoteRepo(owner: string, repo: string): Promise<void>

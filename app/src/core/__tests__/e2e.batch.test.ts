@@ -106,13 +106,16 @@ test('e2e batch: clone/download skip existing destination directories', { timeou
 
     const download = await h.service.batchDownloadRepos(
       [{ owner: repo.owner, name: repo.name, defaultBranch: 'main' }],
-      root
+      root,
+      'gh-pages'
     )
     assert.equal(download.items[0]?.state, 'skipped')
     const snapshot = await h.service.snapshot()
     const skipped = snapshot.tasks.filter((task) => task.state === 'skipped')
     assert.equal(skipped.length, 2)
     assert.ok(skipped.every((task) => task.batchId !== undefined))
+    const downloadTask = skipped.find((task) => task.kind === 'export')
+    assert.equal(downloadTask?.target?.ref, 'refs/heads/gh-pages')
   } finally {
     await h.cleanup()
   }

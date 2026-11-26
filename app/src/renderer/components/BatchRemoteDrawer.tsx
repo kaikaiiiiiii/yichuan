@@ -26,12 +26,14 @@ export function BatchRemoteDrawer({ repos }: { repos: GithubRepo[] }) {
   const app = useApp()
   const defaultRoot = app.snapshot.workspace.root ?? ''
   const [destinationRoot, setDestinationRoot] = useState(defaultRoot)
+  const [downloadBranch, setDownloadBranch] = useState(repos[0]?.defaultBranch ?? 'main')
   const targets = repos.map((repo) => ({
     owner: repo.owner,
     name: repo.name,
     defaultBranch: repo.defaultBranch
   }))
   const root = destinationRoot.trim()
+  const branch = downloadBranch.trim()
 
   const run = (label: string, operation: () => Promise<BatchOperationResult>): void => {
     void app.run(label, async () => {
@@ -43,7 +45,8 @@ export function BatchRemoteDrawer({ repos }: { repos: GithubRepo[] }) {
   }
 
   const cloneDisabled = app.busy.has('批量克隆') || !root || repos.length === 0
-  const downloadDisabled = app.busy.has('批量下载文件') || !root || repos.length === 0
+  const downloadDisabled =
+    app.busy.has('批量下载文件') || !root || !branch || repos.length === 0
 
   return (
     <section className="screen batch-screen">
@@ -56,36 +59,17 @@ export function BatchRemoteDrawer({ repos }: { repos: GithubRepo[] }) {
 
       <section className="card">
         <header className="card-head">
-          <h2>git 操作</h2>
+          <h2>目标根目录</h2>
         </header>
         <p className="muted batch-hint">
-          Clone 到本地：按默认分支克隆，落地到「工作目录/仓库名」。本地已有同名目录的直接跳过。
-        </p>
-        <p className="muted batch-hint mono">目标根目录：{defaultRoot || '未设置工作目录'}</p>
-        <button
-          type="button"
-          className="btn"
-          disabled={cloneDisabled}
-          onClick={() => run('批量克隆', () => api.batchCloneRepos(targets, root))}
-        >
-          {app.busy.has('批量克隆') ? '克隆中…' : 'Clone 到本地'}
-        </button>
-        {!defaultRoot ? <p className="form-error">尚未设置默认工作目录，请先到设置里配置。</p> : null}
-      </section>
-
-      <section className="card">
-        <header className="card-head">
-          <h2>下载操作</h2>
-        </header>
-        <p className="muted batch-hint">
-          只下载默认分支下的文件，并建立 <code>.yic</code> 发布目录；本地已有同名目录的直接跳过。
+          下面两个操作共用这个根目录；每个仓库会落地到「根目录/仓库名」。
         </p>
         <div className="field">
-          <label className="form-label" htmlFor="batch-download-root">
+          <label className="form-label" htmlFor="batch-destination-root">
             目标根目录
           </label>
           <input
-            id="batch-download-root"
+            id="batch-destination-root"
             className="input"
             type="text"
             value={destinationRoot}
@@ -94,11 +78,52 @@ export function BatchRemoteDrawer({ repos }: { repos: GithubRepo[] }) {
             onChange={(event) => setDestinationRoot(event.target.value)}
           />
         </div>
+        {!defaultRoot ? <p className="form-error">尚未设置默认工作目录，请先到设置里配置。</p> : null}
+      </section>
+
+      <section className="card">
+        <header className="card-head">
+          <h2>git 操作</h2>
+        </header>
+        <p className="muted batch-hint">
+          Clone 到本地：按仓库默认分支克隆，本地已有同名目录的直接跳过。
+        </p>
+        <button
+          type="button"
+          className="btn"
+          disabled={cloneDisabled}
+          onClick={() => run('批量克隆', () => api.batchCloneRepos(targets, root))}
+        >
+          {app.busy.has('批量克隆') ? '克隆中…' : 'Clone 到本地'}
+        </button>
+      </section>
+
+      <section className="card">
+        <header className="card-head">
+          <h2>下载操作</h2>
+        </header>
+        <p className="muted batch-hint">
+          下载指定远程分支下的文件，并建立 <code>.yic</code> 发布目录；本地已有同名目录的直接跳过。
+        </p>
+        <div className="field">
+          <label className="form-label" htmlFor="batch-download-branch">
+            远程分支名称
+          </label>
+          <input
+            id="batch-download-branch"
+            className="input"
+            type="text"
+            value={downloadBranch}
+            placeholder="gh-pages"
+            spellCheck={false}
+            onChange={(event) => setDownloadBranch(event.target.value)}
+          />
+        </div>
         <button
           type="button"
           className="btn"
           disabled={downloadDisabled}
-          onClick={() => run('批量下载文件', () => api.batchDownloadRepos(targets, root))}
+          onClick={() => run('批量下载文件', () => api.batchDownloadRepos(targets, root, branch))}
         >
           {app.busy.has('批量下载文件') ? '下载中…' : '下载分支文件到本地'}
         </button>

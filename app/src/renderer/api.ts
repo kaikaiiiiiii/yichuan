@@ -154,8 +154,11 @@ export const api = {
     invoke('batchPublishObjects', ids, request),
   batchCloneRepos: (repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult> =>
     invoke('batchCloneRepos', repos, destinationRoot),
-  batchDownloadRepos: (repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult> =>
-    invoke('batchDownloadRepos', repos, destinationRoot),
+  batchDownloadRepos: (
+    repos: BatchRepoTarget[],
+    destinationRoot: string,
+    branch?: string
+  ): Promise<BatchOperationResult> => invoke('batchDownloadRepos', repos, destinationRoot, branch),
 
   deleteRemoteRepo: (owner: string, repo: string) => invoke('deleteRemoteRepo', owner, repo),
   deleteRemoteBranch: (objectId: string, ref: string) => invoke('deleteRemoteBranch', objectId, ref),

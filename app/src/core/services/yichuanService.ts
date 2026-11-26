@@ -2773,18 +2773,40 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       return { batchId, items }
     },
 
-    async batchDownloadRepos(repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult> {
+    async batchDownloadRepos(
+      repos: BatchRepoTarget[],
+      destinationRoot: string,
+      branch?: string
+    ): Promise<BatchOperationResult> {
       const batchId = newBatchId()
       const batchLabel = '批量下载文件'
       const root = path.resolve(destinationRoot)
       await fs.mkdir(root, { recursive: true })
       const items: BatchItemResult[] = []
       const accountId = activeAccount()?.id
+      const requestedBranch = branch?.trim() ?? ''
+      const requestedRef = requestedBranch ? fullRef(requestedBranch) : null
+      const invalidBranch = requestedBranch.length > 0 && requestedRef === null
       for (const repo of repos) {
         const key = `${repo.owner}/${repo.name}`
         const destination = path.join(root, repo.name)
-        const ref = fullRef(repo.defaultBranch ?? 'main') ?? 'refs/heads/main'
         const url = canonicalGitUrl(repo.owner, repo.name)
+        const fallbackRef = fullRef(repo.defaultBranch ?? 'main') ?? 'refs/heads/main'
+        const ref = requestedRef ?? fallbackRef
+        if (invalidBranch) {
+          const reason = `远程分支名称无效：${requestedBranch}`
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'export',
+            objectName: repo.name,
+            reason,
+            target: { owner: repo.owner, repo: repo.name, url, ref: fallbackRef },
+            accountId
+          })
+          items.push(batchSkipped(key, repo.name, reason))
+          continue
+        }
         if ((await fs.stat(destination).catch(() => null)) !== null) {
           const reason = '本地已有同名目录'
           await recordSkippedTask({

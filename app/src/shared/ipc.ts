@@ -161,7 +161,7 @@ export interface IpcMethodMap {
     result: import('../core/api').BatchOperationResult
   }
   batchDownloadRepos: {
-    params: [repos: import('../core/api').BatchRepoTarget[], destinationRoot: string]
+    params: [repos: import('../core/api').BatchRepoTarget[], destinationRoot: string, branch?: string]
     result: import('../core/api').BatchOperationResult
   }
   removeObject: { params: [id: string]; result: void }
