@@ -1,5 +1,5 @@
 /**
- * Template shape checks (RELAY.md §1/§2, BUILD.md §2):
+ * Template shape checks (OPERATIONS.md §1/§2, BUILD.md §2):
  * the workflow contract, version constants and the zero-dependency rule.
  */
 
@@ -39,7 +39,7 @@ test('the template contains exactly the documented runtime modules', () => {
   }
 })
 
-test('the workflow matches RELAY.md §2: one string input, checkout, node entry', () => {
+test('the workflow matches OPERATIONS.md §2: one string input, checkout, node entry', () => {
   const text = fs.readFileSync(WORKFLOW, 'utf8')
   assert.match(text, /^name: yic$/m)
   assert.match(text, /^on:\n {2}workflow_dispatch:/m)

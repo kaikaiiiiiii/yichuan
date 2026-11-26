@@ -3,7 +3,7 @@
  *
  * A plain directory (no git) is published to a target branch by the relay: it
  * builds a commit from the packed file tree and pushes it. Repeating the same
- * publish must not create a second commit (deterministic snapshot, RELAY §4.3),
+ * publish must not create a second commit (deterministic snapshot, OPERATIONS.md §4.3),
  * so both tasks report the same targetSha.
  */
 

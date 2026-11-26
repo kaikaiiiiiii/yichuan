@@ -5,7 +5,7 @@
  * does **not** expose `chacha20-poly1305` (checked on Electron 45.4.1: the
  * cipher list is empty and `createCipheriv` throws `Unknown cipher`). System
  * Node/OpenSSL and the GitHub Actions runner do support it, and the relay's
- * `crypto.mjs` uses it. The wire format is fixed by RELAY.md §5, so the APP must
+ * `crypto.mjs` uses it. The wire format is fixed by OPERATIONS.md §5, so the APP must
  * implement the same AEAD itself instead of silently switching algorithms.
  *
  * Layout produced here: `ciphertext || tag[16]` (no nonce); `seal.ts` prepends

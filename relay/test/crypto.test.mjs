@@ -1,6 +1,6 @@
 /**
  * Envelope tests: base64(nonce12 || ciphertext || tag16), ChaCha20-Poly1305,
- * YIC_KEY 32 bytes (RELAY.md §5 / protocol.ts).
+ * YIC_KEY 32 bytes (OPERATIONS.md §5 / protocol.ts).
  */
 
 import test from 'node:test'

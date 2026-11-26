@@ -1,5 +1,5 @@
 /**
- * `doctor` downlink (F29/M2 self-check, RELAY.md §6).
+ * `doctor` downlink (F29/M2 self-check, OPERATIONS.md §6).
  *
  * No target repository: the relay just proves that the whole chain works
  * (dispatch → OD in/out → workflow). The result is stored in

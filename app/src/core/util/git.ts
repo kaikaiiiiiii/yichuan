@@ -2,7 +2,7 @@
  * Typed wrapper over the `git` executable (ports.GitPort).
  *
  * Safety/perf flags on every command:
- *  - `-c core.hooksPath=`  — never run repository hooks (RELAY.md §12);
+ *  - `-c core.hooksPath=`  — never run repository hooks (OPERATIONS.md §12);
  *  - `GIT_TERMINAL_PROMPT=0` — never block waiting for credentials;
  *  - `-c core.quotepath=false` — keep non-ASCII branch names readable.
  *

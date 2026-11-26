@@ -1,5 +1,5 @@
 /**
- * Rejection policy tests (RELAY.md §9, D5):
+ * Rejection policy tests (OPERATIONS.md §9, D5):
  * unknown schema / unknown kind / corrupt package.
  *
  * Downlink rejections must still deliver a small status package so the APP can

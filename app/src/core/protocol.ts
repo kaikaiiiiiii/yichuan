@@ -1,11 +1,11 @@
 /**
- * The APP ↔ relay wire protocol (RELAY.md §3/§6).
+ * The APP ↔ relay wire protocol (OPERATIONS.md §3/§6).
  *
  * Both sides must agree byte-for-byte on:
  *  - the shape of `YIC_TASK` (a TaskManifest serialized as JSON),
  *  - the layout of a package (a tar file),
  *  - the shape of `status.json` inside a downlink result package,
- *  - the sealed-credential envelope (`crypto.seal`, RELAY.md §5).
+ *  - the sealed-credential envelope (`crypto.seal`, OPERATIONS.md §5).
  *
  * The relay is zero-dependency plain JS, so this file is the single TypeScript
  * source of truth an app-side component may import; the relay carries its own
@@ -79,7 +79,7 @@ export interface ManifestOptions {
 }
 
 /**
- * `YIC_TASK` — the single `workflow_dispatch` input (D53/RELAY.md §2).
+ * `YIC_TASK` — the single `workflow_dispatch` input (D53/OPERATIONS.md §2).
  * It is the complete, self-contained description of one task (D33): the relay
  * needs nothing else to run it.
  */
@@ -103,11 +103,11 @@ export interface TaskManifest {
   app: { version: string; created_at: string }
 }
 
-/** Possible values of `status.phase` (RELAY.md §6). */
+/** Possible values of `status.phase` (OPERATIONS.md §6). */
 export const RESULT_PHASES = ['download', 'exec', 'upload', 'done'] as const
 export type ResultPhase = (typeof RESULT_PHASES)[number]
 
-/** `status.json` inside a downlink result package (RELAY.md §6). */
+/** `status.json` inside a downlink result package (OPERATIONS.md §6). */
 export interface RelayStatus {
   txn: string
   ok: boolean
@@ -133,7 +133,7 @@ export const PKG_STATUS = 'status.json'
 export const PKG_LOG = 'log.txt'
 
 // ---------------------------------------------------------------------------
-// AppFolder layout (DESIGN.md §4.4 / RELAY.md §3)
+// AppFolder layout (DESIGN.md §4.4 / OPERATIONS.md §3)
 // ---------------------------------------------------------------------------
 
 export const OD_DIR_IN = 'in'
@@ -166,7 +166,7 @@ export function isUplink(kind: RelayKind): boolean {
   return kind === 'push' || kind === 'snapshot'
 }
 
-/** Downlink kinds produce a result package (RELAY.md §6). */
+/** Downlink kinds produce a result package (OPERATIONS.md §6). */
 export function isDownlink(kind: RelayKind): boolean {
   return kind === 'fetch' || kind === 'export' || kind === 'doctor'
 }

@@ -1,5 +1,5 @@
 /**
- * `snapshot` uplink (RELAY.md §4.3, FUNCTIONS F18–F20).
+ * `snapshot` uplink (OPERATIONS.md §4.3, FUNCTIONS F18–F20).
  *
  * A plain directory has no git history: APP packs the file tree, the relay
  * builds a deterministic commit (author + `options.created_at` come from APP,
@@ -115,4 +115,3 @@ export async function prepareSnapshot(ctx: KindContext, task: TaskRecord): Promi
     }
   }
 }
-

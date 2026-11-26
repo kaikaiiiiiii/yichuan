@@ -49,7 +49,7 @@ test('e2e push: incremental bundle is pushed by the real relay and reconciled to
 
     // The real relay pushed into the bare repo: this is git truth, not a stub.
     assert.equal(await bareRef(repo.bare, 'refs/heads/main'), headSha)
-    // Relay log discipline (RELAY.md §8): no secrets/paths in the child output.
+    // Relay log discipline (OPERATIONS.md §8): no secrets/paths in the child output.
     const output = h.relayExecutor.outputOf(final.runId as number)
     assert.ok(output, 'no relay execution result recorded')
     assert.equal(output.code, 0, `relay exited ${String(output.code)}: ${output.stderr}`)

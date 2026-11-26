@@ -1,7 +1,7 @@
 # AGENTS.md
 
 > 给 AI 编码代理 / 新协作者的入口说明。**规格文档在 [`docs/`](docs/)，不在根目录。**
-> 你的改动必须同时满足本文的工程约束与 `docs/DECISIONS.md` 的决策；两者冲突时以 `docs/DECISIONS.md` 为准。
+> **功能与操作的标准是 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)**；本文只约束工程实现。`docs/DECISIONS.md` 是决策讨论记录，可作参考，不是功能标准；发现冲突时以 `OPERATIONS.md` 为准。
 
 ## 1. 项目是什么
 
@@ -42,11 +42,11 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | 文档 | 用途 |
 |---|---|
 | [`docs/README.md`](docs/README.md) | 项目介绍、快速开始、目录 |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | **决策登记册，最高优先级**（D1–D83） |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | 产品决策讨论记录（D1–D83），**参考，不是功能标准** |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
 | [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F41）与失败时用户动作 |
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
-| [`docs/RELAY.md`](docs/RELAY.md) | 替身契约、manifest/status、五种 kind、错误分类 |
+| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | **库/目录操作标准**：远程库、本地 repo、普通目录、发布目录、批量操作、任务并发，以及并入的替身契约与错误分类 |
 | [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
 | [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P30）、模块地图、数据落盘、安全清单 |
 | [`docs/ONEDRIVE_SETUP.md`](docs/ONEDRIVE_SETUP.md) | OneDrive 共享应用与授权（普通用户无需注册 Azure） |
@@ -91,7 +91,7 @@ Windows 启动器：
 5. **日志纪律**：Actions 日志只允许 txn/kind/字节/耗时/错误类别；路径、提交信息、凭据都不进日志。
 6. **状态派生**：任务状态不是手写状态机，而是每次从 OD 文件、远端 ref、run 状态重新推导；持久化只存输入与最后快照。所有任务入口立即返回任务标识（不阻塞）。
 7. **界面词汇**：六个状态词（一致 / 领先 N / 远端有更新 / 分叉 / 未知 / 同步中），**没有“取消”**（只有重发/忽略）；不设引导流程（D57），未配置就直接报错并指向设置分区。
-8. **文档优先级**：`docs/DECISIONS.md` > `docs/DESIGN.md` / `FUNCTIONS` / `GUI` / `RELAY` > `docs/BUILD.md` 实现细节 > `docs/IMPLEMENTATION.md`（实现裁决）。发现文档互斥时先在 `IMPLEMENTATION.md` 记录裁决，再改代码。
+8. **文档优先级**：`docs/OPERATIONS.md`（功能与操作标准）> `docs/DESIGN.md` / `FUNCTIONS` / `GUI`（结构与展示）> `docs/BUILD.md` 实现细节 > `docs/IMPLEMENTATION.md`（实现裁决）。`docs/DECISIONS.md` 是决策参考，不是标准。GUI 调整不得改变 `OPERATIONS.md` 中的操作可用性与语义；操作变更先改该文档。
 9. **持久化**：JSON 写入必须原子（`util/json.ts` 已按路径串行 + rename 重试）；schema 变更走迁移钩子，不能静默重写未来版本。
 10. **安全**：本地 HTTP 只监听 `127.0.0.1`，除 `/api/ping` 外必须校验 `x-yichuan-token`；preload 只暴露白名单方法；`contextIsolation: true`、`nodeIntegration: false`。
 
@@ -105,7 +105,7 @@ npm run build
 ```
 
 - 触及 `core/types.ts` / `protocol.ts` / `ports.ts` 的改动，先确认 `core/__tests__/` 与 e2e 全部通过，并同步 `docs/IMPLEMENTATION.md`。
-- 新增功能：更新 `docs/FUNCTIONS.md` 编号、`docs/GUI.md`（若涉及界面）、`docs/ACCEPTANCE.md` 验证矩阵。
+- 新增功能：先改 `docs/OPERATIONS.md`（操作/对象/任务定义），再更新 `docs/FUNCTIONS.md` 编号、`docs/GUI.md`（若涉及界面）、`docs/ACCEPTANCE.md` 验证矩阵。
 - 用户可见文案用中文；代码注释用英文；不要引入新依赖（`relay/` 尤其禁止）。
 - 不要改写 `docs/DECISIONS.md` 的历史决策；新决策追加编号并说明理由。
 
@@ -122,4 +122,4 @@ npm run build
 
 ---
 
-有疑问优先读 `docs/IMPLEMENTATION.md` 与相关源码的顶部注释；仍未覆盖时，**先记录裁决再实现**。
+有疑问优先读 [`docs/OPERATIONS.md`](docs/OPERATIONS.md) 与 [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md)；仍未覆盖时，**先在 `OPERATIONS.md` 记录操作定义，再实现**。

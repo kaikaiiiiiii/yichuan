@@ -1,8 +1,9 @@
 # 功能清单 v0.2（U1）
 
 > 本文是**功能层**：本软件有哪些功能、每个功能做什么、怎么执行、失败时用户能做什么。
+> **操作与对象定义以 [`OPERATIONS.md`](OPERATIONS.md) 为标准**；本文保留功能编号与失败动作清单，若与标准冲突以 `OPERATIONS.md` 为准。
 > 功能**不绑定** CLI 与 GUI——两者都只是"触发功能"的方式。后续的命令面与界面设计都引用本表的编号。
-> 决策依据见 [`DECISIONS.md`](DECISIONS.md)，系统结构见 [`DESIGN.md`](DESIGN.md)。
+> 决策依据见 [`DECISIONS.md`](DECISIONS.md)（参考），系统结构见 [`DESIGN.md`](DESIGN.md)。
 
 ---
 

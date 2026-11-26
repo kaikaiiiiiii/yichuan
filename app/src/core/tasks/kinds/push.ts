@@ -1,5 +1,5 @@
 /**
- * `push` uplink (RELAY.md §4.1, FUNCTIONS F17).
+ * `push` uplink (OPERATIONS.md §4.1, FUNCTIONS F17).
  *
  * APP side: D55 precheck → incremental bundle → package → (engine uploads and
  * dispatches). The precheck is the important part: refs that are doomed
@@ -165,5 +165,3 @@ export async function preparePush(ctx: KindContext, task: TaskRecord): Promise<T
     targetSha: head
   }
 }
-
-

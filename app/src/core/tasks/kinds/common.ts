@@ -94,7 +94,7 @@ export function defaultMessageForClass(errorClass: ErrorClass): string {
   return RELAY_CLASS_MESSAGES[errorClass] ?? RELAY_CLASS_MESSAGES.internal
 }
 
-/** Turn a relay `status.json` into the task error vocabulary (RELAY.md §7). */
+/** Turn a relay `status.json` into the task error vocabulary (OPERATIONS.md §7). */
 export function errorFromRelayStatus(status: { error_class: ErrorClass | null; message: string | null }): TaskError {
   const errorClass: ErrorClass = status.error_class ?? 'internal'
   return {

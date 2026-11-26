@@ -1,5 +1,5 @@
 /**
- * `export` downlink (RELAY.md §4.4, FUNCTIONS F21).
+ * `export` downlink (OPERATIONS.md §4.4, FUNCTIONS F21).
  *
  * The relay ships `payload/files.tar`; APP extracts it into a plain directory
  * (no `.git`). The destination is the dir object's own path or an explicit

@@ -240,7 +240,7 @@ export interface DispatchResult {
 export interface DispatchOptions {
   /** workflow file name or id, e.g. `yic.yml`. */
   workflowFile: string
-  /** The single JSON input (RELAY.md §2). */
+  /** The single JSON input (OPERATIONS.md §2). */
   inputs: Record<string, string>
   /** For servers that report run ids out-of-band; nothing to do normally. */
   expectedRef?: string
@@ -415,7 +415,7 @@ export interface GraphClient {
 export type GraphClientFactory = (options: GraphClientOptions) => GraphClient
 
 // ---------------------------------------------------------------------------
-// Relay template + deployment — D35 / RELAY.md §11
+// Relay template + deployment — D35 / OPERATIONS.md §11
 // ---------------------------------------------------------------------------
 
 export interface TemplateFile {

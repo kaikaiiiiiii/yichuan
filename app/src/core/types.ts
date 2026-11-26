@@ -9,7 +9,7 @@
  * Vocabulary follows the design documents:
  *  - TASK_STATES  → DESIGN.md §5.1 (状态是派生的)
  *  - SyncBadge    → GUI.md §8 状态词汇表 (six words, no new ones)
- *  - ErrorClass   → RELAY.md §7 + APP-only additions (below)
+ *  - ErrorClass   → OPERATIONS.md §7 + APP-only additions (below)
  */
 
 export const APP_VERSION = '0.1.0'
@@ -152,7 +152,7 @@ export interface ScanCandidate {
 // Tasks — DESIGN.md §4.1/§4.3, §5.1; GUI.md §5
 // ---------------------------------------------------------------------------
 
-/** Relay kinds (RELAY.md §4) plus `doctor`, the self-check kind. */
+/** Relay kinds (OPERATIONS.md §4) plus `doctor`, the self-check kind. */
 export const RELAY_KINDS = ['push', 'fetch', 'snapshot', 'export', 'doctor', 'download'] as const
 export type RelayKind = (typeof RELAY_KINDS)[number]
 
@@ -187,11 +187,11 @@ export const TASK_PHASES = ['prepare', 'upload', 'dispatch', 'queued', 'running'
 export type TaskPhase = (typeof TASK_PHASES)[number]
 
 /**
- * Error taxonomy. The first nine are RELAY.md §7 and may arrive in a result
+ * Error taxonomy. The first nine are OPERATIONS.md §7 and may arrive in a result
  * package. The rest are APP-side classes (probe, local git, configuration).
  */
 export const ERROR_CLASSES = [
-  // relay-reported (RELAY.md §7)
+  // relay-reported (OPERATIONS.md §7)
   'auth',
   'target_not_found',
   'non_fast_forward',

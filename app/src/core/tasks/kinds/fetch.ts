@@ -1,5 +1,5 @@
 /**
- * `fetch` downlink (RELAY.md §4.2, FUNCTIONS F15/F16, D49/D52).
+ * `fetch` downlink (OPERATIONS.md §4.2, FUNCTIONS F15/F16, D49/D52).
  *
  * APP side: dispatch (no package), then download the result package, apply the
  * bundle to the standard remote-tracking refs and — only for the current

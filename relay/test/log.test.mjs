@@ -1,5 +1,5 @@
 /**
- * Log discipline (RELAY.md §8) and error classification (RELAY.md §7).
+ * Log discipline (OPERATIONS.md §8) and error classification (OPERATIONS.md §7).
  */
 
 import test from 'node:test'

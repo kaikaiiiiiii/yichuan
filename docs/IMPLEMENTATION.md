@@ -1,7 +1,7 @@
 # Yichuan 实现说明 v0.1（P1）
 
 > 本文是实现阶段的事实记录：代码由哪些模块组成、共享契约在哪、文档里留白或互斥的地方我们**怎么裁决**。
-> 文档优先级：`DECISIONS.md` > `RELAY.md` / `DESIGN.md` / `FUNCTIONS.md` / `GUI.md` > `BUILD.md` 的实现细节 > 本文。
+> 文档优先级：`OPERATIONS.md`（功能与操作标准）> `DESIGN.md` / `FUNCTIONS.md` / `GUI.md` > `BUILD.md` 的实现细节 > 本文。`DECISIONS.md` 是决策参考，不是标准。
 > 本文只记录**实现选择**，不重复设计文档。
 
 ---
@@ -102,7 +102,7 @@ Yichuan/
 **触发时机**：`init()` 一次、后台每 `advanced.pollIntervalMs`（默认 5s，只处理未完成任务）、
 用户手动 `refresh()`、任何任务完成视作一次刷新（D46）。
 
-**上行不写 OD**（D60/RELAY §6）：push / snapshot 的结果只体现在远端 ref 与 run 日志里。
+**上行不写 OD**（D60/OPERATIONS.md §6）：push / snapshot 的结果只体现在远端 ref 与 run 日志里。
 **下行只有一次 OD 传输**：结果包同时携带 `status.json` + `log.txt`（成功或失败都一样），不再单独写 status 文件。
 
 **任务标识**：`YYYYMMDDTHHMMSS-<6 hex>`（UTC，可排序、跨机唯一，D31）。
@@ -115,13 +115,13 @@ Yichuan/
 
 | # | 文档留白 / 冲突 | 本实现 |
 |---|---|---|
-| P1 | RELAY.md 用 zip；BUILD 说系统工具不一致时改 tar | **统一用 tar**（成员路径见 `protocol.ts`）。Windows 10+ 自带 `bsdtar`，runner 有 GNU tar；两侧行为一致，无需额外压缩库。 |
-| P2 | DESIGN §4.3「先写状态、后写结果包」+ §4.4 `status/` 目录；RELAY §6「下行只写一个小包」 | 以 **RELAY §6 + D36** 为准：**下行一次写一个结果包**，`status.json` 在包内；不设 `status/` 目录。上行不写 OD。DESIGN §4.3 / §4.4 已按此修订。 |
+| P1 | 旧版替身文档用 zip；BUILD 说系统工具不一致时改 tar | **统一用 tar**（成员路径见 `protocol.ts`）。Windows 10+ 自带 `bsdtar`，runner 有 GNU tar；两侧行为一致，无需额外压缩库。 |
+| P2 | DESIGN §4.3「先写状态、后写结果包」+ §4.4 `status/` 目录；OPERATIONS.md §6「下行只写一个小包」 | 以 **OPERATIONS.md §6 + D36** 为准：**下行一次写一个结果包**，`status.json` 在包内；不设 `status/` 目录。上行不写 OD。DESIGN §4.3 / §4.4 已按此修订。 |
 | P3 | D53 说 dispatch 返回 run id；现实中 `workflow_dispatch` 常返回 204 | 客户端优先读响应体 `workflow_run_id`/`run_url`；没有则按 `dispatch 时间窗 + event=workflow_dispatch + 未被认领` 兜底匹配（BUILD 风险 #2 的处置）。匹配结果回写任务记录，**不靠 run 名字**。 |
-| P4 | DESIGN §4.2「上行 manifest 在包里」；RELAY §3 `YIC_TASK` 就是 manifest | `YIC_TASK` **始终是完整 manifest**（自包含，D33），上行包内再放一份 `manifest.json` 供包自证；没有额外 OD 传输。 |
+| P4 | DESIGN §4.2「上行 manifest 在包里」；OPERATIONS.md §3 `YIC_TASK` 就是 manifest | `YIC_TASK` **始终是完整 manifest**（自包含，D33），上行包内再放一份 `manifest.json` 供包自证；没有额外 OD 传输。 |
 | P5 | D13 短期 OD 凭据 | APP 每次任务前用 refresh token 换 access token，**封装后**放进 manifest；过期/失效由对账重发（重新封装）。 |
 | P6 | D49 标准远端跟踪 ref | 应用结果时 `git fetch <bundle> +refs/heads/*:refs/remotes/origin/*`；`yichuan` 自己另记 `bases`（索引里的基点），remote 配置不改写。 |
-| P7 | RELAY §4.1 depth 浅取未验证（BUILD 风险 #4） | relay 先 `fetch --depth`，基点对象仍缺失则**降级全量取该 ref**，日志记一行 `depth_fallback`。 |
+| P7 | OPERATIONS.md §4.1 depth 浅取未验证（BUILD 风险 #4） | relay 先 `fetch --depth`，基点对象仍缺失则**降级全量取该 ref**，日志记一行 `depth_fallback`。 |
 | P8 | D34 扫描遇 `.git` 剪枝 | 扫描器遇到 `.git` 目录/文件即视为仓库并停止下钻；linked worktree（`.git` 是文件且指向 worktrees）跳过。 |
 | P9 | GitHub secret 写入需要 libsodium sealed box | 主进程/内核不引 npm 运行时依赖的约束下，**内置一份最小 NaCl sealed-box 实现**（`core/github/sodium.ts`，X25519 用 node:crypto，XSalsa20-Poly1305 纯 TS），用 libsodium 生成的向量做单测。见 §7。 |
 | P10 | F01「按权限项分别保存 PAT」 | 密钥库键为 `github.pat.<item>`。**默认只有一份 PAT**：录入时写入全部权限项，设置页的权限项默认折叠，展开后可为单项「补录」另一份 PAT（只覆盖该项）。探测：classic token 读 `x-oauth-scopes`，fine-grained token 用能力端点探测；无法无副作用验证的写权限显示「未验证」，但仍由默认 PAT 支撑。 |
@@ -163,7 +163,7 @@ Yichuan/
 | 门面 | `core/services/` | `createYichuanService` |
 | 主进程 | `main/` | `createWindow`, `createTray`, `createLocalServer`, IPC 注册 |
 | 渲染层 | `renderer/` | 屏 1–5 |
-| 替身 | `relay/` | 见 RELAY.md |
+| 替身 | `relay/` | 见 OPERATIONS.md |
 
 ---
 
@@ -186,7 +186,7 @@ Yichuan/
 - 长期凭据只在 APP：`safeStorage` 加密落盘；渲染层拿不到任何明文（IPC 白名单只回状态）。
 - 替身只拿一次性凭据：manifest 里的目标凭据与 OD access token 都是 ChaCha20-Poly1305 密文（D4/D13/D14）。
 - YIC_KEY：32 字节，由 APP 生成；写入替身库 secret（libsodium sealed box，P9）；**永不打印**。
-- 日志：只记 txn / kind / 字节 / 耗时 / 错误类别（RELAY §8）；路径、提交信息、密文都不进 Actions 日志。
+- 日志：只记 txn / kind / 字节 / 耗时 / 错误类别（OPERATIONS.md §8）；路径、提交信息、密文都不进 Actions 日志。
 - 本地 HTTP：仅回环 + 令牌；无 CORS 放行；写操作要 POST。
 - 渲染层：`contextIsolation: true`、`nodeIntegration: false`、CSP 禁止内联脚本。
 

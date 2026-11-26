@@ -1,5 +1,5 @@
 /**
- * Log discipline end-to-end (RELAY.md §8): stdout may only contain the
+ * Log discipline end-to-end (OPERATIONS.md §8): stdout may only contain the
  * permitted fields, and neither stdout nor the result package's log may leak
  * tokens, sealed blobs or filesystem paths.
  */

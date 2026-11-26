@@ -81,7 +81,7 @@ import {
 
 /** How long we wait for a downlink result package after the run finished. */
 export const RESULT_DOWNLOAD_TIMEOUT_MS = 10 * 60_000
-/** Short grace for a failure package (RELAY §6 writes a small failure package). */
+/** Short grace for a failure package (OPERATIONS.md §6 writes a small failure package). */
 export const FAILURE_RESULT_WAIT_MS = 2 * 60_000
 /** Absolute upper bound for one task's life inside the engine (job limit + slack). */
 export const MAX_TASK_DURATION_MS = 7 * 60 * 60_000
@@ -791,7 +791,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       return
     }
 
-    // Downlink failures still produce a small result package (RELAY §6).
+    // Downlink failures still produce a small result package (OPERATIONS.md §6).
     const downloaded = await tryDownloadResult(task, FAILURE_RESULT_WAIT_MS)
     if (downloaded?.status) {
       await settle(task.id, {
@@ -1374,4 +1374,3 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   schedule()
   return engine
 }
-

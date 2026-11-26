@@ -1,7 +1,8 @@
 # 界面信息架构 v0.1（U3）
 
 > 本文只定**信息架构、屏幕职责、状态词汇**，不定像素、配色、组件库。
-> 功能定义见 [`FUNCTIONS.md`](FUNCTIONS.md)，命令面见 [`DESIGN.md`](DESIGN.md) 第 8 章。
+> **功能与操作标准见 [`OPERATIONS.md`](OPERATIONS.md)**；本文只描述这些操作在界面中的组织方式，界面调整不得改变操作可用性与语义。
+> 功能编号见 [`FUNCTIONS.md`](FUNCTIONS.md)，命令面见 [`DESIGN.md`](DESIGN.md) 第 8 章。
 
 ---
 

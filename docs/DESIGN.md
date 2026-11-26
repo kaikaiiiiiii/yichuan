@@ -1,7 +1,7 @@
 # Yichuan 设计文档 v0.1
 
 > 本文描述**系统由什么组成、各部分怎么协作、数据长什么样、边界在哪**。
-> 决策的取舍理由在 [`DECISIONS.md`](DECISIONS.md)，本文只引用编号（D1–D34）。两者冲突时以 `DECISIONS.md` 为准。
+> 库/目录操作与替身契约的标准是 [`OPERATIONS.md`](OPERATIONS.md)；`DECISIONS.md` 只解释取舍，供参考。两者冲突时以 `OPERATIONS.md` 为准。
 > 第 8 章（界面与命令面）尚未开始，因为交互设计还没定。
 
 ---

@@ -44,7 +44,7 @@
 ```
 Yichuan/
 ├── AGENTS.md                     工程约定
-├── docs/                         DECISIONS / DESIGN / FUNCTIONS / GUI / RELAY / BUILD / IMPLEMENTATION / ACCEPTANCE
+├── docs/                         DECISIONS / DESIGN / FUNCTIONS / GUI / OPERATIONS / BUILD / IMPLEMENTATION / ACCEPTANCE
 │
 ├── app/                          Electron 应用
 │   ├── package.json

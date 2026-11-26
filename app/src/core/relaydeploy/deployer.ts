@@ -1,5 +1,5 @@
 /**
- * Relay deployment (RELAY.md §11, DECISIONS D35, D64, BUILD M2).
+ * Relay deployment (OPERATIONS.md §11, DECISIONS D35, D64, BUILD M2).
  *
  * The relay is a **passive executor**: it owns no state and is never "upgraded"
  * or "patched" — deploying and re-deploying are the same operation, always.

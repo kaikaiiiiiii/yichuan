@@ -27,7 +27,7 @@ export function makeKey() {
   return randomBytes(32).toString('base64')
 }
 
-/** Seal a UTF-8 string exactly as protocol.ts / RELAY.md §5 prescribe. */
+/** Seal a UTF-8 string exactly as protocol.ts / OPERATIONS.md §5 prescribe. */
 export function seal(keyBase64, plaintext) {
   const key = Buffer.from(keyBase64, 'base64')
   const nonce = randomBytes(12)

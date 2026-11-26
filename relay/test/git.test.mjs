@@ -1,6 +1,6 @@
 /**
  * git wrapper tests: credential injection (http.extraheader), bundles,
- * shallow fetch, and both force-with-lease outcomes (RELAY.md §4.1).
+ * shallow fetch, and both force-with-lease outcomes (OPERATIONS.md §4.1).
  */
 
 import test from 'node:test'

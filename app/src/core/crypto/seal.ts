@@ -1,5 +1,5 @@
 /**
- * YIC_KEY envelope: ChaCha20-Poly1305 (RELAY.md §5, IMPLEMENTATION.md §7).
+ * YIC_KEY envelope: ChaCha20-Poly1305 (OPERATIONS.md §5, IMPLEMENTATION.md §7).
  *
  * Wire format (shared with the relay's `crypto.mjs`):
  *

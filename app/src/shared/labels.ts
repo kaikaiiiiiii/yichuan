@@ -52,7 +52,7 @@ export const TASK_PHASE_LABELS: Record<TaskPhase, string> = {
   cleanup: '清理'
 }
 
-/** Error taxonomy (RELAY.md §7 + APP classes) in user language. */
+/** Error taxonomy (OPERATIONS.md §7 + APP classes) in user language. */
 export const ERROR_CLASS_LABELS: Record<ErrorClass, string> = {
   auth: '凭据失效或无权限',
   target_not_found: '目标不存在',

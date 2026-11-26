@@ -23,9 +23,11 @@
 
 - **P1 已实现**：单仓库、单分支、单任务的 GUI 端到端 **push**；设置（PAT / OneDrive / 替身部署 / 工作目录）；索引、工作目录扫描、探测与状态徽标；对账（启动对账 + 定时巡检 + 手动刷新）；替身自检。
 - **同架构已实现、界面已接好**：fetch/pull、snapshot（普通目录覆盖/追加，可在发布时创建目标仓库）、export、clone 的下行应用与任务引擎；多账号、远程库下载文件、显式多选与批量同步/发布/克隆/下载；任务并发（不同库并行、同一库串行，上限可设置）；CLI `yic` 属 P2（本地 HTTP 接口已就绪）。
-- **不做**（P1 边界）：并发、LFS、submodule、通知进阶、深色模式。
+- **不做**（P1 边界）：LFS、submodule、通知进阶、深色模式。
 
-设计文档（只读）：[DECISIONS](DECISIONS.md) · [DESIGN](DESIGN.md) · [FUNCTIONS](FUNCTIONS.md) · [GUI](GUI.md) · [RELAY](RELAY.md) · [BUILD](BUILD.md)。
+**功能与操作标准**：[`OPERATIONS.md`](OPERATIONS.md)（库/目录操作、批量操作、任务并发、替身契约）。GUI 只是操作的组织方式，不得改变该文档定义的操作可用性与语义。
+
+设计文档：[DECISIONS](DECISIONS.md)（决策参考） · [DESIGN](DESIGN.md) · [FUNCTIONS](FUNCTIONS.md) · [GUI](GUI.md) · [OPERATIONS](OPERATIONS.md) · [BUILD](BUILD.md)。
 实现裁决与模块地图：[IMPLEMENTATION.md](IMPLEMENTATION.md)。验收方式：[ACCEPTANCE.md](ACCEPTANCE.md)。
 GitHub 令牌与权限事实：[TOKENS.md](TOKENS.md)。
 开发/代理约定（工程约束、命令、门禁）：[AGENTS.md](../AGENTS.md)。

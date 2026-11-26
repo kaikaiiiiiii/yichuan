@@ -1,5 +1,5 @@
 /**
- * Relay template loader (RELAY.md §11, DECISIONS D35).
+ * Relay template loader (OPERATIONS.md §11, DECISIONS D35).
  *
  * The relay template is a directory tree copied verbatim into the user's relay
  * repo: `.github/workflows/yic.yml` plus `relay/**` (zero-dependency ESM).
