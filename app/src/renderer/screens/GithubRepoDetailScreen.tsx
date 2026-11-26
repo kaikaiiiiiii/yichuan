@@ -154,9 +154,9 @@ export function GithubRepoDetailScreen({
           <h2>删除远端仓库</h2>
         </header>
         <p className="muted">
-          直接调用 GitHub API 删除这个仓库。本地库里的同名对象不会自动移除；如果还要继续使用它，请先重新创建远端仓库。
+          调用 GitHub API 删除远端仓库。本地库若有对应仓库不会移除。
         </p>
-        <p className="danger-warning">静态警告：仓库删除后无法恢复，且会影响所有协作者。</p>
+        <p className="danger-warning">警告：仓库删除后无法恢复，且会影响所有协作者。</p>
         <label className="form-label github-danger-confirm">
           输入 <code>{repo.fullName}</code> 确认
         </label>
