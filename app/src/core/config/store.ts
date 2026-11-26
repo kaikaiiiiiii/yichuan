@@ -217,10 +217,12 @@ export function validateConfig(config: AppConfig): void {
     'downloadChunkSize',
     'maxPackageBytes',
     'uploadVisibilityTimeoutMs',
-    'runLookupGraceMs'
+    'runLookupGraceMs',
+    'maxConcurrentTasks'
   ] as const) {
     if (!isPositiveInteger(advanced[key])) fail(`advanced.${key} 必须是正整数`)
   }
+  if (advanced.maxConcurrentTasks > 100) fail('advanced.maxConcurrentTasks 不能超过 100')
   if (typeof advanced.httpPort !== 'number' || !Number.isInteger(advanced.httpPort) || advanced.httpPort < 0 || advanced.httpPort > 65535) {
     fail('advanced.httpPort 必须是 0–65535 的整数')
   }

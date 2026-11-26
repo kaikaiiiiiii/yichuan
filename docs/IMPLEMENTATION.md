@@ -107,8 +107,7 @@ Yichuan/
 
 **任务标识**：`YYYYMMDDTHHMMSS-<6 hex>`（UTC，可排序、跨机唯一，D31）。
 
-**并发**：v1 单任务串行（D19）。引擎内部仍以「多条任务记录 + 每条独立对账」建模，串行由
-`TaskEngine.enqueue` 的互斥队列保证——以后打开并发不需要改数据模型。
+**并发**：D83 起引擎同时推进最多 `advanced.maxConcurrentTasks`（默认 10）个任务；调度器按条件 FIFO 选择，同一 `objectId` 的任务严格串行，不同对象可并发。引擎内部仍以「多条任务记录 + 每条独立对账」建模，并发只改变调度，不改变数据模型。
 
 ---
 
@@ -145,6 +144,7 @@ Yichuan/
 | P27 | 按 remote 决定传输路径（D79） | 保存 transport 永远允许；引擎 `resolveTransport` 按仓库偏好/全局选择，任务目标不是 GitHub 时强制 `git`。服务层按 `branch.<name>.remote` 解析分支路线：GitHub 分支显式传 GitHub target，非 GitHub 分支传 `transport: 'git'` 且只允许当前分支；`syncObject` 对非 GitHub 路线入队 pull+push 两个 git 任务，不再要求 GitHub 探测。`inspectRepo` 在 origin 非 GitHub 时选第一个 GitHub remote 作为主 remote，`BranchStatus.upstreamRemote` 保留真实路线。传输面板红字提示，不走顶部 ErrorBanner。 |
 | P28 | 多选与批量操作（D81） | 渲染层每屏独立 `useMultiSelect`：显式开启、卡片圆点、Shift 范围、筛选感知的全选/全不选；选择状态通过 `AppContext.batchSelection` 交给外壳渲染独立批量抽屉。服务层 `batchSyncObjects` / `batchPublishObjects` / `batchCloneRepos` / `batchDownloadRepos` 逐项预检并复用单库操作（远程批量抽屉的根目录由 clone/download 共用；`batchDownloadRepos` 接收可选远程分支名并写入 export 任务 target），跳过项写入 `state='skipped'` 的任务记录；`TaskRecord` 增加 `batchId/batchLabel/accountId`，任务引擎按 `accountId` 解析对应账号的 PAT、替身 pin 和 YIC_KEY。任务中心增加「已跳过」分组，跳过仍计入历史保留。 |
 | P29 | 本地库存在性刷新（D82） | `pruneMissingObjects()` 遍历索引：`remote://` 跳过；`fs.stat` ENOENT/ENOTDIR 或目标不是目录则 `index.remove` 并返回 `{id,name,path}`；EACCES/IO 错误写入 `failed` 而不删除。只发一次 `objects-pruned` 事件，不触发扫描/探测。本地库工具栏按钮调用该服务，toast 报告移除数/无法检查数，然后 reload。 |
+| P30 | 任务并发调度（D83） | 引擎队列从单 worker 改为 `pump()`：按 `advanced.maxConcurrentTasks` 维护活跃任务数，`runningObjects: Map<objectKey, taskId>` 保证同一对象只跑一个任务。`takeRunnableTask()` 从队首扫描，跳过对象正忙的任务，因此条件 FIFO；无 `objectId` 的任务用 `task:<id>` 独立键。批量下载改为先对全部仓库做预检并同时 `pullFilesToLocal`（每个内部等待自己的 export 任务），让引擎并发槽位真正被填满。设置页新增任务并发上限，config 迁移/校验补 1–100 约束。 |
 
 ---
 

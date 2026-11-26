@@ -25,6 +25,10 @@
   gap: 4px;
 }
 
+.settings-number {
+  max-width: 120px;
+}
+
 /* ---- permission table --------------------------------------------------- */
 
 .permission-table td {

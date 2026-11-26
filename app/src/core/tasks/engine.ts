@@ -119,11 +119,14 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   const queue: string[] = []
   const queued = new Set<string>()
   const busy = new Set<string>()
+  /** D83: objectId → running taskId; the same object never runs two tasks at once. */
+  const runningObjects = new Map<string, string>()
   const remoteRecheck = new Map<string, number>()
   const remoteReadRetries = new Map<string, number>()
   let disposed = false
   let timer: NodeJS.Timeout | null = null
-  let workerRunning = false
+  let activeTasks = 0
+  let pumping = false
   let ticking = false
 
   function config(): AppConfig {
@@ -176,8 +179,17 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   }
 
   // -------------------------------------------------------------------------
-  // Queue
+  // Queue: bounded concurrency, conditional FIFO per object (D83)
   // -------------------------------------------------------------------------
+
+  function concurrencyLimit(): number {
+    const configured = config().advanced.maxConcurrentTasks
+    return Number.isFinite(configured) ? Math.max(1, Math.min(100, Math.floor(configured))) : 10
+  }
+
+  function objectKey(task: TaskRecord): string {
+    return task.objectId ? `object:${task.objectId}` : `task:${task.id}`
+  }
 
   function enqueueInternal(taskId: string): void {
     if (queued.has(taskId) || busy.has(taskId) || disposed) return
@@ -185,34 +197,72 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     if (!task || isTerminalState(task.state)) return
     queued.add(taskId)
     queue.push(taskId)
-    void drain()
+    pump()
   }
 
-  async function drain(): Promise<void> {
-    if (workerRunning || disposed) return
-    workerRunning = true
+  /**
+   * Conditional FIFO: pick the first queued task whose object is not already
+   * running, so a blocked object never blocks unrelated libraries. Tasks for
+   * the same object keep their relative queue order.
+   */
+  function takeRunnableTask(): { id: string; key: string } | null {
+    for (let index = 0; index < queue.length; ) {
+      const id = queue[index] as string
+      const task = store.get(id)
+      if (!task || isTerminalState(task.state)) {
+        queue.splice(index, 1)
+        queued.delete(id)
+        continue
+      }
+      const key = objectKey(task)
+      if (runningObjects.has(key)) {
+        index += 1
+        continue
+      }
+      queue.splice(index, 1)
+      queued.delete(id)
+      return { id, key }
+    }
+    return null
+  }
+
+  async function runTask(id: string, key: string): Promise<void> {
+    busy.add(id)
     try {
-      while (!disposed) {
-        const taskId = queue.shift()
-        if (!taskId) break
-        queued.delete(taskId)
-        if (busy.has(taskId)) continue
-        const task = store.get(taskId)
-        if (!task || isTerminalState(task.state)) continue
-        busy.add(taskId)
-        try {
-          await drive(taskId)
-        } catch (error) {
-          logger.error('engine', '任务推进异常', { taskId, error: describeErrorForLog(error) })
-          await settleFailure(taskId, error)
-        } finally {
-          busy.delete(taskId)
-        }
+      await drive(id)
+    } catch (error) {
+      logger.error('engine', '任务推进异常', { taskId: id, error: describeErrorForLog(error) })
+      try {
+        await settleFailure(id, error)
+      } catch (settleError) {
+        logger.error('engine', '任务失败结算异常', { taskId: id, error: describeErrorForLog(settleError) })
       }
     } finally {
-      workerRunning = false
-      // A task may have been queued while the worker was unwinding.
-      if (queue.length > 0 && !disposed) void drain()
+      busy.delete(id)
+      runningObjects.delete(key)
+      activeTasks -= 1
+      pump()
+    }
+  }
+
+  function pump(): void {
+    if (pumping || disposed) return
+    pumping = true
+    try {
+      while (!disposed && activeTasks < concurrencyLimit()) {
+        const picked = takeRunnableTask()
+        if (!picked) break
+        activeTasks += 1
+        runningObjects.set(picked.key, picked.id)
+        void runTask(picked.id, picked.key).catch((error) => {
+          logger.error('engine', '任务 worker 异常退出', {
+            taskId: picked.id,
+            error: describeErrorForLog(error)
+          })
+        })
+      }
+    } finally {
+      pumping = false
     }
   }
 

@@ -33,6 +33,8 @@ export function SettingsScreen() {
   const [removePatOpen, setRemovePatOpen] = useState(false)
   const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [workspaceDraft, setWorkspaceDraft] = useState(snapshot.workspace.root ?? '')
+  const [concurrencyDraft, setConcurrencyDraft] = useState(String(snapshot.taskConcurrency))
+  const [concurrencyError, setConcurrencyError] = useState<string | null>(null)
   const [odMessage, setOdMessage] = useState<string | null>(null)
   const [selfCheck, setSelfCheck] = useState<SelfCheckResult | null>(relay.lastSelfCheck)
   const [doctor, setDoctor] = useState<DoctorReport | null>(null)
@@ -45,6 +47,10 @@ export function SettingsScreen() {
   useEffect(() => {
     setWorkspaceDraft(snapshot.workspace.root ?? '')
   }, [snapshot.workspace.root])
+
+  useEffect(() => {
+    setConcurrencyDraft(String(snapshot.taskConcurrency))
+  }, [snapshot.taskConcurrency])
 
   useEffect(() => {
     setSelfCheck(relay.lastSelfCheck)
@@ -166,6 +172,19 @@ export function SettingsScreen() {
       await api.updateSettings({ transport })
       await app.reload()
       app.toast('传输路径已保存。')
+    })
+  }
+  const saveConcurrency = (): void => {
+    const value = Number.parseInt(concurrencyDraft, 10)
+    if (!Number.isInteger(value) || value < 1 || value > 100) {
+      setConcurrencyError('任务并发上限必须是 1–100 的整数。')
+      return
+    }
+    setConcurrencyError(null)
+    void app.run('保存任务并发', async () => {
+      await api.updateSettings({ advanced: { maxConcurrentTasks: value } })
+      await app.reload()
+      app.toast(`任务并发上限已保存为 ${value}。`)
     })
   }
   const chooseWorkspace = async (): Promise<void> => {
@@ -556,6 +575,31 @@ export function SettingsScreen() {
             <span>使用 git 直接操作</span>
           </label>
         </div>
+      </SettingsSection>
+      {/* 任务并发 ---------------------------------------------------------- */}
+      <SettingsSection
+        title="任务并发"
+        desc="同时最多推进多少个任务。不同库的任务可以并发；同一个库的任务仍严格串行，按进入队列的顺序执行。"
+      >
+        <div className="form-row">
+          <input
+            className="input settings-number"
+            type="number"
+            min={1}
+            max={100}
+            step={1}
+            value={concurrencyDraft}
+            onChange={(event) => {
+              setConcurrencyDraft(event.target.value)
+              setConcurrencyError(null)
+            }}
+          />
+          <button type="button" className="btn btn-primary" disabled={app.busy.has('保存任务并发')} onClick={saveConcurrency}>
+            保存
+          </button>
+        </div>
+        <p className="form-hint">默认 10；设为 1 即完全串行。修改后对已排队的任务立即生效。</p>
+        {concurrencyError ? <p className="form-error">{concurrencyError}</p> : null}
       </SettingsSection>
       {/* 工作目录 ------------------------------------------------------------ */}
       <SettingsSection

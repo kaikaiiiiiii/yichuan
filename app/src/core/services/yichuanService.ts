@@ -824,6 +824,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       relay: relaySummary(),
       workspace: { root: cfg.workspace.root },
       notifications: { enabled: cfg.notifications.enabled },
+      taskConcurrency: cfg.advanced.maxConcurrentTasks,
       objects: objectViews,
       tasks,
       quota: cfg.onedrive.quota
@@ -2783,11 +2784,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const root = path.resolve(destinationRoot)
       await fs.mkdir(root, { recursive: true })
       const items: BatchItemResult[] = []
+      const jobs: Array<{ index: number; key: string; repo: BatchRepoTarget; destination: string; ref: string }> = []
+      const plannedNames = new Set<string>()
       const accountId = activeAccount()?.id
       const requestedBranch = branch?.trim() ?? ''
       const requestedRef = requestedBranch ? fullRef(requestedBranch) : null
       const invalidBranch = requestedBranch.length > 0 && requestedRef === null
-      for (const repo of repos) {
+      for (const [index, repo] of repos.entries()) {
         const key = `${repo.owner}/${repo.name}`
         const destination = path.join(root, repo.name)
         const url = canonicalGitUrl(repo.owner, repo.name)
@@ -2804,7 +2807,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             target: { owner: repo.owner, repo: repo.name, url, ref: fallbackRef },
             accountId
           })
-          items.push(batchSkipped(key, repo.name, reason))
+          items[index] = batchSkipped(key, repo.name, reason)
           continue
         }
         if ((await fs.stat(destination).catch(() => null)) !== null) {
@@ -2818,33 +2821,67 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             target: { owner: repo.owner, repo: repo.name, url, ref },
             accountId
           })
-          items.push(batchSkipped(key, repo.name, reason))
+          items[index] = batchSkipped(key, repo.name, reason)
           continue
         }
-        try {
-          await service.pullFilesToLocal({
-            owner: repo.owner,
-            repo: repo.name,
-            ref,
-            destination,
-            ...(accountId ? { accountId } : {}),
+        if (plannedNames.has(repo.name)) {
+          const reason = `多个所选仓库同名，目标目录 ${destination} 冲突`
+          await recordSkippedTask({
             batchId,
-            batchLabel
+            batchLabel,
+            kind: 'export',
+            objectName: repo.name,
+            reason,
+            target: { owner: repo.owner, repo: repo.name, url, ref },
+            accountId
           })
-          const task = taskStore
-            .list()
-            .filter((entry) => entry.batchId === batchId && entry.kind === 'export' && entry.objectName === `${repo.owner}/${repo.name}`)
-            .sort((a, b) => b.createdAt - a.createdAt)[0]
-          items.push(batchQueued(key, repo.name, task ? [task] : []))
-        } catch (error) {
-          const reason = reasonOf(error)
-          const task = taskStore
-            .list()
-            .filter((entry) => entry.batchId === batchId && entry.kind === 'export' && entry.objectName === `${repo.owner}/${repo.name}`)
-            .sort((a, b) => b.createdAt - a.createdAt)[0]
-          items.push({ ...batchFailed(key, repo.name, reason), taskIds: task ? [task.id] : [] })
+          items[index] = batchSkipped(key, repo.name, reason)
+          continue
         }
+        plannedNames.add(repo.name)
+        jobs.push({ index, key, repo, destination, ref })
       }
+
+      // D83: download jobs for different repos may run concurrently. Each
+      // `pullFilesToLocal` waits for its own export task, but all of them are
+      // enqueued before waiting, so the engine can fill its concurrency slots.
+      await Promise.all(
+        jobs.map(async (job) => {
+          try {
+            await service.pullFilesToLocal({
+              owner: job.repo.owner,
+              repo: job.repo.name,
+              ref: job.ref,
+              destination: job.destination,
+              ...(accountId ? { accountId } : {}),
+              batchId,
+              batchLabel
+            })
+            const task = taskStore
+              .list()
+              .filter(
+                (entry) =>
+                  entry.batchId === batchId &&
+                  entry.kind === 'export' &&
+                  entry.objectName === `${job.repo.owner}/${job.repo.name}`
+              )
+              .sort((a, b) => b.createdAt - a.createdAt)[0]
+            items[job.index] = batchQueued(job.key, job.repo.name, task ? [task] : [])
+          } catch (error) {
+            const reason = reasonOf(error)
+            const task = taskStore
+              .list()
+              .filter(
+                (entry) =>
+                  entry.batchId === batchId &&
+                  entry.kind === 'export' &&
+                  entry.objectName === `${job.repo.owner}/${job.repo.name}`
+              )
+              .sort((a, b) => b.createdAt - a.createdAt)[0]
+            items[job.index] = { ...batchFailed(job.key, job.repo.name, reason), taskIds: task ? [task.id] : [] }
+          }
+        })
+      )
       emit({ type: 'snapshot-changed', reason: 'batch-download' })
       return { batchId, items }
     },

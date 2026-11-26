@@ -56,6 +56,10 @@ interface FakeGitState {
   ancestry: Array<[string, string]>
   counts: Record<string, number>
   bundleRanges: string[]
+  pushDelayMs: number
+  activePushes: number
+  maxActivePushes: number
+  pushStartOrder: string[]
 }
 
 interface FakeGithubState {
@@ -154,7 +158,11 @@ async function createHarness(): Promise<Harness> {
     known: new Set<string>([HEAD]),
     ancestry: [],
     counts: {},
-    bundleRanges: []
+    bundleRanges: [],
+    pushDelayMs: 0,
+    activePushes: 0,
+    maxActivePushes: 0,
+    pushStartOrder: []
   }
 
   const git: GitPort = {
@@ -163,7 +171,17 @@ async function createHarness(): Promise<Harness> {
     headSha: async () => gitState.head,
     branches: async () => [{ name: 'main', sha: gitState.head, current: true }],
     upstreams: async () => [],
-    pushRemote: async () => ({ code: 0, stdout: '', stderr: '' }),
+    pushRemote: async (repoPath: string) => {
+      gitState.activePushes += 1
+      gitState.maxActivePushes = Math.max(gitState.maxActivePushes, gitState.activePushes)
+      gitState.pushStartOrder.push(repoPath)
+      try {
+        if (gitState.pushDelayMs > 0) await sleep(gitState.pushDelayMs)
+        return { code: 0, stdout: '', stderr: '' }
+      } finally {
+        gitState.activePushes -= 1
+      }
+    },
     pullRemote: async () => ({ code: 0, stdout: '', stderr: '' }),
     setUpstream: async () => undefined,
     remotes: async () => [{ name: 'origin', url: 'https://github.com/me/proj.git' }],
@@ -542,6 +560,91 @@ test('doctor: success writes selfcheck sink and config.relay.lastSelfCheck', asy
     assert.equal(harness.selfChecks[0]?.ok, true)
     assert.equal(harness.selfChecks[0]?.version, '3')
     assert.equal(harness.selfChecks[0]?.schema, 1)
+  } finally {
+    await harness.dispose()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// D83: task concurrency (conditional FIFO by object)
+// ---------------------------------------------------------------------------
+
+async function addFakeObject(harness: Harness, id: string): Promise<ObjectRecord> {
+  const object: ObjectRecord = {
+    ...harness.object,
+    id,
+    name: id,
+    path: path.join(harness.dir, 'work', id),
+    remote: null,
+    remoteCount: 0,
+    remotes: [],
+    remoteKey: null
+  }
+  await harness.index.add(object)
+  return object
+}
+
+test('engine D83: different objects run concurrently up to the configured limit; same object stays serial', { timeout: 20_000 }, async () => {
+  const harness = await createHarness()
+  try {
+    harness.config.advanced.maxConcurrentTasks = 2
+    harness.gitState.pushDelayMs = 300
+    const second = await addFakeObject(harness, 'obj_second')
+    const third = await addFakeObject(harness, 'obj_third')
+
+    const tasks = await Promise.all([
+      harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' }),
+      harness.engine.enqueue({ kind: 'push', objectId: second.id, transport: 'git' }),
+      harness.engine.enqueue({ kind: 'push', objectId: third.id, transport: 'git' })
+    ])
+    await Promise.all(tasks.map((task) => waitForTerminal(harness, task.id, 10_000)))
+    assert.equal(harness.gitState.maxActivePushes, 2, 'the configured cap of 2 must be reached but not exceeded')
+
+    harness.gitState.maxActivePushes = 0
+    harness.gitState.activePushes = 0
+    harness.gitState.pushStartOrder.length = 0
+    const sameObjectTasks = await Promise.all([
+      harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' }),
+      harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' }),
+      harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' })
+    ])
+    await Promise.all(sameObjectTasks.map((task) => waitForTerminal(harness, task.id, 10_000)))
+    assert.equal(harness.gitState.maxActivePushes, 1, 'one object must never run two tasks at once')
+    assert.deepEqual(harness.gitState.pushStartOrder, [
+      harness.object.path,
+      harness.object.path,
+      harness.object.path
+    ])
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('engine D83: a blocked object does not block unrelated objects (conditional FIFO)', { timeout: 20_000 }, async () => {
+  const harness = await createHarness()
+  try {
+    harness.config.advanced.maxConcurrentTasks = 10
+    harness.gitState.pushDelayMs = 400
+    const other = await addFakeObject(harness, 'obj_other')
+
+    const first = await harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' })
+    for (let i = 0; i < 50 && harness.gitState.pushStartOrder.length === 0; i += 1) await sleep(20)
+
+    const second = await harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' })
+    const unrelated = await harness.engine.enqueue({ kind: 'push', objectId: other.id, transport: 'git' })
+    await Promise.all([
+      waitForTerminal(harness, first.id, 10_000),
+      waitForTerminal(harness, second.id, 10_000),
+      waitForTerminal(harness, unrelated.id, 10_000)
+    ])
+
+    const order = harness.gitState.pushStartOrder
+    const firstAt = order.indexOf(harness.object.path)
+    const unrelatedAt = order.indexOf(other.path)
+    const secondAt = order.indexOf(harness.object.path, firstAt + 1)
+    assert.ok(firstAt >= 0)
+    assert.ok(unrelatedAt > firstAt, `unrelated object should start while the first object is busy: ${JSON.stringify(order)}`)
+    assert.ok(secondAt > unrelatedAt, `second task for the blocked object must wait: ${JSON.stringify(order)}`)
   } finally {
     await harness.dispose()
   }

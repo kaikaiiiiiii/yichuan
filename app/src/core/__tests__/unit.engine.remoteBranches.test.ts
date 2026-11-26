@@ -44,12 +44,14 @@ test('cloneRemote: allBranches asks the relay for every head in one task', async
 
     const destination = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-clone-')), 'cloneall')
     const task = await h.service.cloneRemote({ url: repo.url, destination, allBranches: true })
+    await h.waitForTask(task.id)
     const refs = (task.options as { refs?: string[] } | undefined)?.refs ?? []
     assert.ok(refs.includes('refs/heads/main'), `expected main ref, got ${refs.join(',')}`)
     assert.ok(refs.includes('refs/heads/extra'), `expected extra ref, got ${refs.join(',')}`)
     assert.equal((task.options as { destination?: string }).destination, destination)
 
     const single = await h.service.cloneRemote({ url: repo.url, destination: `${destination}-single` })
+    await h.waitForTask(single.id)
     const singleRefs = (single.options as { refs?: string[] } | undefined)?.refs
     assert.equal(singleRefs, undefined, 'a current-branch clone does not pin a ref list')
   } finally {
@@ -82,6 +84,7 @@ test('syncObject: only branches with an explicit local→remote mapping are sync
     await h.gitIn(repo.dir, ['checkout', '-q', 'main'])
 
     const tasks = await h.service.syncObject(object.id)
+    for (const task of tasks) await h.waitForTask(task.id)
     const refs = tasks.map((task) => task.target?.ref).filter(Boolean)
     assert.ok(
       tasks.every((task) => task.target?.ref === 'refs/heads/main'),

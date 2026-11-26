@@ -26,6 +26,7 @@ export const ADVANCED_DEFAULTS = {
   maxPackageBytes: 100 * 1024 * 1024,
   uploadVisibilityTimeoutMs: 120000,
   runLookupGraceMs: 180000,
+  maxConcurrentTasks: 10,
   httpPort: 0
 } as const
 

@@ -619,6 +619,8 @@ export interface AdvancedConfig {
   uploadVisibilityTimeoutMs: number
   /** Grace period before declaring "no run found" (D32). */
   runLookupGraceMs: number
+  /** Maximum number of tasks the engine may drive at the same time (D83). */
+  maxConcurrentTasks: number
   /** Local HTTP service port; 0 = pick a free one. */
   httpPort: number
 }
@@ -748,6 +750,8 @@ export interface AppSnapshot {
   relay: RelaySummary
   workspace: { root: string | null }
   notifications: { enabled: boolean }
+  /** D83: max tasks the engine may drive concurrently (same object is serialized). */
+  taskConcurrency: number
   objects: ObjectView[]
   tasks: TaskRecord[]
   quota: { used: number; total: number; remaining: number } | null

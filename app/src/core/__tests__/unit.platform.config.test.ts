@@ -28,6 +28,7 @@ test('config defaults: API/OneDrive/relay/advanced values', () => {
   assert.equal(config.onedrive.graphBase, 'https://graph.microsoft.com/v1.0')
   assert.equal(config.onedrive.loginBase, 'https://login.microsoftonline.com')
   assert.deepEqual(config.advanced, { ...ADVANCED_DEFAULTS })
+  assert.equal(config.advanced.maxConcurrentTasks, 10)
   assert.equal(config.notifications.enabled, true)
 
   const overridden = defaultConfig({ apiBase: 'http://127.0.0.1:1234' })
@@ -69,8 +70,12 @@ test('config store: load creates defaults, save is atomic, update deep-merges', 
   assert.equal(store.get().github.accounts.length, 0)
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), loaded)
 
-  const updated = await store.update({ advanced: { pollIntervalMs: 1234 }, workspace: { root: 'C:\\work' } })
+  const updated = await store.update({
+    advanced: { pollIntervalMs: 1234, maxConcurrentTasks: 4 },
+    workspace: { root: 'C:\\work' }
+  })
   assert.equal(updated.advanced.pollIntervalMs, 1234)
+  assert.equal(updated.advanced.maxConcurrentTasks, 4)
   // Untouched siblings survive the deep merge.
   assert.equal(updated.advanced.uploadChunkSize, ADVANCED_DEFAULTS.uploadChunkSize)
   assert.equal(updated.workspace.root, 'C:\\work')
@@ -115,6 +120,16 @@ test('config store: rejects invalid values with invalid_request', async () => {
     return true
   })
   await assert.rejects(() => store.update({ advanced: { uploadChunkSize: 1000 } }), (err: unknown) => {
+    assert.ok(err instanceof YichuanError)
+    assert.equal(err.errorClass, 'invalid_request')
+    return true
+  })
+  await assert.rejects(() => store.update({ advanced: { maxConcurrentTasks: 0 } }), (err: unknown) => {
+    assert.ok(err instanceof YichuanError)
+    assert.equal(err.errorClass, 'invalid_request')
+    return true
+  })
+  await assert.rejects(() => store.update({ advanced: { maxConcurrentTasks: 101 } }), (err: unknown) => {
     assert.ok(err instanceof YichuanError)
     assert.equal(err.errorClass, 'invalid_request')
     return true
