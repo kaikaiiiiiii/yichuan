@@ -346,7 +346,7 @@ export function ObjectsScreen() {
           <button
             type="button"
             className={`library-sort${multi.active ? ' is-active' : ''}`}
-            title={multi.active ? '退出多选并清空选择' : '开启多选，可批量同步或发布'}
+            title={multi.active ? '退出批量操作并清空选择' : '批量操作：批量同步或发布'}
             onClick={() => {
               if (multi.active) {
                 multi.exit()
@@ -356,7 +356,7 @@ export function ObjectsScreen() {
               multi.enter()
             }}
           >
-            {multi.active ? `退出多选${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '开启多选'}
+            {multi.active ? `退出批量操作${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '批量操作'}
           </button>
           <label className="library-search">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">

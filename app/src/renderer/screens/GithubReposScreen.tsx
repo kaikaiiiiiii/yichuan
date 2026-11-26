@@ -108,7 +108,7 @@ export function GithubReposScreen() {
           <button
             type="button"
             className={`library-sort${multi.active ? ' is-active' : ''}`}
-            title={multi.active ? '退出多选并清空选择' : '开启多选，可批量克隆或下载文件'}
+            title={multi.active ? '退出批量操作并清空选择' : '批量操作：批量克隆或下载文件'}
             onClick={() => {
               if (multi.active) {
                 multi.exit()
@@ -118,7 +118,7 @@ export function GithubReposScreen() {
               multi.enter()
             }}
           >
-            {multi.active ? `退出多选${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '开启多选'}
+            {multi.active ? `退出批量操作${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '批量操作'}
           </button>
           <button
             type="button"
