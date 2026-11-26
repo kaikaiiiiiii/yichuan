@@ -15,7 +15,16 @@ import type {
   PermissionItem,
   SettingsPatch
 } from '../core/types'
-import type { AddDirRequest, AddRepoRequest, CloneRequest, PublishDirectoryRequest, TaskListFilter } from '../core/api'
+import type {
+  AddDirRequest,
+  AddRepoRequest,
+  BatchOperationResult,
+  BatchPublishRequest,
+  BatchRepoTarget,
+  CloneRequest,
+  PublishDirectoryRequest,
+  TaskListFilter
+} from '../core/api'
 import type {
   YichuanBridge,
   IpcErrorPayload,
@@ -138,6 +147,14 @@ export const api = {
   refresh: () => invoke('refresh'),
   syncObject: (id: string, options?: { all?: boolean; refs?: string[] }) =>
     invoke('syncObject', id, options),
+  batchSyncObjects: (ids: string[], all: boolean): Promise<BatchOperationResult> =>
+    invoke('batchSyncObjects', ids, all),
+  batchPublishObjects: (ids: string[], request: BatchPublishRequest): Promise<BatchOperationResult> =>
+    invoke('batchPublishObjects', ids, request),
+  batchCloneRepos: (repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult> =>
+    invoke('batchCloneRepos', repos, destinationRoot),
+  batchDownloadRepos: (repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult> =>
+    invoke('batchDownloadRepos', repos, destinationRoot),
 
   deleteRemoteRepo: (owner: string, repo: string) => invoke('deleteRemoteRepo', owner, repo),
   deleteRemoteBranch: (objectId: string, ref: string) => invoke('deleteRemoteBranch', objectId, ref),

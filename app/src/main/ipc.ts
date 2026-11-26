@@ -144,6 +144,23 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
       return service.refreshRemoteRepos()
     case 'addRemoteRepo':
       return service.addRemoteRepo(args[0] as string, args[1] as string, args[2] as string | undefined)
+    case 'batchSyncObjects':
+      return service.batchSyncObjects(args[0] as string[], args[1] as boolean)
+    case 'batchPublishObjects':
+      return service.batchPublishObjects(
+        args[0] as string[],
+        args[1] as import('../core/api').BatchPublishRequest
+      )
+    case 'batchCloneRepos':
+      return service.batchCloneRepos(
+        args[0] as import('../core/api').BatchRepoTarget[],
+        args[1] as string
+      )
+    case 'batchDownloadRepos':
+      return service.batchDownloadRepos(
+        args[0] as import('../core/api').BatchRepoTarget[],
+        args[1] as string
+      )
     case 'removeObject':
       return service.removeObject(args[0] as string)
     case 'scanWorkspace':

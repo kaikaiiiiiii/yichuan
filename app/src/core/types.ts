@@ -177,7 +177,8 @@ export const TASK_STATES = [
   'applying',
   'done',
   'failed',
-  'invalid'
+  'invalid',
+  'skipped'
 ] as const
 export type TaskState = (typeof TASK_STATES)[number]
 
@@ -301,6 +302,11 @@ export interface TaskRecord {
   attempts: number
   lastCheckedAt: number | null
   applied: { branch: string | null; merge: 'fast_forward' | 'merge' | 'none'; conflict: boolean } | null
+  /** D81: which account's PAT/relay executes this task. */
+  accountId?: string
+  /** D81: batch operation grouping, when the task came from multi-select. */
+  batchId?: string
+  batchLabel?: string
 }
 
 /** A task creation request (as sent by GUI / HTTP). */
@@ -327,6 +333,11 @@ export interface CreateTaskRequest {
   localRef?: string
   /** D74: transport chosen for this task. */
   transport?: TransportMode
+  /** D81: account whose credentials/relay execute this task. */
+  accountId?: string
+  /** D81: batch grouping metadata. */
+  batchId?: string
+  batchLabel?: string
 }
 
 // ---------------------------------------------------------------------------

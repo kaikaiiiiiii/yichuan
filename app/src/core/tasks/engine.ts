@@ -135,8 +135,10 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     return Number.isFinite(value) && value >= 50 ? value : 5000
   }
 
-  function kindContext(): KindContext {
-    return { deps, clock, logger, appVersion }
+  function kindContext(accountId?: string): KindContext {
+    const clients = deps.clientsFor?.(accountId) ?? deps.clients
+    const patManager = deps.patManagerForAccount?.(accountId) ?? deps.patManager
+    return { deps, clock, logger, appVersion, clients, patManager, accountId }
   }
 
   function emit(event: ServiceEvent): void {
@@ -251,7 +253,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   // -------------------------------------------------------------------------
 
   async function preparePlan(task: TaskRecord): Promise<TaskPlan> {
-    const ctx = kindContext()
+    const ctx = kindContext(task.accountId)
     switch (task.kind) {
       case 'push':
         return preparePush(ctx, task)
@@ -418,14 +420,15 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   }
 
   async function dispatchManifest(task: TaskRecord, manifest: NonNullable<TaskPlan['manifest']>): Promise<TaskRecord> {
-    const pin = deps.clients.relayPin()
+    const clients = deps.clientsFor?.(task.accountId) ?? deps.clients
+    const pin = clients.relayPin()
     if (!pin.configured || !pin.owner || !pin.repo) {
       throw new YichuanError('not_configured', '尚未部署替身。请到 设置 → 替身 完成部署。', {
         action: 'open_settings',
         detail: 'missing: relay'
       })
     }
-    const dispatchPat = await resolvePat(kindContext(), ['repo.dispatch'])
+    const dispatchPat = await resolvePat(kindContext(task.accountId), ['repo.dispatch'])
     if (!dispatchPat) {
       throw new YichuanError('not_configured', '尚未配置派发凭据。请到 设置 → 账号 完成配置。', {
         action: 'open_settings',
@@ -436,7 +439,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     const dispatchedAt = clock.now()
     let result
     try {
-      const api = deps.clients.github(dispatchPat)
+      const api = clients.github(dispatchPat)
       result = await api.dispatchWorkflow(pin.owner, pin.repo, {
         workflowFile: 'yic.yml',
         inputs: { task: JSON.stringify(manifest) },
@@ -475,20 +478,21 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     api: GithubApi
   }
 
-  async function runQueryContext(): Promise<RunQueryContext> {
-    const pin = deps.clients.relayPin()
+  async function runQueryContext(task: TaskRecord): Promise<RunQueryContext> {
+    const clients = deps.clientsFor?.(task.accountId) ?? deps.clients
+    const pin = clients.relayPin()
     if (!pin.configured || !pin.owner || !pin.repo) {
       throw new YichuanError('not_configured', '尚未部署替身，无法对账。请到 设置 → 替身 完成部署。', {
         action: 'open_settings'
       })
     }
-    const pat = await resolvePat(kindContext(), ['repo.dispatch'])
+    const pat = await resolvePat(kindContext(task.accountId), ['repo.dispatch'])
     if (!pat) {
       throw new YichuanError('not_configured', '尚未配置派发凭据，无法查询 run。请到 设置 → 账号 完成配置。', {
         action: 'open_settings'
       })
     }
-    return { pin: { owner: pin.owner, repo: pin.repo, branch: pin.branch }, api: deps.clients.github(pat) }
+    return { pin: { owner: pin.owner, repo: pin.repo, branch: pin.branch }, api: clients.github(pat) }
   }
 
   function claimedRunIds(taskId: string): Set<number> {
@@ -546,7 +550,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   }
 
   async function pollRun(task: TaskRecord): Promise<void> {
-    const context = await runQueryContext()
+    const context = await runQueryContext(task)
     const { run, expired } = await bindRun(task, context)
 
     if (!run) {
@@ -594,7 +598,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         await settleFailure(task.id, new YichuanError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
         return
       }
-      const reading = await readRemoteSha(kindContext(), target)
+      const reading = await readRemoteSha(kindContext(task.accountId), target)
       if (reading.ok && task.targetSha && reading.sha === task.targetSha) {
         await settle(task.id, {
           state: 'done',
@@ -642,7 +646,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         await settleFailure(task.id, new YichuanError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
         return
       }
-      const reading = await readRemoteSha(kindContext(), target)
+      const reading = await readRemoteSha(kindContext(task.accountId), target)
       if (!reading.ok) {
         // Cannot verify the remote yet; retry a few times before failing.
         const attempt = (remoteReadRetries.get(task.id) ?? 0) + 1
@@ -720,7 +724,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         await settleFailure(task.id, new YichuanError('invalid_request', '任务目标缺失。', { action: 'check_target' }))
         return
       }
-      const reading = await readRemoteSha(kindContext(), target)
+      const reading = await readRemoteSha(kindContext(task.accountId), target)
       const inference = inferUplinkFailure({
         targetSha: task.targetSha,
         base: task.base,
@@ -850,7 +854,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       return
     }
 
-    const ctx = kindContext()
+    const ctx = kindContext(task.accountId)
     let outcome: ApplyOutcome
     try {
       switch (task.kind) {
@@ -1005,7 +1009,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     // F15: a failed clone removes its placeholder directory.
     if (task.kind === 'fetch' && !task.objectId && terminalState !== 'done') {
       const current = store.get(task.id)
-      if (current) await removeClonePlaceholder(kindContext(), current)
+      if (current) await removeClonePlaceholder(kindContext(current.accountId), current)
     }
   }
 
@@ -1228,7 +1232,10 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       error: null,
       attempts: 0,
       lastCheckedAt: null,
-      applied: null
+      applied: null,
+      ...(request.accountId ? { accountId: request.accountId } : {}),
+      ...(request.batchId ? { batchId: request.batchId } : {}),
+      ...(request.batchLabel ? { batchLabel: request.batchLabel } : {})
     }
 
     await store.add(task)
@@ -1253,7 +1260,10 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       ...(options.force !== undefined ? { force: options.force } : {}),
       ...(options.refs ? { refs: options.refs } : {}),
       ...(options.destination ? { destination: options.destination } : {}),
-      ...(task.objectName ? { label: task.objectName } : {})
+      ...(task.objectName ? { label: task.objectName } : {}),
+      ...(task.accountId ? { accountId: task.accountId } : {}),
+      ...(task.batchId ? { batchId: task.batchId } : {}),
+      ...(task.batchLabel ? { batchLabel: task.batchLabel } : {})
     }
     return enqueue(request)
   }

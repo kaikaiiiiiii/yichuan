@@ -14,15 +14,23 @@
 
 .library-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px 20px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
 
+.library-head > div:first-child {
+  flex: 1 1 220px;
+  min-width: 220px;
+}
+
 .library-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
   flex: none;
@@ -91,6 +99,13 @@
 .library-sort:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
+
+.library-sort.is-active {
+  border-color: var(--green);
+  background: var(--green-weak);
+  color: var(--green);
+}
 }
 
 .library-refresh {
@@ -188,6 +203,49 @@
   height: 18px;
   padding: 0 7px;
   font-size: 10.5px;
+}
+
+.repo-folder.is-multi {
+  cursor: pointer;
+}
+
+.repo-folder.is-multi-selected {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.15), 0 8px 20px rgba(22, 163, 74, 0.1);
+}
+
+.repo-folder.is-multi .badge,
+.repo-folder.is-multi > .repo-visibility {
+  right: 42px;
+}
+
+.repo-folder.is-multi .repo-folder-name {
+  padding-right: 66px;
+}
+
+.repo-select-mark {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.repo-select-mark.is-checked {
+  border-color: var(--green);
+  background: var(--green);
+  color: #fff;
 }
 
 .repo-visibility {

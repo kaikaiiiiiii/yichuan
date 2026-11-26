@@ -35,10 +35,19 @@ export interface NotifyErrorOptions {
   taskId?: string
 }
 
+/** D81: which screen's selected cards are shown in the batch drawer. */
+export interface BatchSelection {
+  screen: 'objects' | 'github'
+  ids: string[]
+}
+
 export interface AppContextValue {
   snapshot: AppSnapshot
   view: View
   setView(view: View): void
+  /** D81: current multi-selection; empty/no selection means no batch drawer. */
+  batchSelection: BatchSelection | null
+  setBatchSelection(selection: BatchSelection | null): void
   /** Current banner error, if any (rendered by <ErrorBanner/>). */
   error: UiError | null
   /** Labels of operations currently running (service busy + local operations). */

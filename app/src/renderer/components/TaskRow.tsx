@@ -36,10 +36,11 @@ function phaseIndex(phase: TaskPhase): number {
   return index < 0 ? 0 : index
 }
 
-function stateTone(state: TaskState): 'active' | 'done' | 'failed' | 'invalid' {
+function stateTone(state: TaskState): 'active' | 'done' | 'failed' | 'invalid' | 'skipped' {
   if (state === 'done') return 'done'
   if (state === 'failed') return 'failed'
   if (state === 'invalid') return 'invalid'
+  if (state === 'skipped') return 'skipped'
   return 'active'
 }
 
@@ -52,7 +53,6 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
   const hasError = task.error !== null && (task.state === 'failed' || task.state === 'invalid')
   const errorAction = task.error && task.error.action !== 'none' ? task.error.action : null
   const canRetry = task.state === 'failed' || task.state === 'invalid' || task.state === 'done'
-
   const retry = (): void => {
     void app.run('重发任务', () => api.retryTask(task.id)).then((next) => {
       if (next) {
@@ -156,6 +156,7 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
             </span>
           ) : null}
           {tone === 'active' ? <span className="task-result task-result--muted">{TASK_STATE_LABELS[task.state]}</span> : null}
+          {tone === 'skipped' ? <span className="task-result task-result--skipped">↷ 已跳过</span> : null}
         </span>
         <span className={`task-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true">
           ›

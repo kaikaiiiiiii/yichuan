@@ -27,11 +27,11 @@ export const TASK_HISTORY_LIMIT = 999
 
 /** Terminal state in which a task counts as "history" (trimmable). */
 export function isHistoricTask(task: TaskRecord): boolean {
-  return task.state === 'done'
+  return task.state === 'done' || task.state === 'skipped'
 }
 
 export function isTerminalTask(task: Pick<TaskRecord, 'state'>): boolean {
-  return task.state === 'done' || task.state === 'failed' || task.state === 'invalid'
+  return task.state === 'done' || task.state === 'failed' || task.state === 'invalid' || task.state === 'skipped'
 }
 
 function coerceTask(value: unknown): TaskRecord | null {

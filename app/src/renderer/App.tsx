@@ -20,7 +20,9 @@ import { GithubReposScreen } from './screens/GithubReposScreen'
 import { GithubRepoDetailScreen } from './screens/GithubRepoDetailScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { TaskCenterScreen } from './screens/TaskCenterScreen'
-import { AppContext, type AppContextValue, type NotifyErrorOptions, type UiError, type View } from './state'
+import { AppContext, type AppContextValue, type BatchSelection, type NotifyErrorOptions, type UiError, type View } from './state'
+import { BatchLocalDrawer } from './components/BatchLocalDrawer'
+import { BatchRemoteDrawer } from './components/BatchRemoteDrawer'
 
 const RELOAD_DEBOUNCE_MS = 300
 const TOAST_MS = 4500
@@ -155,6 +157,7 @@ export function App() {
     [notifyError]
   )
 
+  const [batchSelection, setBatchSelection] = useState<BatchSelection | null>(null)
   const openObject = useCallback((id: string): void => {
     setView((prev) =>
       prev.kind === 'object' && prev.id === id ? { kind: 'objects' } : { kind: 'object', id }
@@ -189,6 +192,7 @@ export function App() {
   // Esc is the expected way out of a right-side property drawer.
   useEffect(() => {
     if (view.kind !== 'object' && view.kind !== 'github') return
+    if (batchSelection) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || addObjectOpen) return
       // A dialog inside the drawer owns Escape; don't close both at once.
@@ -197,7 +201,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [view.kind, addObjectOpen])
+  }, [view.kind, addObjectOpen, batchSelection])
 
   const busy = useMemo(() => {
     const set = new Set(localBusy)
@@ -211,6 +215,8 @@ export function App() {
       snapshot,
       view,
       setView,
+      batchSelection,
+      setBatchSelection,
       error,
       busy,
       run,
@@ -228,6 +234,8 @@ export function App() {
   }, [
     snapshot,
     view,
+    batchSelection,
+    setBatchSelection,
     error,
     busy,
     run,
@@ -274,6 +282,16 @@ export function App() {
       ? snapshot.github.remoteRepos?.repos.find((item) => item.fullName === view.repo) ?? null
       : null
   const hasDrawer = selectedObject !== null || selectedGithubRepo !== null
+  const batchObjects =
+    batchSelection?.screen === 'objects'
+      ? snapshot.objects.filter((object) => batchSelection.ids.includes(object.id))
+      : []
+  const batchRepos =
+    batchSelection?.screen === 'github'
+      ? (snapshot.github.remoteRepos?.repos ?? []).filter((repo) => batchSelection.ids.includes(repo.fullName))
+      : []
+  const hasBatchDrawer = batchObjects.length > 0 || batchRepos.length > 0
+  const drawerOpen = hasDrawer || hasBatchDrawer
 
   const renderFullScreen = () => {
     if (view.kind === 'task-center') return <TaskCenterScreen />
@@ -293,9 +311,10 @@ export function App() {
             <div className="main-scroll">{fullScreen}</div>
           ) : (
             <div
-              className={`workspace${hasDrawer ? ' has-drawer' : ''}`}
+              className={`workspace${drawerOpen ? ' has-drawer' : ''}`}
               onClick={(event) => {
-                if (!hasDrawer) return
+                if (!drawerOpen) return
+                if (batchSelection) return
                 const target = event.target as HTMLElement | null
                 if (!target) return
                 // Keep clicks on the drawer, cards, controls, menus and dialogs
@@ -330,6 +349,14 @@ export function App() {
                       void reload()
                     }}
                   />
+                </aside>
+              ) : batchObjects.length > 0 ? (
+                <aside className="detail-drawer batch-drawer" aria-label="批量操作">
+                  <BatchLocalDrawer objects={batchObjects} />
+                </aside>
+              ) : batchRepos.length > 0 ? (
+                <aside className="detail-drawer batch-drawer" aria-label="批量操作">
+                  <BatchRemoteDrawer repos={batchRepos} />
                 </aside>
               ) : null}
             </div>

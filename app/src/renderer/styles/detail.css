@@ -135,6 +135,30 @@
   position: relative;
 }
 
+.batch-drawer .batch-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.batch-drawer .batch-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.batch-drawer .card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.batch-drawer .card .form-row,
+.batch-drawer .card .field {
+  width: 100%;
+}
+
 .detail-drawer .screen-header {
   margin-bottom: 12px;
 }

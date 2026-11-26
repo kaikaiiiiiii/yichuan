@@ -15,6 +15,10 @@ import type {
   AddDirRequest,
   AddDirectoryRequest,
   AddRepoRequest,
+  BatchItemResult,
+  BatchOperationResult,
+  BatchPublishRequest,
+  BatchRepoTarget,
   YichuanService,
   CloneRequest,
   CredentialStatusView,
@@ -80,12 +84,13 @@ import {
   SERVICE_SCHEMA
 } from '../types'
 import type { RelayStatus } from '../protocol'
+import { isUplink } from '../protocol'
 import type { ObjectTransport, TransportMode } from '../types'
 import { YichuanError, describeErrorForLog, isYichuanError, notConfigured, toYichuanError } from '../errors'
 import { ensureDir, readJsonStrict, writeJsonAtomic } from '../util/json'
 import { createGit } from '../util/git'
 import { createArchiveTool } from '../util/archive'
-import { newObjectId } from '../util/ids'
+import { newObjectId, newTxnId } from '../util/ids'
 import { createConfigStore } from '../config/store'
 import { BUILTIN_OD_CLIENT_ID } from '../config/builtin'
 import { createSecretStore } from '../credentials/secretStore'
@@ -424,6 +429,18 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     return pat
   }
 
+  async function requirePatFor(accountId: string | undefined, item: PermissionItem, label: string): Promise<string> {
+    const manager = accountId ? patManagerFor(accountId) : patManager
+    const pat = await manager.resolve(item)
+    if (!pat) {
+      throw new YichuanError('not_configured', `尚未配置${label}。请到 设置 → 账号 完成配置。`, {
+        action: 'open_settings',
+        detail: `missing: ${item}`
+      })
+    }
+    return pat
+  }
+
   async function currentGithubUser(): Promise<{ login: string } | null> {
     const account = activeAccount()
     if (account?.user) return { login: account.user.login }
@@ -655,8 +672,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
    * The relay address is derived, never stored (D64): `<login>/yichuan-relay`,
    * where `login` is the managing account. Tasks use this to dispatch.
    */
-  function relayPin(): { owner: string | null; repo: string | null; branch: string; configured: boolean } {
-    const account = activeAccount()
+  function relayPin(accountId?: string): { owner: string | null; repo: string | null; branch: string; configured: boolean } {
+    const account = (accountId ? accountById(accountId) : null) ?? activeAccount()
     const owner = account?.user?.login ?? null
     return {
       owner,
@@ -666,15 +683,19 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
   }
 
-  function engineDeps(): TaskEngineDeps {
-    const clients: EngineClients = {
+  function clientsForAccount(accountId?: string): EngineClients {
+    return {
       github: (pat) => githubAnonymous(pat),
       graph: () => graphClient(),
       odAccessToken: () => getAccessToken(),
-      relayPin,
-      yicKey: () => relayKey(),
+      relayPin: () => relayPin(accountId),
+      yicKey: () => relayKey(accountId),
       templateLoader
     }
+  }
+
+  function engineDeps(): TaskEngineDeps {
+    const clients = clientsForAccount(activeAccount()?.id)
     return {
       paths,
       clock,
@@ -685,10 +706,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       configStore,
       secretStore,
       patManager,
+      clients,
+      clientsFor: (accountId?: string) => clientsForAccount(accountId ?? activeAccount()?.id),
+      patManagerForAccount: (accountId?: string) =>
+        accountId ? patManagerFor(accountId) : patManager,
       index,
       taskStore,
       emit,
-      clients,
       getActiveTaskIds: (objectId: string) =>
         (engine ? engine.list() : taskStore.list())
           .filter((task) => task.objectId === objectId && !isTerminalState(task.state))
@@ -1366,6 +1390,83 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
   }
 
+  // --- D81 batch helpers ---------------------------------------------------
+
+  function newBatchId(): string {
+    return `batch_${newTxnId(clock.now())}`
+  }
+
+  async function recordSkippedTask(input: {
+    batchId: string
+    batchLabel: string
+    kind: TaskRecord['kind']
+    objectId?: string | null
+    objectName: string
+    reason: string
+    target?: TaskRecord['target']
+    accountId?: string
+  }): Promise<TaskRecord> {
+    const now = clock.now()
+    const task: TaskRecord = {
+      id: newTxnId(now),
+      kind: input.kind,
+      transport: 'relay',
+      direction: isUplink(input.kind) ? 'uplink' : 'downlink',
+      objectId: input.objectId ?? null,
+      objectName: input.objectName,
+      target: input.target ?? null,
+      base: null,
+      targetSha: null,
+      state: 'skipped',
+      phase: 'cleanup',
+      createdAt: now,
+      updatedAt: now,
+      dispatchedAt: null,
+      finishedAt: now,
+      runId: null,
+      runUrl: null,
+      runStatus: null,
+      runConclusion: null,
+      package: null,
+      od: { in: null, out: null },
+      options: {},
+      author: null,
+      progress: { note: `跳过：${input.reason}` },
+      error: null,
+      attempts: 0,
+      lastCheckedAt: null,
+      applied: null,
+      batchId: input.batchId,
+      batchLabel: input.batchLabel,
+      ...(input.accountId ? { accountId: input.accountId } : {})
+    }
+    try {
+      await taskStore.add(task)
+      emit({ type: 'task-updated', task })
+      emit({ type: 'snapshot-changed', reason: 'batch-skipped' })
+    } catch (error) {
+      logger.warn('service', '记录跳过项失败', { error: describeErrorForLog(error) })
+    }
+    return task
+  }
+
+  function batchQueued(key: string, name: string, tasks: TaskRecord[]): BatchItemResult {
+    return { key, name, state: 'queued', taskIds: tasks.map((task) => task.id) }
+  }
+
+  function batchSkipped(key: string, name: string, reason: string): BatchItemResult {
+    return { key, name, state: 'skipped', taskIds: [], reason }
+  }
+
+  function batchFailed(key: string, name: string, reason: string): BatchItemResult {
+    return { key, name, state: 'failed', taskIds: [], reason }
+  }
+
+  function reasonOf(error: unknown): string {
+    if (isYichuanError(error)) return error.message
+    return error instanceof Error ? error.message : String(error)
+  }
+
   // --- The service object --------------------------------------------------
 
   /** D76: 30s cache of remote branch lists for the pull dialog. */
@@ -1859,6 +1960,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (object.kind !== 'dir') {
         throw new YichuanError('invalid_request', '只有普通目录需要配置发布目标。', { action: 'none' })
       }
+      const accountId = request.accountId ?? activeAccount()?.id
       const requestedRemote = request.remote?.trim() ?? ''
       const fallbackUrl = !requestedRemote && request.owner && request.repo
         ? canonicalGitUrl(request.owner, request.repo)
@@ -1880,7 +1982,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         })
       }
 
-      const pushPat = await requirePat('repo.push', '发布目录')
+      const pushPat = await requirePatFor(accountId, 'repo.push', '发布目录')
       const reuseExistingTarget =
         Boolean(object.target) && !requestedRemote && !request.owner && !request.repo && !request.ref
       if (!reuseExistingTarget) {
@@ -1899,7 +2001,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
               detail: `${owner}/${repo}`
             })
           }
-          const createPat = await requirePat('repo.create', '创建发布目标仓库')
+          const createPat = await requirePatFor(accountId, 'repo.create', '创建发布目标仓库')
           const createClient = githubAnonymous(createPat)
           const me = await createClient.getAuthenticatedUser()
           if (me.login.toLowerCase() !== owner.toLowerCase()) {
@@ -1937,7 +2039,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         // Publish directories have no local git history to push directly; the
         // relay builds the commit. The transport preference only applies to
         // repo objects.
-        transport: 'relay'
+        transport: 'relay',
+        ...(accountId ? { accountId } : {}),
+        ...(request.batchId ? { batchId: request.batchId } : {}),
+        ...(request.batchLabel ? { batchLabel: request.batchLabel } : {})
       })
       emit({ type: 'snapshot-changed', reason: 'directory-publish' })
       return { task, object: updated }
@@ -2097,6 +2202,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
           transport: object.kind === 'repo' ? effectiveTransport(object, object.target?.url) : 'relay'
         }
       }
+      const accountId = next.accountId ?? activeAccount()?.id
+      if (accountId) next = { ...next, accountId }
       const task = await requireEngine().enqueue(next)
       emit({ type: 'snapshot-changed', reason: 'task-created' })
       return task
@@ -2134,6 +2241,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       repo: string
       ref: string
       destination: string
+      accountId?: string
+      batchId?: string
+      batchLabel?: string
     }): Promise<ObjectRecord> {
       const destination = path.resolve(request.destination)
       const stat = await fs.stat(destination).catch(() => null)
@@ -2152,7 +2262,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         kind: 'export',
         target: { url, ref },
         destination,
-        label: `${request.owner}/${request.repo}`
+        label: `${request.owner}/${request.repo}`,
+        ...(request.accountId ?? activeAccount()?.id
+          ? { accountId: request.accountId ?? activeAccount()?.id }
+          : {}),
+        ...(request.batchId ? { batchId: request.batchId, batchLabel: request.batchLabel ?? '批量下载' } : {})
       })
       const settled = await requireEngine().waitFor(task.id, 10 * 60_000)
       if (settled.state !== 'done') {
@@ -2163,6 +2277,12 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         )
       }
       const now = clock.now()
+      // D18/D78: a files-only pull is a publish directory and owns its target
+      // in `.yic/publish`, not only in the APP index.
+      await writePublishFile(destination, {
+        remote: url,
+        branch: ref.replace(/^refs\/heads\//u, '')
+      })
       const record: ObjectRecord = {
         id: newObjectId(now),
         kind: 'dir',
@@ -2207,6 +2327,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         target: { url: parsed.url, ref: request.ref ?? '' },
         destination: request.destination,
         label: `${parsed.owner}/${parsed.repo}`,
+        ...(request.accountId ?? activeAccount()?.id
+          ? { accountId: request.accountId ?? activeAccount()?.id }
+          : {}),
+        ...(request.batchId ? { batchId: request.batchId, batchLabel: request.batchLabel ?? '批量克隆' } : {}),
         ...(refs.length > 1 ? { refs } : {})
       })
       emit({ type: 'snapshot-changed', reason: 'clone-created' })
@@ -2236,7 +2360,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       emit({ type: 'snapshot-changed', reason: 'refresh' })
     },
 
-    async syncObject(id: string, options?: { all?: boolean; refs?: string[] }) {
+    async syncObject(id: string, options?: { all?: boolean; refs?: string[]; batchId?: string; batchLabel?: string }) {
       const object = await refreshObjectById(id)
       if (object.kind !== 'repo') {
         const stat = await fs.stat(object.path).catch(() => null)
@@ -2295,6 +2419,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
       const engineRef = requireEngine()
       const tasks: TaskRecord[] = []
+      const syncAccountId = activeAccount()?.id
 
       for (const branch of branches) {
         const route = await resolveBranchRoute(object, branch.name)
@@ -2313,10 +2438,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             continue
           }
           tasks.push(
-            await engineRef.enqueue({ kind: 'fetch', objectId: object.id, transport: 'git' })
+            await engineRef.enqueue({ kind: 'fetch', objectId: object.id, transport: 'git', ...(syncAccountId ? { accountId: syncAccountId } : {}), ...(options?.batchId ? { batchId: options.batchId, batchLabel: options.batchLabel ?? '批量同步' } : {}) })
           )
           tasks.push(
-            await engineRef.enqueue({ kind: 'push', objectId: object.id, transport: 'git' })
+            await engineRef.enqueue({ kind: 'push', objectId: object.id, transport: 'git', ...(syncAccountId ? { accountId: syncAccountId } : {}), ...(options?.batchId ? { batchId: options.batchId, batchLabel: options.batchLabel ?? '批量同步' } : {}) })
           )
           continue
         }
@@ -2331,7 +2456,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
               target,
               ref: remoteRef,
               mergeInto: branch.name,
-              transport: effectiveTransport(object, route.remoteUrl)
+              transport: effectiveTransport(object, route.remoteUrl),
+              ...(syncAccountId ? { accountId: syncAccountId } : {}),
+              ...(options?.batchId ? { batchId: options.batchId, batchLabel: options.batchLabel ?? '批量同步' } : {})
             })
           )
         }
@@ -2343,7 +2470,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
               target,
               ref: remoteRef,
               localRef: branch.ref,
-              transport: effectiveTransport(object, route.remoteUrl)
+              transport: effectiveTransport(object, route.remoteUrl),
+              ...(syncAccountId ? { accountId: syncAccountId } : {}),
+              ...(options?.batchId ? { batchId: options.batchId, batchLabel: options.batchLabel ?? '批量同步' } : {})
             })
           )
         }
@@ -2351,6 +2480,317 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
       emit({ type: 'snapshot-changed', reason: 'sync' })
       return tasks
+    },
+
+    async batchSyncObjects(ids: string[], all: boolean): Promise<BatchOperationResult> {
+      const batchId = newBatchId()
+      const batchLabel = all ? '批量同步所有分支' : '批量同步当前分支'
+      const items: BatchItemResult[] = []
+      for (const id of [...new Set(ids)]) {
+        const object = index.get(id)
+        if (!object) {
+          items.push(batchSkipped(id, id, '对象不存在或已被移除'))
+          continue
+        }
+        if (object.kind !== 'repo') {
+          const reason = '不是 git 仓库，无法同步'
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'push',
+            objectId: null,
+            objectName: object.name,
+            reason,
+            accountId: activeAccount()?.id
+          })
+          items.push(batchSkipped(id, object.name, reason))
+          continue
+        }
+        const active = taskStore.list().some(
+          (task) => task.objectId === id && !isTerminalState(task.state)
+        )
+        if (active) {
+          const reason = '已有进行中的任务'
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'push',
+            objectId: null,
+            objectName: object.name,
+            reason,
+            accountId: activeAccount()?.id
+          })
+          items.push(batchSkipped(id, object.name, reason))
+          continue
+        }
+        try {
+          const tasks = await service.syncObject(id, { all, batchId, batchLabel })
+          if (tasks.length === 0) {
+            const reason = '没有需要同步的分支或已一致'
+            await recordSkippedTask({
+              batchId,
+              batchLabel,
+              kind: 'push',
+              objectId: null,
+              objectName: object.name,
+              reason,
+              accountId: activeAccount()?.id
+            })
+            items.push(batchSkipped(id, object.name, reason))
+          } else {
+            items.push(batchQueued(id, object.name, tasks))
+          }
+        } catch (error) {
+          const reason = reasonOf(error)
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'push',
+            objectId: null,
+            objectName: object.name,
+            reason,
+            accountId: activeAccount()?.id
+          })
+          items.push(batchSkipped(id, object.name, reason))
+        }
+      }
+      emit({ type: 'snapshot-changed', reason: 'batch-sync' })
+      return { batchId, items }
+    },
+
+    async batchPublishObjects(ids: string[], request: BatchPublishRequest): Promise<BatchOperationResult> {
+      const batchId = newBatchId()
+      const batchLabel = '批量发布'
+      const account = accountById(request.accountId)
+      const login = account?.user?.login ?? null
+      const branch = fullRef(request.branch)
+      const items: BatchItemResult[] = []
+      const objects = [...new Set(ids)]
+        .map((id) => index.get(id))
+        .filter((object): object is ObjectRecord => Boolean(object))
+      const plainNameCounts = new Map<string, number>()
+      for (const object of objects) {
+        if (object.kind === 'dir' && !object.target) {
+          plainNameCounts.set(object.name, (plainNameCounts.get(object.name) ?? 0) + 1)
+        }
+      }
+      let pushPat: string | null = null
+      let preflightError: string | null = null
+      if (!login) preflightError = '所选 GitHub 账号尚未验证用户名'
+      else if (!branch) preflightError = '远程分支名称无效'
+      if (!preflightError) {
+        try {
+          pushPat = await requirePatFor(request.accountId, 'repo.push', '发布目录')
+        } catch (error) {
+          preflightError = reasonOf(error)
+        }
+      }
+      for (const id of [...new Set(ids)]) {
+        const object = index.get(id)
+        if (!object) {
+          items.push(batchSkipped(id, id, '对象不存在或已被移除'))
+          continue
+        }
+        if (object.kind !== 'dir') {
+          const reason = '只有普通目录可以发布'
+          await recordSkippedTask({ batchId, batchLabel, kind: 'snapshot', objectName: object.name, reason, accountId: request.accountId })
+          items.push(batchSkipped(id, object.name, reason))
+          continue
+        }
+        if (preflightError || !login || !branch || !pushPat) {
+          const reason = preflightError ?? '无法确定发布目标'
+          await recordSkippedTask({ batchId, batchLabel, kind: 'snapshot', objectName: object.name, reason, accountId: request.accountId })
+          items.push(batchSkipped(id, object.name, reason))
+          continue
+        }
+        if (taskStore.list().some((task) => task.objectId === id && !isTerminalState(task.state))) {
+          const reason = '已有进行中的任务'
+          await recordSkippedTask({ batchId, batchLabel, kind: 'snapshot', objectName: object.name, reason, accountId: request.accountId })
+          items.push(batchSkipped(id, object.name, reason))
+          continue
+        }
+        const target = object.target
+        try {
+          if (target) {
+            const result = await service.publishDirectory(id, {
+              mode: 'overlay',
+              accountId: request.accountId,
+              batchId,
+              batchLabel
+            })
+            items.push(batchQueued(id, object.name, [result.task]))
+            continue
+          }
+          if ((plainNameCounts.get(object.name) ?? 0) > 1) {
+            const reason = `多个所选目录同名，目标仓库 ${login}/${object.name} 冲突`
+            await recordSkippedTask({
+              batchId,
+              batchLabel,
+              kind: 'snapshot',
+              objectName: object.name,
+              reason,
+              target: { owner: login, repo: object.name, url: canonicalGitUrl(login, object.name), ref: branch },
+              accountId: request.accountId
+            })
+            items.push(batchSkipped(id, object.name, reason))
+            continue
+          }
+          const url = canonicalGitUrl(login, object.name)
+          let exists = false
+          try {
+            await githubAnonymous(pushPat).getRepo(login, object.name)
+            exists = true
+          } catch (error) {
+            if (!(isYichuanError(error) && error.errorClass === 'target_not_found')) throw error
+          }
+          if (exists) {
+            const reason = `远端 ${login}/${object.name} 已存在`
+            await recordSkippedTask({
+              batchId,
+              batchLabel,
+              kind: 'snapshot',
+              objectName: object.name,
+              reason,
+              target: { owner: login, repo: object.name, url, ref: branch },
+              accountId: request.accountId
+            })
+            items.push(batchSkipped(id, object.name, reason))
+            continue
+          }
+          const result = await service.publishDirectory(id, {
+            remote: url,
+            ref: branch,
+            accountId: request.accountId,
+            createIfMissing: true,
+            mode: 'mirror',
+            batchId,
+            batchLabel
+          })
+          items.push(batchQueued(id, object.name, [result.task]))
+        } catch (error) {
+          const reason = reasonOf(error)
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'snapshot',
+            objectName: object.name,
+            reason,
+            ...(target ? { target } : {}),
+            accountId: request.accountId
+          })
+          items.push(batchSkipped(id, object.name, reason))
+        }
+      }
+      emit({ type: 'snapshot-changed', reason: 'batch-publish' })
+      return { batchId, items }
+    },
+
+    async batchCloneRepos(repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult> {
+      const batchId = newBatchId()
+      const batchLabel = '批量克隆'
+      const root = path.resolve(destinationRoot)
+      await fs.mkdir(root, { recursive: true })
+      const items: BatchItemResult[] = []
+      const accountId = activeAccount()?.id
+      for (const repo of repos) {
+        const key = `${repo.owner}/${repo.name}`
+        const destination = path.join(root, repo.name)
+        const ref = fullRef(repo.defaultBranch ?? 'main') ?? 'refs/heads/main'
+        const url = canonicalGitUrl(repo.owner, repo.name)
+        if ((await fs.stat(destination).catch(() => null)) !== null) {
+          const reason = '本地已有同名目录'
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'fetch',
+            objectName: repo.name,
+            reason,
+            target: { owner: repo.owner, repo: repo.name, url, ref },
+            accountId
+          })
+          items.push(batchSkipped(key, repo.name, reason))
+          continue
+        }
+        try {
+          const task = await service.cloneRemote({
+            url,
+            destination,
+            ref,
+            ...(accountId ? { accountId } : {}),
+            batchId,
+            batchLabel
+          })
+          items.push(batchQueued(key, repo.name, [task]))
+        } catch (error) {
+          const reason = reasonOf(error)
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'fetch',
+            objectName: repo.name,
+            reason,
+            target: { owner: repo.owner, repo: repo.name, url, ref },
+            accountId
+          })
+          items.push(batchSkipped(key, repo.name, reason))
+        }
+      }
+      emit({ type: 'snapshot-changed', reason: 'batch-clone' })
+      return { batchId, items }
+    },
+
+    async batchDownloadRepos(repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult> {
+      const batchId = newBatchId()
+      const batchLabel = '批量下载文件'
+      const root = path.resolve(destinationRoot)
+      await fs.mkdir(root, { recursive: true })
+      const items: BatchItemResult[] = []
+      const accountId = activeAccount()?.id
+      for (const repo of repos) {
+        const key = `${repo.owner}/${repo.name}`
+        const destination = path.join(root, repo.name)
+        const ref = fullRef(repo.defaultBranch ?? 'main') ?? 'refs/heads/main'
+        const url = canonicalGitUrl(repo.owner, repo.name)
+        if ((await fs.stat(destination).catch(() => null)) !== null) {
+          const reason = '本地已有同名目录'
+          await recordSkippedTask({
+            batchId,
+            batchLabel,
+            kind: 'export',
+            objectName: repo.name,
+            reason,
+            target: { owner: repo.owner, repo: repo.name, url, ref },
+            accountId
+          })
+          items.push(batchSkipped(key, repo.name, reason))
+          continue
+        }
+        try {
+          await service.pullFilesToLocal({
+            owner: repo.owner,
+            repo: repo.name,
+            ref,
+            destination,
+            ...(accountId ? { accountId } : {}),
+            batchId,
+            batchLabel
+          })
+          const task = taskStore
+            .list()
+            .filter((entry) => entry.batchId === batchId && entry.kind === 'export' && entry.objectName === `${repo.owner}/${repo.name}`)
+            .sort((a, b) => b.createdAt - a.createdAt)[0]
+          items.push(batchQueued(key, repo.name, task ? [task] : []))
+        } catch (error) {
+          const reason = reasonOf(error)
+          const task = taskStore
+            .list()
+            .filter((entry) => entry.batchId === batchId && entry.kind === 'export' && entry.objectName === `${repo.owner}/${repo.name}`)
+            .sort((a, b) => b.createdAt - a.createdAt)[0]
+          items.push({ ...batchFailed(key, repo.name, reason), taskIds: task ? [task.id] : [] })
+        }
+      }
+      emit({ type: 'snapshot-changed', reason: 'batch-download' })
+      return { batchId, items }
     },
 
     // --- remote management -------------------------------------------------

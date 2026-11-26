@@ -16,7 +16,7 @@ export const RUN_LOOKUP_GRACE_MS = 180_000
 export const RUN_MATCH_WINDOW_MS = 60_000
 
 export function isTerminalState(state: TaskState): boolean {
-  return state === 'done' || state === 'failed' || state === 'invalid'
+  return state === 'done' || state === 'failed' || state === 'invalid' || state === 'skipped'
 }
 
 export function isRunInFlight(status: RunStatus | string | null | undefined): boolean {

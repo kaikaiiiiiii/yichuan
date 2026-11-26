@@ -178,6 +178,7 @@ export function taskResultLabel(task: TaskRecord, now: number = Date.now()): str
   if (task.state === 'failed' || task.state === 'invalid') {
     return `✗ ${task.error ? ERROR_CLASS_LABELS[task.error.class] : '失败'}`
   }
+  if (task.state === 'skipped') return '↷ 跳过'
   return ''
 }
 

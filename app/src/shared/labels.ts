@@ -36,7 +36,8 @@ export const TASK_STATE_LABELS: Record<TaskState, string> = {
   applying: '应用中',
   done: '已完成',
   failed: '失败',
-  invalid: '已失效'
+  invalid: '已失效',
+  skipped: '已跳过'
 }
 
 /** GUI.md §0: every long operation shows a phase, not a spinner. */

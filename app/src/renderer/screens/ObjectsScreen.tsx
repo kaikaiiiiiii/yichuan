@@ -17,6 +17,7 @@ import { ObjectIcon } from '../components/ObjectIcon'
 import { ScanDialog } from '../components/ScanDialog'
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
 import { PublishDialog } from '../components/PublishDialog'
+import { useMultiSelect } from '../useMultiSelect'
 
 function SortIcon({ byName }: { byName: boolean }) {
   return (
@@ -32,6 +33,7 @@ export function ObjectsScreen() {
   const [scanOpen, setScanOpen] = useState(false)
   const sectionRef = useRef<HTMLElement | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; object: ObjectView } | null>(null)
+  const [multiMenu, setMultiMenu] = useState<{ x: number; y: number } | null>(null)
   const [publishTarget, setPublishTarget] = useState<ObjectView | null>(null)
   const [labels, setLabels] = useState<{ fileManagerLabel: string; terminalLabel: string } | null>(null)
 
@@ -136,6 +138,9 @@ export function ObjectsScreen() {
     })
     return filtered
   }, [snapshot.objects, search, sort])
+
+  const visibleIds = useMemo(() => objects.map((object) => object.id), [objects])
+  const multi = useMultiSelect('objects', visibleIds)
 
   // --- Drag & drop from the OS (D72) ---------------------------------------
   const [dropCount, setDropCount] = useState(0)
@@ -295,6 +300,21 @@ export function ObjectsScreen() {
           </p>
         </div>
         <div className="library-tools">
+          <button
+            type="button"
+            className={`library-sort${multi.active ? ' is-active' : ''}`}
+            title={multi.active ? '退出多选并清空选择' : '开启多选，可批量同步或发布'}
+            onClick={() => {
+              if (multi.active) {
+                multi.exit()
+                return
+              }
+              app.setView({ kind: 'objects' })
+              multi.enter()
+            }}
+          >
+            {multi.active ? `退出多选${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '开启多选'}
+          </button>
           <label className="library-search">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
               <circle cx="7" cy="7" r="4.3" />
@@ -334,10 +354,22 @@ export function ObjectsScreen() {
             <RepoFolder
               key={object.id}
               object={object}
-              selected={object.id === selectedId}
-              onClick={() => app.openObject(object.id)}
+              selected={!multi.active && object.id === selectedId}
+              multiMode={multi.active}
+              multiSelected={multi.isSelected(object.id)}
+              onClick={(event) => {
+                if (multi.active) {
+                  multi.toggle(object.id, event)
+                  return
+                }
+                app.openObject(object.id)
+              }}
               onContextMenu={(event) => {
                 event.preventDefault()
+                if (multi.active) {
+                  setMultiMenu({ x: event.clientX, y: event.clientY })
+                  return
+                }
                 setMenu({ x: event.clientX, y: event.clientY, object })
               }}
             />
@@ -351,6 +383,18 @@ export function ObjectsScreen() {
           <span aria-hidden="true">＋</span> 添加目录
         </button>
       </div>
+      {multiMenu ? (
+        <ContextMenu
+          x={multiMenu.x}
+          y={multiMenu.y}
+          host={sectionRef.current}
+          items={[
+            { icon: '✓', label: '全选', onSelect: multi.selectAll },
+            { icon: '—', label: '全不选', onSelect: multi.deselectAll }
+          ]}
+          onClose={() => setMultiMenu(null)}
+        />
+      ) : null}
       {menu ? (
         <ContextMenu
           x={menu.x}
@@ -372,12 +416,16 @@ export function ObjectsScreen() {
 function RepoFolder({
   object,
   selected,
+  multiMode,
+  multiSelected,
   onClick,
   onContextMenu
 }: {
   object: ObjectView
   selected: boolean
-  onClick: () => void
+  multiMode: boolean
+  multiSelected: boolean
+  onClick: (event: React.MouseEvent) => void
   onContextMenu: (event: React.MouseEvent) => void
 }) {
   const app = useApp()
@@ -414,12 +462,17 @@ function RepoFolder({
   return (
     <button
       type="button"
-      className={`repo-folder repo-folder--${object.kind}${selected ? ' is-selected' : ''}`}
+      className={`repo-folder repo-folder--${object.kind}${selected ? ' is-selected' : ''}${multiMode ? ' is-multi' : ''}${multiSelected ? ' is-multi-selected' : ''}`}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      aria-pressed={selected}
+      aria-pressed={multiMode ? multiSelected : selected}
       title={object.path}
     >
+      {multiMode ? (
+        <span className={`repo-select-mark${multiSelected ? ' is-checked' : ''}`} aria-hidden="true">
+          {multiSelected ? '✓' : ''}
+        </span>
+      ) : null}
       <Badge
         tone={isPlainDirectory || isPublishDirectory ? 'neutral' : object.badge}
         title={isPlainDirectory || isPublishDirectory ? undefined : badgeTitle(object)}

@@ -123,7 +123,7 @@ export function ensureYichuanError(error: unknown, fallback: ErrorClass = 'inter
 export async function resolvePat(ctx: KindContext, items: PermissionItem[]): Promise<string | null> {
   for (const item of items) {
     try {
-      const pat = await ctx.deps.patManager.resolve(item)
+      const pat = await (ctx.patManager ?? ctx.deps.patManager).resolve(item)
       if (pat) return pat
     } catch (error) {
       ctx.logger.debug('engine', `凭据解析失败：${item}`, { error: ensureYichuanError(error).message })
@@ -134,7 +134,7 @@ export async function resolvePat(ctx: KindContext, items: PermissionItem[]): Pro
 
 /** Seal a string with the permanent relay key (D14/D4). */
 export async function sealWithRelayKey(ctx: KindContext, plaintext: string): Promise<string> {
-  const key = await ctx.deps.clients.yicKey()
+  const key = await (ctx.clients ?? ctx.deps.clients).yicKey()
   return sealString(key, plaintext)
 }
 
@@ -178,7 +178,7 @@ export async function readRemoteSha(
   let apiError: unknown = null
   try {
     const pat = await resolvePat(ctx, ['github.read', 'repo.pull'])
-    const api = ctx.deps.clients.github(pat)
+    const api = (ctx.clients ?? ctx.deps.clients).github(pat)
     const sha = await api.getRef(target.owner, target.repo, target.ref)
     return { ok: true, sha, error: null }
   } catch (error) {
@@ -248,7 +248,7 @@ export function buildManifest(ctx: KindContext, input: ManifestInput): TaskManif
 
 /** Attach the sealed OneDrive access token to a manifest (D13/P5). */
 export async function attachOdToken(ctx: KindContext, manifest: TaskManifest): Promise<TaskManifest> {
-  const accessToken = await ctx.deps.clients.odAccessToken()
+  const accessToken = await (ctx.clients ?? ctx.deps.clients).odAccessToken()
   manifest.od = { ...manifest.od, token: await sealWithRelayKey(ctx, accessToken) }
   return manifest
 }
@@ -348,7 +348,7 @@ export async function resolveDefaultBranch(
 ): Promise<string> {
   try {
     const pat = await resolvePat(ctx, ['github.read', 'repo.pull'])
-    const api = ctx.deps.clients.github(pat)
+    const api = (ctx.clients ?? ctx.deps.clients).github(pat)
     const repo = await api.getRepo(target.owner, target.repo)
     if (repo.defaultBranch) return `refs/heads/${repo.defaultBranch}`
   } catch (error) {

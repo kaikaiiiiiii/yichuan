@@ -151,6 +151,19 @@ export interface IpcMethodMap {
   listRemoteBranches: { params: [owner: string, repo: string]; result: RemoteBranchView[] }
   refreshRemoteRepos: { params: []; result: import('../core/types').GithubRepoCache }
   addRemoteRepo: { params: [owner: string, repo: string, localPath?: string]; result: ObjectRecord }
+  batchSyncObjects: { params: [ids: string[], all: boolean]; result: import('../core/api').BatchOperationResult }
+  batchPublishObjects: {
+    params: [ids: string[], request: import('../core/api').BatchPublishRequest]
+    result: import('../core/api').BatchOperationResult
+  }
+  batchCloneRepos: {
+    params: [repos: import('../core/api').BatchRepoTarget[], destinationRoot: string]
+    result: import('../core/api').BatchOperationResult
+  }
+  batchDownloadRepos: {
+    params: [repos: import('../core/api').BatchRepoTarget[], destinationRoot: string]
+    result: import('../core/api').BatchOperationResult
+  }
   removeObject: { params: [id: string]; result: void }
   scanWorkspace: { params: []; result: ScanCandidate[] }
   setWorkspace: { params: [root: string | null]; result: void }
@@ -216,6 +229,10 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'listRemoteBranches',
   'refreshRemoteRepos',
   'addRemoteRepo',
+  'batchSyncObjects',
+  'batchPublishObjects',
+  'batchCloneRepos',
+  'batchDownloadRepos',
   'removeObject',
   'scanWorkspace',
   'setWorkspace',

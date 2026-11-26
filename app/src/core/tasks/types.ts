@@ -79,6 +79,10 @@ export interface TaskEngineDeps {
   /** Push engine events to the service's event bus. */
   emit(event: ServiceEvent): void
   clients: EngineClients
+  /** D81: per-task account resolver; defaults to the active account. */
+  clientsFor?(accountId: string | undefined): EngineClients
+  /** D81: per-task PAT manager; defaults to the active account. */
+  patManagerForAccount?(accountId: string | undefined): PatManager
   /** Non-terminal task ids of one object (for the `syncing` badge). */
   getActiveTaskIds?(objectId: string): string[]
   /** Called once per task when it reaches a terminal state. */
@@ -121,6 +125,10 @@ export interface KindContext {
   clock: Clock
   logger: Logger
   appVersion: string
+  /** Resolved for the task's account; falls back to the active account. */
+  clients?: EngineClients
+  patManager?: PatManager
+  accountId?: string
 }
 
 /** An outcome that ends a task without ever dispatching a run (D55 precheck). */

@@ -61,6 +61,14 @@
   background: linear-gradient(90deg, rgba(192, 40, 28, 0.035), transparent 40%);
 }
 
+.task-row--skipped {
+  background: linear-gradient(90deg, rgba(107, 114, 128, 0.045), transparent 40%);
+}
+
+.task-result--skipped {
+  color: var(--text-3);
+}
+
 .task-row-main {
   display: grid;
   grid-template-columns: 104px 96px minmax(110px, 1.25fr) minmax(158px, 1.15fr) 138px 14px;

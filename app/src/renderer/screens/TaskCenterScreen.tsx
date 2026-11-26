@@ -27,7 +27,8 @@ export function TaskCenterScreen() {
     return {
       active: sorted.filter(isActiveTask),
       done: sorted.filter((task) => task.state === 'done'),
-      failed: sorted.filter(isFailed)
+      failed: sorted.filter(isFailed),
+      skipped: sorted.filter((task) => task.state === 'skipped')
     }
   }, [tasks])
 
@@ -82,6 +83,13 @@ export function TaskCenterScreen() {
             tasks={groups.failed}
             now={now}
             emptyText="没有需要处理的失败任务。"
+          />
+          <TaskGroup
+            title="已跳过"
+            count={groups.skipped.length}
+            tasks={groups.skipped}
+            now={now}
+            emptyText="没有被跳过的批量项。"
           />
         </div>
       )}

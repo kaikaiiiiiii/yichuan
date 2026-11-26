@@ -75,11 +75,43 @@ export interface PublishDirectoryRequest {
   createIfMissing?: boolean
   /** Only used when a new repository is created; defaults to private. */
   visibility?: 'public' | 'private'
+  /** D81: account that owns the target repository / supplies credentials. */
+  accountId?: string
+  /** D81: batch grouping metadata, carried into the snapshot task. */
+  batchId?: string
+  batchLabel?: string
 }
 
 export interface PublishDirectoryResult {
   task: TaskRecord
   object: ObjectRecord
+}
+
+/** D81: one item of a multi-select batch operation. */
+export interface BatchItemResult {
+  /** Stable object id or `owner/repo` key used by the UI. */
+  key: string
+  name: string
+  state: 'queued' | 'skipped' | 'failed'
+  taskIds: string[]
+  reason?: string
+}
+
+export interface BatchOperationResult {
+  batchId: string
+  items: BatchItemResult[]
+}
+
+export interface BatchRepoTarget {
+  owner: string
+  name: string
+  defaultBranch?: string | null
+}
+
+export interface BatchPublishRequest {
+  accountId: string
+  /** Remote branch name (short form). */
+  branch: string
 }
 
 export interface AddDirRequest {
@@ -102,6 +134,10 @@ export interface CloneRequest {
   refs?: string[]
   /** D76: files-only pull into a new publish directory. */
   filesOnly?: boolean
+  /** D81: batch metadata / account override. */
+  accountId?: string
+  batchId?: string
+  batchLabel?: string
 }
 
 /** One branch of a GitHub repo, for the "查看远程所有分支" panel. */
@@ -234,6 +270,9 @@ export interface YichuanService {
     repo: string
     ref: string
     destination: string
+    accountId?: string
+    batchId?: string
+    batchLabel?: string
   }): Promise<ObjectRecord>
   /** Branches of a GitHub repo (read through the active account's PAT). */
   listRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]>
@@ -243,7 +282,15 @@ export interface YichuanService {
   /** Reconcile every unfinished task now (startup / manual refresh). */
   refresh(): Promise<void>
   /** F22: probe, then fetch+pull, then push, ref by ref (D40/D47/D55). */
-  syncObject(id: string, options?: { all?: boolean; refs?: string[] }): Promise<TaskRecord[]>
+  syncObject(id: string, options?: { all?: boolean; refs?: string[]; batchId?: string; batchLabel?: string }): Promise<TaskRecord[]>
+  /** D81: batch sync selected local repos (current or all mapped branches). */
+  batchSyncObjects(ids: string[], all: boolean): Promise<BatchOperationResult>
+  /** D81: batch publish selected local dirs to `<account>/<dirname>/<branch>`. */
+  batchPublishObjects(ids: string[], request: BatchPublishRequest): Promise<BatchOperationResult>
+  /** D81: batch git clone selected remote repos under a destination root. */
+  batchCloneRepos(repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult>
+  /** D81: batch export selected remote branch files as publish directories. */
+  batchDownloadRepos(repos: BatchRepoTarget[], destinationRoot: string): Promise<BatchOperationResult>
 
   // --- remote management (F31/F32) --------------------------------------
   deleteRemoteRepo(owner: string, repo: string): Promise<void>

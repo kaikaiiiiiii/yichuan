@@ -16,6 +16,7 @@ import { ObjectIcon } from '../components/ObjectIcon'
 import { ContextMenu } from '../components/ContextMenu'
 import { CloneRepoDialog } from '../components/CloneRepoDialog'
 import { RemoteBranchesDialog } from '../components/RemoteBranchesDialog'
+import { useMultiSelect } from '../useMultiSelect'
 
 function RefreshIcon({ spinning }: { spinning: boolean }) {
   return (
@@ -74,6 +75,9 @@ export function GithubReposScreen() {
     return filtered
   }, [cache, search])
 
+  const visibleIds = useMemo(() => repos.map((repo) => repo.fullName), [repos])
+  const multi = useMultiSelect('github', visibleIds)
+
   const refresh = (): void => {
     void app.run('刷新 GitHub 仓库', () => api.refreshRemoteRepos()).then((next) => {
       if (!next) return
@@ -84,6 +88,7 @@ export function GithubReposScreen() {
 
   const sectionRef = useRef<HTMLElement | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; repo: GithubRepo } | null>(null)
+  const [multiMenu, setMultiMenu] = useState<{ x: number; y: number } | null>(null)
   const [cloneTarget, setCloneTarget] = useState<GithubRepo | null>(null)
   const [branchesTarget, setBranchesTarget] = useState<GithubRepo | null>(null)
 
@@ -100,6 +105,21 @@ export function GithubReposScreen() {
           </p>
         </div>
         <div className="library-tools">
+          <button
+            type="button"
+            className={`library-sort${multi.active ? ' is-active' : ''}`}
+            title={multi.active ? '退出多选并清空选择' : '开启多选，可批量克隆或下载文件'}
+            onClick={() => {
+              if (multi.active) {
+                multi.exit()
+                return
+              }
+              app.setView({ kind: 'github' })
+              multi.enter()
+            }}
+          >
+            {multi.active ? `退出多选${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '开启多选'}
+          </button>
           <button
             type="button"
             className="library-refresh"
@@ -155,10 +175,22 @@ export function GithubReposScreen() {
             <GithubRepoCard
               key={repo.fullName}
               repo={repo}
-              selected={selected === repo.fullName}
-              onClick={() => app.openGithubRepo(repo.fullName)}
+              selected={!multi.active && selected === repo.fullName}
+              multiMode={multi.active}
+              multiSelected={multi.isSelected(repo.fullName)}
+              onClick={(event) => {
+                if (multi.active) {
+                  multi.toggle(repo.fullName, event)
+                  return
+                }
+                app.openGithubRepo(repo.fullName)
+              }}
               onContextMenu={(event) => {
                 event.preventDefault()
+                if (multi.active) {
+                  setMultiMenu({ x: event.clientX, y: event.clientY })
+                  return
+                }
                 setMenu({ x: event.clientX, y: event.clientY, repo })
               }}
             />
@@ -166,6 +198,18 @@ export function GithubReposScreen() {
         </div>
       )}
 
+      {multiMenu ? (
+        <ContextMenu
+          x={multiMenu.x}
+          y={multiMenu.y}
+          host={sectionRef.current}
+          items={[
+            { icon: '✓', label: '全选', onSelect: multi.selectAll },
+            { icon: '—', label: '全不选', onSelect: multi.deselectAll }
+          ]}
+          onClose={() => setMultiMenu(null)}
+        />
+      ) : null}
       {menu ? (
         <ContextMenu
           x={menu.x}
@@ -208,23 +252,32 @@ export function GithubReposScreen() {
 function GithubRepoCard({
   repo,
   selected,
+  multiMode,
+  multiSelected,
   onClick,
   onContextMenu
 }: {
   repo: GithubRepo
   selected: boolean
-  onClick: () => void
+  multiMode: boolean
+  multiSelected: boolean
+  onClick: (event: React.MouseEvent) => void
   onContextMenu: (event: React.MouseEvent) => void
 }) {
   return (
     <button
       type="button"
-      className={`repo-folder repo-folder--repo repo-folder--github${selected ? ' is-selected' : ''}`}
+      className={`repo-folder repo-folder--repo repo-folder--github${selected ? ' is-selected' : ''}${multiMode ? ' is-multi' : ''}${multiSelected ? ' is-multi-selected' : ''}`}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      aria-pressed={selected}
+      aria-pressed={multiMode ? multiSelected : selected}
       title={repo.htmlUrl}
     >
+      {multiMode ? (
+        <span className={`repo-select-mark${multiSelected ? ' is-checked' : ''}`} aria-hidden="true">
+          {multiSelected ? '✓' : ''}
+        </span>
+      ) : null}
       <span className={`repo-visibility${repo.private ? ' is-private' : ''}`}>
         {repo.private ? '私有' : '公开'}
       </span>
