@@ -649,3 +649,29 @@ test('engine D83: a blocked object does not block unrelated objects (conditional
     await harness.dispose()
   }
 })
+
+test('engine D89: only queued drafts can be cancelled; started tasks stay non-cancellable', { timeout: 20_000 }, async () => {
+  const harness = await createHarness()
+  try {
+    harness.config.advanced.maxConcurrentTasks = 1
+    harness.gitState.pushDelayMs = 400
+
+    const first = await harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' })
+    for (let i = 0; i < 50 && harness.gitState.pushStartOrder.length === 0; i += 1) await sleep(20)
+    const second = await harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' })
+    const third = await harness.engine.enqueue({ kind: 'push', objectId: harness.object.id, transport: 'git' })
+
+    const cancelled = await harness.engine.cancel(second.id)
+    assert.equal(cancelled.state, 'cancelled')
+    assert.equal(harness.taskStore.get(second.id)?.state, 'cancelled')
+    assert.equal(harness.taskStore.get(second.id)?.dispatchedAt, null)
+    await assert.rejects(() => harness.engine.cancel(first.id), /已经开始执行/u)
+
+    const all = await harness.engine.cancelDrafts()
+    assert.deepEqual(all.map((task) => task.id), [third.id])
+    await waitForTerminal(harness, first.id, 10_000)
+    assert.equal(harness.taskStore.get(first.id)?.state, 'done')
+  } finally {
+    await harness.dispose()
+  }
+})

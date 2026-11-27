@@ -182,7 +182,8 @@ export const TASK_STATES = [
   'done',
   'failed',
   'invalid',
-  'skipped'
+  'skipped',
+  'cancelled'
 ] as const
 export type TaskState = (typeof TASK_STATES)[number]
 

@@ -2587,6 +2587,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       return task
     },
 
+    /** D89: cancel one queued draft (not yet started/dispatched). */
+    async cancelTask(id: string) {
+      const task = await requireEngine().cancel(id)
+      emit({ type: 'snapshot-changed', reason: 'task-cancelled' })
+      return task
+    },
+
+    /** D89: cancel every queued draft. */
+    async cancelDraftTasks() {
+      const tasks = await requireEngine().cancelDrafts()
+      emit({ type: 'snapshot-changed', reason: 'drafts-cancelled' })
+      return tasks
+    },
+
     async getTask(id: string) {
       return requireEngine().get(id)
     },

@@ -285,6 +285,10 @@ export interface YichuanService {
   /** D84: force-refresh remote branches and persist them into the account cache. */
   refreshRemoteBranches(owner: string, repo: string): Promise<RemoteBranchView[]>
   retryTask(id: string): Promise<TaskRecord>
+  /** D89: cancel a queued draft task (only before the engine starts it). */
+  cancelTask(id: string): Promise<TaskRecord>
+  /** D89: cancel every queued draft task. */
+  cancelDraftTasks(): Promise<TaskRecord[]>
   getTask(id: string): Promise<TaskRecord | null>
   listTasks(filter?: TaskListFilter): Promise<TaskRecord[]>
   /** Reconcile every unfinished task now (startup / manual refresh). */

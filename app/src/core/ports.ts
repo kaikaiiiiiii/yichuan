@@ -534,6 +534,10 @@ export interface RelayDeployer {
 export interface TaskEngine {
   enqueue(request: CreateTaskRequest): Promise<TaskRecord>
   retry(id: string): Promise<TaskRecord>
+  /** D89: cancel a queued draft that has not started/dispatched. */
+  cancel(id: string): Promise<TaskRecord>
+  /** D89: cancel every queued draft; returns the tasks actually cancelled. */
+  cancelDrafts(): Promise<TaskRecord[]>
   tick(): Promise<void>
   refreshAll(): Promise<void>
   /** Wait until a task reaches a terminal state (used for self-check/clone). */

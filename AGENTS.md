@@ -42,13 +42,13 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | 文档 | 用途 |
 |---|---|
 | [`docs/README.md`](docs/README.md) | 项目介绍、快速开始、目录 |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | 产品决策讨论记录（D1–D88），**参考，不是功能标准** |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | 产品决策讨论记录（D1–D89），**参考，不是功能标准** |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
 | [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F41）与失败时用户动作 |
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | **库/目录操作标准**：远程库、本地 repo、普通目录、发布目录、批量操作、任务并发，以及并入的替身契约与错误分类 |
 | [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
-| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P34）、模块地图、数据落盘、安全清单 |
+| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P35）、模块地图、数据落盘、安全清单 |
 | [`docs/ONEDRIVE_SETUP.md`](docs/ONEDRIVE_SETUP.md) | OneDrive 共享应用与授权（普通用户无需注册 Azure） |
 | [`docs/TOKENS.md`](docs/TOKENS.md) | GitHub 令牌与权限事实：classic / fine-grained 对照、scope 映射、五个坑 |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | 验收记录、e2e 矩阵、已知限制 |
@@ -62,7 +62,7 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 ```powershell
 npm run dev          # = app 的 electron-vite dev
 npm run typecheck
-npm test             # 内核单测 + e2e（150 项）
+npm test             # 内核单测 + e2e（151 项）
 npm run test:relay   # 替身测试（63 项）
 npm run build        # 三份构建（out/）
 npm run dist         # Windows NSIS 安装包（当前机器打包会卡住；见 docs/ACCEPTANCE.md §4）
@@ -90,7 +90,7 @@ Windows 启动器：
 4. **凭据只在 APP**：长期凭据仅存 `safeStorage`（密钥库）；manifest 里的目标凭据/OD token 必须是 `YIC_KEY` 的 ChaCha20-Poly1305 密文；**绝不**把明文、token、密文写进日志或渲染层。
 5. **日志纪律**：Actions 日志只允许 txn/kind/字节/耗时/错误类别；路径、提交信息、凭据都不进日志。
 6. **状态派生**：任务状态不是手写状态机，而是每次从 OD 文件、远端 ref、run 状态重新推导；持久化只存输入与最后快照。所有任务入口立即返回任务标识（不阻塞）。
-7. **界面词汇**：六个状态词（一致 / 领先 N / 远端有更新 / 分叉 / 未知 / 同步中），**没有“取消”**（只有重发/忽略）；不设引导流程（D57），未配置就直接报错并指向设置分区。
+7. **界面词汇**：六个状态词（一致 / 领先 N / 远端有更新 / 分叉 / 未知 / 同步中），**同步状态没有“取消”**（只有重发/忽略）；唯一例外是任务中心的**草稿任务**（尚未开始执行/派发），可逐个或批量取消（D89），开始执行后仍不可撤销。不设引导流程（D57），未配置就直接报错并指向设置分区。
 8. **文档优先级**：`docs/OPERATIONS.md`（功能与操作标准）> `docs/DESIGN.md` / `FUNCTIONS` / `GUI`（结构与展示）> `docs/BUILD.md` 实现细节 > `docs/IMPLEMENTATION.md`（实现裁决）。`docs/DECISIONS.md` 是决策参考，不是标准。GUI 调整不得改变 `OPERATIONS.md` 中的操作可用性与语义；操作变更先改该文档。
 9. **持久化**：JSON 写入必须原子（`util/json.ts` 已按路径串行 + rename 重试）；schema 变更走迁移钩子，不能静默重写未来版本。
 10. **安全**：本地 HTTP 只监听 `127.0.0.1`，除 `/api/ping` 外必须校验 `x-yichuan-token`；preload 只暴露白名单方法；`contextIsolation: true`、`nodeIntegration: false`。

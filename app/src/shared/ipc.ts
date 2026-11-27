@@ -179,6 +179,8 @@ export interface IpcMethodMap {
   pullFilesToLocal: { params: [request: { owner: string; repo: string; ref: string; destination: string }]; result: ObjectRecord }
   cloneRemote: { params: [request: CloneRequest]; result: TaskRecord }
   retryTask: { params: [id: string]; result: TaskRecord }
+  cancelTask: { params: [id: string]; result: TaskRecord }
+  cancelDraftTasks: { params: []; result: TaskRecord[] }
   getTask: { params: [id: string]; result: TaskRecord | null }
   listTasks: { params: [filter?: TaskListFilter]; result: TaskRecord[] }
   refresh: { params: []; result: void }
@@ -250,6 +252,8 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'cloneRemote',
   'pullFilesToLocal',
   'retryTask',
+  'cancelTask',
+  'cancelDraftTasks',
   'getTask',
   'listTasks',
   'refresh',

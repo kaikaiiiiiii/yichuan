@@ -149,6 +149,7 @@ Yichuan/
 | P32 | 替身部署后台 job（D85） | `RelayDeployer.deploy(onProgress)` 在仓库/模板/密钥阶段回调；`YichuanService.startRelayDeploy()` 创建 `RelayDeployJob` 后立即返回，后台执行并写快照。job 带 `accountId`，部署器按账号缓存；`runPostDeploySelfCheck(accountId)` 和自检 doctor 任务都显式使用该账号。设置页订阅 `snapshot.relayDeployments`，用五段进度条展示；账号 tab 显示部署中。`switchAccount` 只拦截无 `accountId` 的旧任务。 |
 | P33 | 工作目录一级扫描（D87） | `scanner.ts` 不再递归：只读工作目录的直接子目录，按 `.git` / `.yic/publish` / 都没有分类为 `repo` / `publish` / `plain`，跳过隐藏目录、`node_modules` 和系统目录。`ScanCandidate` 增加 `kind`；`ScanDialog` 默认全选所有新候选，通过 `addDropped` 一次登记（内部走 `addDirectory`，不再误用 `addRepo`）；本地库工具栏增加扫描入口，空状态卡片文案同步更新。**P34 已改为自动扫描并删除 ScanDialog。** |
 | P34 | 工作目录自动扫描 + 新增 badge（D88） | 服务启动时在 `init()` 中先 `autoScanWorkspace()`，之后每 30 秒扫描；新增对象通过 `addLocalObjectAt(path, true)` 写入 `isNew: true`（`index.json` 只持久化 true）。`markObjectSeen(id)` 清除标记并持久化。`ObjectRecord.isNew` 在 store 的 `toStored`/`coerceRecord` 中往返保留。GUI 移除扫描按钮/对话框，`RepoFolder` 用 `repo-folder-badges` 容器把「新增」badge 放到现有 badge 左侧；正常点击卡片时先异步 `markObjectSeen` 再打开抽屉，打开抽屉逻辑不变。 |
+| P35 | 草稿任务取消（D89） | `TaskEngine.cancel(id)` 只接受 `draft` + `dispatchedAt=null` 且不在 `busy` 中的任务；同步从 `queue/queued` 移除后写 `state='cancelled'` 并记录 note。`cancelDrafts()` 遍历当前草稿逐个取消。`TaskState`/标签/终态/历史 trim/托盘活跃数都加入 `cancelled`；任务中心新增「已取消」分组、行级「取消」和顶部「取消所有草稿」；引擎一旦开始执行或派发则拒绝取消，D44 不变。 |
 
 ---
 

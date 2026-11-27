@@ -226,8 +226,56 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     return null
   }
 
-  async function runTask(id: string, key: string): Promise<void> {
-    busy.add(id)
+  /**
+   * D89: only a task still in the queue as `draft` can be cancelled. Once the
+   * engine has picked it up (`busy`) or it has been dispatched, cancellation is
+   * rejected — the existing "no undo after dispatch" rule is unchanged.
+   */
+  async function cancelDraft(id: string): Promise<TaskRecord> {
+    const task = store.get(id)
+    if (!task) {
+      throw new YichuanError('invalid_request', '任务不存在或已被清理。', { action: 'none' })
+    }
+    if (task.state !== 'draft' || task.dispatchedAt !== null) {
+      throw new YichuanError('invalid_request', '任务已经开始执行，不能取消。', { action: 'none' })
+    }
+    if (busy.has(id)) {
+      throw new YichuanError('invalid_request', '任务已经开始执行，不能取消。', { action: 'none' })
+    }
+    const queuedAt = queue.indexOf(id)
+    if (queuedAt >= 0) {
+      queue.splice(queuedAt, 1)
+      queued.delete(id)
+    }
+    const now = clock.now()
+    const updated = await store.update(id, {
+      state: 'cancelled',
+      finishedAt: now,
+      progress: { ...task.progress, note: '已取消（尚未派发）' }
+    })
+    emit({ type: 'task-updated', task: updated })
+    return updated
+  }
+
+  async function cancelDrafts(): Promise<TaskRecord[]> {
+    const drafts = store
+      .list()
+      .filter((task) => task.state === 'draft' && task.dispatchedAt === null)
+    const cancelled: TaskRecord[] = []
+    for (const task of drafts) {
+      try {
+        cancelled.push(await cancelDraft(task.id))
+      } catch (error) {
+        logger.warn('engine', '取消草稿任务失败', {
+          taskId: task.id,
+          error: describeErrorForLog(error)
+        })
+      }
+    }
+    return cancelled
+  }
+
+  async function runTask(id: string, key: string): Promise<void> {    busy.add(id)
     try {
       await drive(id)
     } catch (error) {
@@ -1350,6 +1398,8 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   const engine: TaskEngine = {
     enqueue,
     retry,
+    cancel: cancelDraft,
+    cancelDrafts,
     tick,
     refreshAll,
     async waitFor(id: string, timeoutMs = 3_600_000): Promise<TaskRecord> {

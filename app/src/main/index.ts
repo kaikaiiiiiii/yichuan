@@ -31,7 +31,7 @@ import { createSafeStorageBackend } from './safeStorageBackend'
 import { createTray, type AppTray } from './tray'
 import { createMainWindow, showMainWindow } from './window'
 
-const TERMINAL_STATES: readonly TaskState[] = ['done', 'failed', 'invalid']
+const TERMINAL_STATES: readonly TaskState[] = ['done', 'failed', 'invalid', 'skipped', 'cancelled']
 const MINIMIZED_FLAG = '--minimized'
 
 // Chromium's cache/local-storage must not live next to config.json/tasks.json.

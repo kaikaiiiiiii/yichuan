@@ -36,11 +36,12 @@ function phaseIndex(phase: TaskPhase): number {
   return index < 0 ? 0 : index
 }
 
-function stateTone(state: TaskState): 'active' | 'done' | 'failed' | 'invalid' | 'skipped' {
+function stateTone(state: TaskState): 'active' | 'done' | 'failed' | 'invalid' | 'skipped' | 'cancelled' {
   if (state === 'done') return 'done'
   if (state === 'failed') return 'failed'
   if (state === 'invalid') return 'invalid'
   if (state === 'skipped') return 'skipped'
+  if (state === 'cancelled') return 'cancelled'
   return 'active'
 }
 
@@ -53,6 +54,15 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
   const hasError = task.error !== null && (task.state === 'failed' || task.state === 'invalid')
   const errorAction = task.error && task.error.action !== 'none' ? task.error.action : null
   const canRetry = task.state === 'failed' || task.state === 'invalid' || task.state === 'done'
+  const canCancel = task.state === 'draft' && task.dispatchedAt === null
+  const cancel = (): void => {
+    void app.run('取消草稿任务', () => api.cancelTask(task.id)).then((next) => {
+      if (next) {
+        app.toast('草稿任务已取消。')
+        void app.reload()
+      }
+    })
+  }
   const retry = (): void => {
     void app.run('重发任务', () => api.retryTask(task.id)).then((next) => {
       if (next) {
@@ -155,8 +165,18 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
               ) : null}
             </span>
           ) : null}
-          {tone === 'active' ? <span className="task-result task-result--muted">{TASK_STATE_LABELS[task.state]}</span> : null}
+          {tone === 'active' ? (
+            <span className="task-result-block">
+              <span className="task-result task-result--muted">{TASK_STATE_LABELS[task.state]}</span>
+              {canCancel ? (
+                <button type="button" className="btn btn-xs" onClick={(event) => { stop(event); cancel() }}>
+                  取消
+                </button>
+              ) : null}
+            </span>
+          ) : null}
           {tone === 'skipped' ? <span className="task-result task-result--skipped">↷ 已跳过</span> : null}
+          {tone === 'cancelled' ? <span className="task-result task-result--muted">⊘ 已取消</span> : null}
         </span>
         <span className={`task-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true">
           ›
@@ -237,7 +257,11 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
                 查看 run ↗
               </button>
             ) : null}
-            {isActiveTask(task) ? <span className="task-action-note">任务一旦派发就不可撤回，只能等待或忽略。</span> : null}
+            {isActiveTask(task) ? (
+              <span className="task-action-note">
+                {canCancel ? '草稿尚未开始执行，可以取消。' : '任务一旦派发就不可撤回，只能等待或忽略。'}
+              </span>
+            ) : null}
           </div>
         </div>
       ) : null}

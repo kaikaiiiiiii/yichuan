@@ -145,6 +145,8 @@ export const api = {
   pullFilesToLocal: (request: { owner: string; repo: string; ref: string; destination: string }) =>
     invoke('pullFilesToLocal', request),
   retryTask: (id: string) => invoke('retryTask', id),
+  cancelTask: (id: string) => invoke('cancelTask', id),
+  cancelDraftTasks: () => invoke('cancelDraftTasks'),
   getTask: (id: string) => invoke('getTask', id),
   listTasks: (filter?: TaskListFilter) => invoke('listTasks', filter),
   refresh: () => invoke('refresh'),

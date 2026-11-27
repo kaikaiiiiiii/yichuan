@@ -188,6 +188,10 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
       return service.cloneRemote(args[0] as CloneRequest)
     case 'retryTask':
       return service.retryTask(args[0] as string)
+    case 'cancelTask':
+      return service.cancelTask(args[0] as string)
+    case 'cancelDraftTasks':
+      return service.cancelDraftTasks()
     case 'getTask':
       return service.getTask(args[0] as string)
     case 'listTasks':

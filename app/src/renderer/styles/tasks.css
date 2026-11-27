@@ -65,6 +65,14 @@
   background: linear-gradient(90deg, rgba(107, 114, 128, 0.045), transparent 40%);
 }
 
+.task-row--cancelled {
+  background: linear-gradient(90deg, rgba(107, 114, 128, 0.03), transparent 40%);
+}
+
+.task-row--cancelled .phase-seg {
+  background: var(--surface-3);
+}
+
 .task-result--skipped {
   color: var(--text-3);
 }

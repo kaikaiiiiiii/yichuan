@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **150 tests / 150 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **151 tests / 151 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **150/150**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **151/151**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -195,7 +195,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 同库串行 | 同一对象连续排 3 个任务 | 任一时刻该对象最多 1 个任务；完成顺序与入队顺序一致 |
 | 条件 FIFO | 对象 A 的任务 1 在跑，排入 A 的任务 2、对象 B 的任务 1 | B 的任务先推进；A 的任务 2 等 A1 完成后才推进，不被其他对象阻塞 |
 | 批量下载 | 多个远程库同时下载 | 先完成全部预检并同时入队 export 任务，由引擎并发槽位执行，而不是逐个等待 |
-| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 150/150 |
+| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 151/151 |
 
 ## 9. 远端仓库分支展开（D84）
 
@@ -231,5 +231,16 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 已存在 | 再次扫描 | 不重复登记，也不重置用户已清除的「新增」标记 |
 | 不删除 | 自动扫描期间移除某个已登记目录 | 自动扫描只增不删；缺失条目仍由本地库刷新按钮对账 |
 | 手动添加 | 通过「添加目录」或拖入新增目录 | 正常登记，但不显示「新增」 |
+
+## 12. 草稿任务取消（D89）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 单个草稿取消 | 并发上限 1，先启动一个长任务，再批量入队若干任务；点某个排队草稿的「取消」 | 该任务变为「已取消」，不再开始执行；活动任务不受影响 |
+| 取消所有草稿 | 多个任务排队时点顶部「取消所有草稿（N）」 | 所有 `draft` 且未派发的任务一次性取消；刷新/重载后仍保持已取消 |
+| 已开始不可取消 | 对已经进入 packing/uploading/dispatching 或已派发的任务调用取消 | 拒绝并提示「任务已经开始执行，不能取消」；任务继续原流程 |
+| 分组展示 | 取消后查看任务中心 | 新增「已取消」分组，任务带「⊘ 已取消」；不混入「进行中/已完成/失败」 |
+| 状态持久化 | 取消后重启 APP | 任务保持 `cancelled`，不会重新入队 |
+| 自动化覆盖 | `unit.engine.tasks.test.ts` D89 用例 | 单个取消、批量取消、已开始拒绝通过（`npm test` 151/151） |
 
 

@@ -26,11 +26,22 @@ export function TaskCenterScreen() {
     const sorted = tasks.slice().sort((a, b) => b.createdAt - a.createdAt)
     return {
       active: sorted.filter(isActiveTask),
+      drafts: sorted.filter((task) => task.state === 'draft' && task.dispatchedAt === null),
       done: sorted.filter((task) => task.state === 'done'),
       failed: sorted.filter(isFailed),
-      skipped: sorted.filter((task) => task.state === 'skipped')
+      skipped: sorted.filter((task) => task.state === 'skipped'),
+      cancelled: sorted.filter((task) => task.state === 'cancelled')
     }
   }, [tasks])
+
+  const cancelDrafts = (): void => {
+    void app.run('取消所有草稿', () => api.cancelDraftTasks()).then((cancelled) => {
+      if (cancelled) {
+        app.toast(cancelled.length > 0 ? `已取消 ${cancelled.length} 个草稿任务。` : '没有可取消的草稿任务。')
+        void app.reload()
+      }
+    })
+  }
 
   const refresh = (): void => {
     void app.run('刷新任务状态', () => api.refresh()).then((result) => {
@@ -46,10 +57,20 @@ export function TaskCenterScreen() {
       <header className="screen-header">
         <div>
           <h1 className="screen-title">任务中心</h1>
-          <p className="screen-subtitle">任务一旦派发就不可撤回；失败后可以重发，重发不会产生重复提交。</p>
+          <p className="screen-subtitle">
+            草稿任务尚未开始执行，可以取消；一旦开始执行或派发就不可撤回。失败后可以重发，重发不会产生重复提交。
+          </p>
         </div>
         <div className="header-actions">
           <span className="header-meta">上次刷新：{formatRelativeTime(app.snapshot.lastRefreshAt, now)}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={cancelDrafts}
+            disabled={groups.drafts.length === 0 || app.busy.has('取消所有草稿')}
+          >
+            {app.busy.has('取消所有草稿') ? '取消中…' : `取消所有草稿${groups.drafts.length > 0 ? `（${groups.drafts.length}）` : ''}`}
+          </button>
           <button type="button" className="btn" onClick={refresh} disabled={app.busy.has('刷新任务状态')}>
             {app.busy.has('刷新任务状态') ? '刷新中…' : '刷新'}
           </button>
@@ -90,6 +111,13 @@ export function TaskCenterScreen() {
             tasks={groups.skipped}
             now={now}
             emptyText="没有被跳过的批量项。"
+          />
+          <TaskGroup
+            title="已取消"
+            count={groups.cancelled.length}
+            tasks={groups.cancelled}
+            now={now}
+            emptyText="没有已取消的草稿任务。"
           />
         </div>
       )}
