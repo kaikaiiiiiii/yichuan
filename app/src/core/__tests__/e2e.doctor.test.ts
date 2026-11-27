@@ -74,3 +74,50 @@ test('e2e doctor: relay self-check returns a result package and updates the last
     await h.cleanup()
   }
 })
+
+test('e2e selfcheck: runs in the background per account and never blocks account switching', { timeout: 120_000 }, async () => {
+  const h = await createE2eHarness()
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const before = await h.service.snapshot()
+    const originalId = before.github.activeAccountId
+    assert.ok(originalId)
+
+    const job = await h.service.runSelfCheck()
+    assert.equal(job.state, 'running')
+    assert.equal(job.accountId, originalId)
+
+    // Wait until the doctor task is actually in flight.
+    let inFlight = false
+    for (let i = 0; i < 100 && !inFlight; i += 1) {
+      const tasks = await h.service.listTasks({ state: 'all' })
+      inFlight = tasks.some(
+        (task) => task.kind === 'doctor' && task.accountId === originalId && task.state !== 'done' && task.state !== 'failed'
+      )
+      if (!inFlight) await sleep(50)
+    }
+    assert.ok(inFlight, 'doctor task should be in flight')
+
+    // A second account is added (it becomes active); switching back must work
+    // while the self-check is still running.
+    const views = await h.service.addAccount('second')
+    const second = views.find((account) => account.id !== originalId)
+    assert.ok(second)
+    await h.service.switchAccount(originalId)
+    assert.equal((await h.service.snapshot()).github.activeAccountId, originalId)
+
+    let checkJob = (await h.service.snapshot()).relaySelfChecks.find((entry) => entry.accountId === originalId)
+    for (let i = 0; i < 300 && checkJob?.state === 'running'; i += 1) {
+      await sleep(100)
+      checkJob = (await h.service.snapshot()).relaySelfChecks.find((entry) => entry.accountId === originalId)
+    }
+    assert.equal(checkJob?.state, 'done')
+    assert.equal(checkJob?.result?.ok, true)
+    assert.equal(checkJob?.accountId, originalId)
+
+    await h.service.switchAccount(second.id)
+    assert.equal((await h.service.snapshot()).github.activeAccountId, second.id)
+  } finally {
+    await h.cleanup()
+  }
+})

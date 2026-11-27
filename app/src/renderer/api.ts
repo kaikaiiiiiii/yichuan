@@ -114,7 +114,7 @@ export const api = {
   startRelayDeploy: () => invoke('startRelayDeploy'),
 
   relayStatus: (refresh?: boolean) => invoke('relayStatus', refresh),
-  runSelfCheck: () => invoke('runSelfCheck'),
+  runSelfCheck: (accountId?: string) => invoke('runSelfCheck', accountId),
 
   listObjects: () => invoke('listObjects'),
   addRepo: (request: AddRepoRequest) => invoke('addRepo', request),

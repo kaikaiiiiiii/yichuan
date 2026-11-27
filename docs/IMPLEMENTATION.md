@@ -155,6 +155,7 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 | P34 | 工作目录自动扫描 + 新增 badge（D88） | 服务启动时在 `init()` 中先 `autoScanWorkspace()`，之后每 30 秒扫描；新增对象通过 `addLocalObjectAt(path, true)` 写入 `isNew: true`（`index.json` 只持久化 true）。`markObjectSeen(id)` 清除标记并持久化。`ObjectRecord.isNew` 在 store 的 `toStored`/`coerceRecord` 中往返保留。GUI 移除扫描按钮/对话框，`RepoFolder` 用 `repo-folder-badges` 容器把「新增」badge 放到现有 badge 左侧；正常点击卡片时先异步 `markObjectSeen` 再打开抽屉，打开抽屉逻辑不变。 |
 | P35 | 草稿任务取消（D89） | `TaskEngine.cancel(id)` 只接受 `draft` + `dispatchedAt=null` 且不在 `busy` 中的任务；同步从 `queue/queued` 移除后写 `state='cancelled'` 并记录 note。`cancelDrafts()` 遍历当前草稿逐个取消。`TaskState`/标签/终态/历史 trim/托盘活跃数都加入 `cancelled`；任务中心新增「已取消」分组、行级「取消」和顶部「取消所有草稿」；引擎一旦开始执行或派发则拒绝取消，D44 不变。 |
 | P36 | SQLite + 可选便携数据目录（D90） | 新增 `core/db/database.ts`，使用内置 `node:sqlite` 建立 `tasks`/`objects`/`remote_repos`/`remote_repo_caches` 表；`TaskStore`/`ObjectIndex` 从 JSON 全文重写改为按行写入，并在首次加载时把同目录旧 `tasks.json`/`index.json` 导入 SQLite 后改名为 `.migrated`。`config.json` 的 `repoCache` 启动时导入 DB 并从磁盘清除。`main/paths.ts` 默认数据目录保持 `%APPDATA%/Yichuan`；仅当程序目录存在用户手动创建的 `data/` 子目录时切到便携模式，两个位置之间不复制/迁移；Chromium userData 跟随当前数据目录。 |
+| P37 | 自检后台按账号并发（D91） | `runSelfCheck(accountId?)` 立即创建 `RelaySelfCheckJob` 并返回，doctor 任务携带 `accountId`；每个账号一个 job（`relaySelfCheckJobs`），运行中重复点击返回现有 job。后台等待任务结束，把 `relay.lastSelfCheck` 包装为 job.result；失败/超时写入 job.error。`AppSnapshot.relaySelfChecks` 暴露状态，账号 tab 和设置页展示「自检中」；自检不再进入 `withBusy`，因此不阻塞账号切换。 |
 
 ---
 

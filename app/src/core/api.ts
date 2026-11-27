@@ -20,10 +20,10 @@ import type {
   PermissionReport,
   ProbeResult,
   RelayDeployJob,
+  RelaySelfCheckJob,
   RelaySummary,
   RemoteView,
   ScanCandidate,
-  SelfCheckResult,
   ServiceEvent,
   SettingsPatch,
   TaskRecord
@@ -230,7 +230,8 @@ export interface YichuanService {
   /** D85: start a background deployment; returns immediately with the job. */
   startRelayDeploy(): Promise<RelayDeployJob>
   relayStatus(refresh?: boolean): Promise<RelaySummary>
-  runSelfCheck(): Promise<SelfCheckResult>
+  /** D91: start a background self-check for an account (default: active). */
+  runSelfCheck(accountId?: string): Promise<RelaySelfCheckJob>
 
   // --- objects / index (F09–F14) ----------------------------------------
   listObjects(): Promise<ObjectRecord[]>

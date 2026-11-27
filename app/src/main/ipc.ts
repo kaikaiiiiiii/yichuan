@@ -119,7 +119,7 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
     case 'relayStatus':
       return service.relayStatus(args[0] as boolean | undefined)
     case 'runSelfCheck':
-      return service.runSelfCheck()
+      return service.runSelfCheck(args[0] as string | undefined)
     case 'listObjects':
       return service.listObjects()
     case 'addRepo':

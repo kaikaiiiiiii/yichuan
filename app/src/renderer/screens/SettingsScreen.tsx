@@ -30,9 +30,13 @@ export function SettingsScreen() {
   const onedrive = snapshot.onedrive
   const relay = snapshot.relay
   const relayDeployments = snapshot.relayDeployments ?? []
+  const relaySelfChecks = snapshot.relaySelfChecks ?? []
   const deployJob =
     relayDeployments.find((job) => job.accountId === snapshot.github.activeAccountId) ?? null
   const deploying = deployJob?.state === 'running'
+  const selfCheckJob =
+    relaySelfChecks.find((job) => job.accountId === snapshot.github.activeAccountId) ?? null
+  const selfChecking = selfCheckJob?.state === 'running'
 
   const [patTarget, setPatTarget] = useState<{ item?: PermissionItem } | null>(null)
   const [removePatOpen, setRemovePatOpen] = useState(false)
@@ -162,12 +166,13 @@ export function SettingsScreen() {
   }
 
   const runSelfCheck = (): void => {
-    void app.run('替身自检', () => api.runSelfCheck()).then((result) => {
-      if (result) {
-        setSelfCheck(result)
-        app.toast(result.ok ? '自检通过。' : '自检未通过，请查看结果。')
-        void app.reload()
+    void app.run('启动自检', async () => {
+      const job = await api.runSelfCheck(snapshot.github.activeAccountId ?? undefined)
+      if (job) {
+        app.toast('自检已在后台开始，可以继续切换账号。')
+        await app.reload()
       }
+      return job
     })
   }
 
@@ -302,6 +307,15 @@ export function SettingsScreen() {
                     title={accountJob.state === 'failed' ? '替身部署失败' : '替身正在后台部署'}
                   >
                     {accountJob.state === 'failed' ? '部署失败' : '部署中'}
+                  </span>
+                )
+              })()}
+              {(() => {
+                const accountSelfCheck = relaySelfChecks.find((job) => job.accountId === account.id)
+                if (accountSelfCheck?.state !== 'running') return null
+                return (
+                  <span className="account-tab-deploying" title="替身正在后台自检">
+                    自检中
                   </span>
                 )
               })()}
@@ -470,13 +484,19 @@ export function SettingsScreen() {
             <button type="button" className="btn btn-sm" disabled={deploying} onClick={deployRelay}>
               {deploying ? '部署中…' : relay.configured ? '重新部署' : '部署'}
             </button>
-            <button type="button" className="btn btn-sm" onClick={runSelfCheck}>
-              自检
+            <button type="button" className="btn btn-sm" disabled={selfChecking} onClick={runSelfCheck}>
+              {selfChecking ? '自检中…' : '自检'}
             </button>
           </>
         }
       >
         {deployJob ? <RelayDeployProgress job={deployJob} now={now} /> : null}
+        {selfChecking ? (
+          <p className="muted">后台自检进行中，可以继续切换账号。</p>
+        ) : null}
+        {selfCheckJob?.state === 'failed' ? (
+          <p className="form-error">自检失败：{selfCheckJob.error?.message ?? '请重试。'}</p>
+        ) : null}
         <div className="settings-meta settings-meta--stack">
           <span>
             仓库：
@@ -510,7 +530,7 @@ export function SettingsScreen() {
             <span className="muted">耗时 {selfCheck.durationMs} ms</span>
           </div>
         ) : (
-          <p className="muted">还没有自检记录。点「自检」发一次真正的端到端检查。</p>
+          <p className="muted">还没有自检记录。点「自检」会在后台发一次真正的端到端检查，期间可以切换账号。</p>
         )}
       </SettingsSection>
       </div>

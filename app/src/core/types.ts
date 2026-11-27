@@ -750,6 +750,18 @@ export interface RelayDeployJob {
   summary: RelaySummary | null
 }
 
+/** D91: a standalone self-check also runs in the background per account. */
+export type RelaySelfCheckState = 'running' | 'done' | 'failed'
+
+export interface RelaySelfCheckJob {
+  accountId: string
+  state: RelaySelfCheckState
+  startedAt: number
+  finishedAt: number | null
+  result: SelfCheckResult | null
+  error: TaskError | null
+}
+
 export interface DoctorSection {
   name: string
   ok: boolean
@@ -801,6 +813,8 @@ export interface AppSnapshot {
   relay: RelaySummary
   /** D85: all accounts' latest background deployment jobs. */
   relayDeployments: RelayDeployJob[]
+  /** D91: all accounts' latest background self-check jobs. */
+  relaySelfChecks: RelaySelfCheckJob[]
   workspace: { root: string | null }
   notifications: { enabled: boolean }
   /** D83: max tasks the engine may drive concurrently (same object is serialized). */

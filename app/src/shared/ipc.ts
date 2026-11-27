@@ -24,9 +24,9 @@ import type {
   PermissionReport,
   ProbeResult,
   RelayDeployJob,
+  RelaySelfCheckJob,
   RelaySummary,
   ScanCandidate,
-  SelfCheckResult,
   ServiceEvent,
   SettingsPatch,
   TaskRecord
@@ -135,7 +135,7 @@ export interface IpcMethodMap {
 
   startRelayDeploy: { params: []; result: RelayDeployJob }
   relayStatus: { params: [refresh?: boolean]; result: RelaySummary }
-  runSelfCheck: { params: []; result: SelfCheckResult }
+  runSelfCheck: { params: [accountId?: string]; result: RelaySelfCheckJob }
 
   listObjects: { params: []; result: ObjectRecord[] }
   addRepo: { params: [request: AddRepoRequest]; result: ObjectRecord }

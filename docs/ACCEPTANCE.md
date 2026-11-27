@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **152 tests / 152 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **153 tests / 153 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **152/152**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **153/153**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -195,7 +195,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 同库串行 | 同一对象连续排 3 个任务 | 任一时刻该对象最多 1 个任务；完成顺序与入队顺序一致 |
 | 条件 FIFO | 对象 A 的任务 1 在跑，排入 A 的任务 2、对象 B 的任务 1 | B 的任务先推进；A 的任务 2 等 A1 完成后才推进，不被其他对象阻塞 |
 | 批量下载 | 多个远程库同时下载 | 先完成全部预检并同时入队 export 任务，由引擎并发槽位执行，而不是逐个等待 |
-| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 152/152 |
+| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 153/153 |
 
 ## 9. 远端仓库分支展开（D84）
 
@@ -241,7 +241,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 已开始不可取消 | 对已经进入 packing/uploading/dispatching 或已派发的任务调用取消 | 拒绝并提示「任务已经开始执行，不能取消」；任务继续原流程 |
 | 分组展示 | 取消后查看任务中心 | 新增「已取消」分组，任务带「⊘ 已取消」；不混入「进行中/已完成/失败」 |
 | 状态持久化 | 取消后重启 APP | 任务保持 `cancelled`，不会重新入队 |
-| 自动化覆盖 | `unit.engine.tasks.test.ts` D89 用例 | 单个取消、批量取消、已开始拒绝通过（`npm test` 152/152） |
+| 自动化覆盖 | `unit.engine.tasks.test.ts` D89 用例 | 单个取消、批量取消、已开始拒绝通过（`npm test` 153/153） |
 
 
 
@@ -258,4 +258,15 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 本地库持久化 | 添加/删除/标记新增后重启 | 对象行保持，`isNew` 标记保持 |
 | 远程缓存持久化 | 刷新远程仓库后重启 | 账号仓库列表与 `fetchedAt` 从 SQLite 恢复，不访问网络 |
 | 损坏回退 | 同目录旧 `index.json`/`tasks.json` 损坏后再启动 | 对应旧文件改名为 `.bad`，SQLite 空表启动，不阻塞 APP |
-| 自动化覆盖 | `unit.engine.store` SQLite migration 用例 | 同目录旧 JSON 一次导入、改名 `.migrated`、重载不重复（`npm test` 152/152） |
+| 自动化覆盖 | `unit.engine.store` SQLite migration 用例 | 同目录旧 JSON 一次导入、改名 `.migrated`、重载不重复（`npm test` 153/153） |
+
+## 14. 自检后台并发（D91）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 自检立即返回 | 设置 → 替身 → 自检 | 按钮变「自检中…」，立即返回，不阻塞 UI |
+| 自检中切换账号 | 账号 A 自检进行中切到账号 B | 切换成功，A 任务继续运行 |
+| 多账号同时自检 | A 自检中切到 B 再自检 | 两个 doctor 任务并发，各自更新自己的 `relay.lastSelfCheck` |
+| 任务账号绑定 | 查看任务中心 | 自检 doctor 任务带发起时的 `accountId`，不再是无账号任务 |
+| 结果展示 | 自检完成 | 当前账号显示通过/失败结果；失败显示原因 |
+| 自动化覆盖 | `e2e.doctor` 后台自检用例 | 立即返回、任务带账号、运行中可切账号、结果写到原账号（153/153） |

@@ -76,7 +76,8 @@ import type {
   SelfCheckResult,
   ServiceEvent,
   SettingsPatch,
-  TaskRecord
+  TaskRecord,
+  RelaySelfCheckJob
 } from '../types'
 import {
   APP_VERSION,
@@ -477,6 +478,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   const deployers = new Map<string, RelayDeployer>()
   /** D85: latest background deployment per account; never blocks account switch. */
   const relayDeployJobs = new Map<string, RelayDeployJob>()
+  /** D91: latest background self-check per account; also independent of the active account. */
+  const relaySelfCheckJobs = new Map<string, RelaySelfCheckJob>()
   function relayDeployer(accountId?: string): RelayDeployer {
     const account = accountId !== undefined ? accountById(accountId) : activeAccount()
     if (!account) {
@@ -896,6 +899,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       onedrive: { account: cfg.onedrive.account, authorizedAt: cfg.onedrive.authorizedAt },
       relay: relaySummary(),
       relayDeployments: [...relayDeployJobs.values()].map((job) => ({ ...job })),
+      relaySelfChecks: [...relaySelfCheckJobs.values()].map((job) => ({ ...job })),
       workspace: { root: cfg.workspace.root },
       notifications: { enabled: cfg.notifications.enabled },
       taskConcurrency: cfg.advanced.maxConcurrentTasks,
@@ -1035,6 +1039,63 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     if (!job) return
     Object.assign(job, patch)
     emit({ type: 'snapshot-changed', reason: 'relay-deploy-progress' })
+  }
+
+  function updateRelaySelfCheckJob(accountId: string, patch: Partial<RelaySelfCheckJob>): void {
+    const job = relaySelfCheckJobs.get(accountId)
+    if (!job) return
+    Object.assign(job, patch)
+    emit({ type: 'snapshot-changed', reason: 'relay-selfcheck-progress' })
+  }
+
+  /**
+   * D91: standalone self-check runs in the background with its own accountId.
+   * The active account can switch immediately; each account has its own job.
+   */
+  async function runRelaySelfCheckJob(accountId: string): Promise<void> {
+    try {
+      logger.info('service', '替身自检：开始', { accountId })
+      await ensureTransferFolders()
+      const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检', accountId })
+      const settled = await requireEngine().waitFor(task.id, 180_000)
+      const account = accountById(accountId)
+      const stored = account?.relay.lastSelfCheck ?? null
+      if (settled.state === 'done' && stored) {
+        updateRelaySelfCheckJob(accountId, {
+          state: 'done',
+          finishedAt: clock.now(),
+          result: stored,
+          error: null
+        })
+        logger.info('service', '替身自检：结束', { state: settled.state, ok: stored.ok })
+        return
+      }
+      const failed: SelfCheckResult = {
+        at: clock.now(),
+        ok: false,
+        version: account?.relay.version != null ? String(account.relay.version) : null,
+        schema: account?.relay.schema ?? null,
+        message: settled.error?.message ?? (settled.state === 'done' ? '自检完成但未收到结果。' : '自检未完成。'),
+        durationMs: stotedDuration(settled)
+      }
+      updateRelaySelfCheckJob(accountId, {
+        state: 'failed',
+        finishedAt: clock.now(),
+        result: failed,
+        error:
+          settled.error ??
+          new YichuanError('internal', failed.message ?? '自检未完成。', { action: 'deploy_relay' }).toTaskError()
+      })
+      logger.warn('service', '替身自检：未通过', { state: settled.state, error: failed.message })
+    } catch (error) {
+      const normalized = isYichuanError(error) ? error : toYichuanError(error)
+      logger.warn('service', '替身自检失败', { error: describeErrorForLog(error) })
+      updateRelaySelfCheckJob(accountId, {
+        state: 'failed',
+        finishedAt: clock.now(),
+        error: normalized.toTaskError()
+      })
+    }
   }
 
   /** D85: the deployment survives an active-account switch; accountId is captured. */
@@ -1939,6 +2000,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const activeId = config().github.activeAccountId === id ? (next[0]?.id ?? null) : config().github.activeAccountId
       await configStore.update({ github: { accounts: next, activeAccountId: activeId } })
       deleteRepoCache(id)
+      relaySelfCheckJobs.delete(id)
       deployers.delete(id)
       patManagers.delete(id)
       emit({ type: 'snapshot-changed', reason: 'account-removed' })
@@ -2102,23 +2164,28 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       return relaySummary()
     },
 
-    async runSelfCheck() {
-      return withBusy('自检', async () => {
-        await ensureTransferFolders()
-        const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检' })
-        const settled = await requireEngine().waitFor(task.id, 180_000)
-        const activeRelay = activeAccount()?.relay ?? null
-        const stored = activeRelay?.lastSelfCheck ?? null
-        if (settled.state === 'done' && stored) return stored
-        return {
-          at: clock.now(),
-          ok: false,
-          version: activeRelay?.version != null ? String(activeRelay.version) : null,
-          schema: activeRelay?.schema ?? null,
-          message: settled.error?.message ?? (settled.state === 'done' ? '自检完成但未收到结果。' : '自检未完成。'),
-          durationMs: stotedDuration(settled)
-        }
-      })
+    async runSelfCheck(accountId?: string) {
+      const account = accountId ? accountById(accountId) : activeAccount()
+      if (!account) {
+        throw new YichuanError('not_configured', '尚未添加 GitHub 账号。请到 设置 → 账号 添加。', {
+          action: 'open_settings'
+        })
+      }
+      const existing = relaySelfCheckJobs.get(account.id)
+      if (existing?.state === 'running') return { ...existing }
+      const job: RelaySelfCheckJob = {
+        accountId: account.id,
+        state: 'running',
+        startedAt: clock.now(),
+        finishedAt: null,
+        result: null,
+        error: null
+      }
+      relaySelfCheckJobs.set(account.id, job)
+      emit({ type: 'snapshot-changed', reason: 'relay-selfcheck-started' })
+      // Intentionally not awaited: the GUI can switch accounts while it runs.
+      void runRelaySelfCheckJob(account.id)
+      return { ...job }
     },
 
     // --- objects -----------------------------------------------------------
