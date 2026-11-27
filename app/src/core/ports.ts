@@ -31,11 +31,13 @@ import type {
 // ---------------------------------------------------------------------------
 
 export interface AppPaths {
-  /** %APPDATA%/Yichuan (overridable in tests). */
+  /** Program-relative `data/` (dev: app/data; tests: temp dir). */
   dataDir: string
   configFile: string
   indexFile: string
   tasksFile: string
+  /** SQLite database: tasks, local objects, remote repo cache. */
+  databaseFile: string
   logDir: string
   /** Scratch directory for package/bundle files. */
   packagesDir: string
@@ -495,6 +497,8 @@ export interface ObjectIndex {
   remove(id: string): Promise<void>
   touch(id: string, at?: number): Promise<void>
   save(): Promise<void>
+  /** Close a privately-opened SQLite connection (no-op when shared). */
+  close(): void
 }
 
 /** Persistent task records (inputs + last derived state). */
@@ -507,6 +511,8 @@ export interface TaskStore {
   /** Keep only the newest 999 completed tasks (D59). */
   trim(): Promise<void>
   save(): Promise<void>
+  /** Close a privately-opened SQLite connection (no-op when shared). */
+  close(): void
 }
 
 /** F23 probe. Reads remote refs only; never transfers objects. */

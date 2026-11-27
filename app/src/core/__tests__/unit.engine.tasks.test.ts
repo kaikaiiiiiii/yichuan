@@ -45,6 +45,7 @@ import { createArchiveTool } from '../util/archive'
 import { generateRelayKey } from '../crypto/seal'
 import { createObjectIndex } from '../objects/store'
 import { createTaskStore } from '../tasks/store'
+import { openAppDatabase } from '../db/database'
 import { createTaskEngine } from '../tasks/engine'
 import type { EngineClients, TaskEngineDeps } from '../tasks/types'
 
@@ -335,7 +336,8 @@ async function createHarness(): Promise<Harness> {
     }
   }
 
-  const index = createObjectIndex(paths, clock)
+  const database = openAppDatabase(paths.databaseFile)
+  const index = createObjectIndex(paths, clock, { database })
   await index.load()
   const object: ObjectRecord = {
     id: 'obj_test',
@@ -354,7 +356,7 @@ async function createHarness(): Promise<Harness> {
   }
   await index.add(object)
 
-  const taskStore = createTaskStore(paths, clock)
+  const taskStore = createTaskStore(paths, clock, { database })
   await taskStore.load()
 
   const clients: EngineClients = {
@@ -406,6 +408,7 @@ async function createHarness(): Promise<Harness> {
     engine,
     dispose: async () => {
       await engine.dispose()
+      database.close()
       await fs.rm(dir, { recursive: true, force: true })
     }
   }

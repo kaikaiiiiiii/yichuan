@@ -9,3 +9,5 @@ dist/
 app/.vite/
 coverage/
 .tmp/
+
+app/data/

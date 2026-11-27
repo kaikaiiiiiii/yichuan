@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { bareRef, bareTreeFiles, createE2eHarness } from '../testing/harness'
 import { writePublishFile } from '../objects/publishFile'
@@ -133,17 +134,20 @@ test('e2e metadata: deleting .git demotes the object; .yic/publish owns the targ
     assert.equal(loaded.target?.ref, 'refs/heads/gh-pages')
     assert.equal(loaded.name, 'owned-target')
 
-    const stored = JSON.parse(await fs.readFile(h.paths.indexFile, 'utf8')) as {
-      schema: number
-      objects: Array<Record<string, unknown>>
+    const probe = new DatabaseSync(h.paths.databaseFile, { readOnly: true })
+    try {
+      const row = probe.prepare('SELECT data FROM objects WHERE id = ?').get(loaded.id) as
+        | { data?: string }
+        | undefined
+      assert.ok(row?.data)
+      const storedObject = JSON.parse(row.data) as Record<string, unknown>
+      assert.equal('kind' in storedObject, false)
+      assert.equal('name' in storedObject, false)
+      assert.equal('target' in storedObject, false)
+      assert.equal('remote' in storedObject, false)
+    } finally {
+      probe.close()
     }
-    assert.equal(stored.schema, 2)
-    const storedObject = stored.objects.find((entry) => entry['id'] === loaded.id)
-    assert.ok(storedObject)
-    assert.equal('kind' in storedObject, false)
-    assert.equal('name' in storedObject, false)
-    assert.equal('target' in storedObject, false)
-    assert.equal('remote' in storedObject, false)
   } finally {
     await h.cleanup()
   }

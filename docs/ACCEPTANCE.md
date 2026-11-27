@@ -29,14 +29,14 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 |---|---|---|
 | electron-vite 工程，`npm run dev` 开窗 | 运行 `npm run dev`；看到侧栏 + 主区布局 | 已验证（dev 实机运行；生产构建与打包产物另测） |
 | 托盘 + 关闭到托盘 + 单实例锁 | 关窗后进程仍在；托盘菜单可唤回；二次启动不产生第二个实例 | 已验证（实机：关闭到托盘后进程常驻；第二实例 exit 0 且首实例存活） |
-| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取 `%APPDATA%\Yichuan\service.json` 的 port/token：<br>`curl -H "x-yichuan-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"yichuan","version":"0.1.0",...}` | 历史已验证（当时有打包产物；当前安装包不可用，见 §4；未打包版本同样可用） |
+| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取程序目录 `data/service.json` 的 port/token：<br>`curl -H "x-yichuan-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"yichuan","version":"0.1.0",...}` | 历史已验证（当时有打包产物；当前安装包不可用，见 §4；未打包版本同样可用） |
 | 渲染层侧栏 + 主区空布局 | 界面骨架可见 | 已验证（gui-dev 逐屏截图核验；最新构建 main 333 kB / preload 1.8 kB / renderer 811 kB JS + 58 kB CSS） |
 
 ### M1 · 设置与凭据
 
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
-| 配置读写（`%APPDATA%/Yichuan/config.json`） | 改设置 → 重启 APP → 设置仍在；`unit.platform.config` 覆盖原子写/损坏回退 | 自动 |
+| 配置读写（程序目录 `data/config.json`） | 改设置 → 重启 APP → 设置仍在；`unit.platform.config` 覆盖原子写/损坏回退 | 自动 |
 | 凭据加解密（safeStorage） | `secrets.json` 里只有 base64 密文，无明文 PAT；`unit.platform.secretStore` | 自动 + 人工检查文件 |
 | PAT 录入 + 逐项权限检查 | 设置 → 账号 → 输入一份默认 PAT → 权限项明细（默认折叠，可展开）逐项显示 已覆盖 / 未验证 / 缺失；`unit.platform.patManager` | 自动（假 GitHub，9 项逐项判断；默认单 PAT 写入全部项，单项补录只覆盖该项）+ 界面已截图核验；真实 PAT 待人工 |
 | OD OAuth（回环）+ 保存 refresh token | 设置 → OneDrive → 授权（内置开发者共享 client id；普通用户无需 Azure）→ 浏览器回环 → 显示账号；`unit.platform.oauth/loopback` | 自动（假 token 端点 + 回环流程）；真实授权按 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md) 人工验收 |
@@ -57,7 +57,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
-| 对象索引读写（`index.json`） | 添加目录 → 重启 → 列表仍在；`unit.engine.objectStore` | 已验证（单测；索引原子写 + 损坏回退） |
+| 对象索引读写（`yichuan.db` 的 `objects` 表） | 添加目录 → 重启 → 列表仍在；`unit.engine.store` | 已验证（单测；SQLite 按行写入 + 旧 JSON 迁移） |
 | 添加本地仓库 | 本地库右下角「＋ 添加目录」→ 选择含 `.git` 的目录 → 自动按 git 仓库出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addDirectory；e2e 覆盖） |
 | 添加目录自动识别 `.git` | 添加对话框只填路径：普通目录 → 无 target；含 `.git` → git 仓库；详情里可 `git init` 转为 repo | 已验证（`e2e.publish` add-directory 测试 + 真实临时目录 UI 添加/初始化） |
 | 目录属性现场重建 | 删除 `.git` 后刷新/5s watcher：对象从 repo 变为普通目录；索引 schema 2 不含 `kind/name/target/remote` | 已验证（e2e metadata 测试 + UI 卡片变为「普通目录」） |
@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **151 tests / 151 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **152 tests / 152 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **151/151**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **152/152**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -195,7 +195,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 同库串行 | 同一对象连续排 3 个任务 | 任一时刻该对象最多 1 个任务；完成顺序与入队顺序一致 |
 | 条件 FIFO | 对象 A 的任务 1 在跑，排入 A 的任务 2、对象 B 的任务 1 | B 的任务先推进；A 的任务 2 等 A1 完成后才推进，不被其他对象阻塞 |
 | 批量下载 | 多个远程库同时下载 | 先完成全部预检并同时入队 export 任务，由引擎并发槽位执行，而不是逐个等待 |
-| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 151/151 |
+| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 152/152 |
 
 ## 9. 远端仓库分支展开（D84）
 
@@ -226,8 +226,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 运行中新增 | APP 运行中在工作目录新建一个文件夹并等待 ≤30 秒 | 新目录自动加入本地库，无需点击任何扫描按钮 |
 | 不递归 | 普通目录内再放一个 `.git` 子目录 | 只扫描一级子目录，不把嵌套目录登记为独立对象 |
 | 跳过系统/隐藏目录 | 增加 `.hidden`、`node_modules` | 不自动加入 |
-| 新增标记 | 等待自动新增目录出现 | 卡片在现有状态 badge 左侧显示「新增」；`index.json` 中该对象 `isNew=true` |
-| 点击清除 | 点击带「新增」的卡片 | 正常打开属性抽屉；「新增」消失，`index.json` 中该标记被清除；再次启动仍不显示 |
+| 新增标记 | 等待自动新增目录出现 | 卡片在现有状态 badge 左侧显示「新增」；`yichuan.db` 的 `objects` 行中 `isNew=true` |
+| 点击清除 | 点击带「新增」的卡片 | 正常打开属性抽屉；「新增」消失，`yichuan.db` 中该标记被清除；再次启动仍不显示 |
 | 已存在 | 再次扫描 | 不重复登记，也不重置用户已清除的「新增」标记 |
 | 不删除 | 自动扫描期间移除某个已登记目录 | 自动扫描只增不删；缺失条目仍由本地库刷新按钮对账 |
 | 手动添加 | 通过「添加目录」或拖入新增目录 | 正常登记，但不显示「新增」 |
@@ -241,6 +241,19 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 已开始不可取消 | 对已经进入 packing/uploading/dispatching 或已派发的任务调用取消 | 拒绝并提示「任务已经开始执行，不能取消」；任务继续原流程 |
 | 分组展示 | 取消后查看任务中心 | 新增「已取消」分组，任务带「⊘ 已取消」；不混入「进行中/已完成/失败」 |
 | 状态持久化 | 取消后重启 APP | 任务保持 `cancelled`，不会重新入队 |
-| 自动化覆盖 | `unit.engine.tasks.test.ts` D89 用例 | 单个取消、批量取消、已开始拒绝通过（`npm test` 151/151） |
+| 自动化覆盖 | `unit.engine.tasks.test.ts` D89 用例 | 单个取消、批量取消、已开始拒绝通过（`npm test` 152/152） |
 
 
+
+## 13. SQLite 与便携数据目录（D90）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 首次迁移 | 旧版 `%APPDATA%/Yichuan` 有数据，启动新版本 | 数据复制到程序目录 `data/`；任务/对象/远程缓存写入 `yichuan.db`；旧 JSON 改名为 `.migrated`；旧目录保留 |
+| 数据位置 | 查看启动日志/`service.json` | `dataDir` 为 `<程序目录>/data`（开发态 `app/data`），不再使用 appdata |
+| SQLite 内容 | 查询 `yichuan.db` | `tasks` / `objects` / `remote_repos` / `remote_repo_caches` 行数与快照一致；`config.json` 不含 `repoCache` |
+| 任务持久化 | 添加/取消/完成任务后重启 | 任务状态保持，不再整文件重写 `tasks.json` |
+| 本地库持久化 | 添加/删除/标记新增后重启 | 对象行保持，`isNew` 标记保持 |
+| 远程缓存持久化 | 刷新远程仓库后重启 | 账号仓库列表与 `fetchedAt` 从 SQLite 恢复，不访问网络 |
+| 损坏回退 | 旧 `index.json`/`tasks.json` 损坏后再启动 | 对应旧文件改名为 `.bad`，SQLite 空表启动，不阻塞 APP |
+| 自动化覆盖 | `unit.engine.store` SQLite migration 用例 | 旧 JSON 一次导入、改名 `.migrated`、重载不重复（`npm test` 152/152） |

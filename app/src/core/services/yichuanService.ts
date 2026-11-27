@@ -108,6 +108,7 @@ import { createTemplateLoader } from '../relaydeploy/template'
 import { createRelayDeployer, RELAY_REPO_NAME } from '../relaydeploy/deployer'
 import { defaultAccount } from '../config/defaults'
 import { createObjectIndex } from '../objects/store'
+import { openAppDatabase, withTransaction } from '../db/database'
 import { scanWorkspace } from '../objects/scanner'
 import { computeBranchStatuses, deriveBadge, inspectRepo, refShortName, sanitizeRemoteUrl } from '../objects/inspector'
 import { readPublishFile, writePublishFile } from '../objects/publishFile'
@@ -151,8 +152,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
   const configStore = createConfigStore(paths, clock)
   const secretStore = createSecretStore({ paths: { dataDir: paths.dataDir }, backend: secretBackend, clock })
-  const index = createObjectIndex(paths, clock)
-  const taskStore = createTaskStore(paths, clock)
+  const database = openAppDatabase(paths.databaseFile)
+  const index = createObjectIndex(paths, clock, { database })
+  const taskStore = createTaskStore(paths, clock, { database })
   const git: GitPort = createGit(runner)
   const archive: ArchiveTool = createArchiveTool(runner)
 
@@ -552,6 +554,61 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     return relaySummaryFor(activeAccount())
   }
 
+  /** D90: remote repository cache lives in SQLite, one row per repo. */
+  function readRepoCache(accountId: string): GithubRepoCache | null {
+    const head = database
+      .prepare('SELECT fetched_at FROM remote_repo_caches WHERE account_id = ?')
+      .get(accountId) as { fetched_at?: number } | undefined
+    if (!head) return null
+    const rows = database
+      .prepare('SELECT data FROM remote_repos WHERE account_id = ? ORDER BY full_name ASC')
+      .all(accountId) as Array<{ data: string }>
+    const repos: GithubRepo[] = []
+    for (const row of rows) {
+      try {
+        repos.push(JSON.parse(row.data) as GithubRepo)
+      } catch {
+        // Skip a single corrupt cache row.
+      }
+    }
+    return { fetchedAt: Number(head.fetched_at) || 0, repos }
+  }
+
+  function writeRepoCache(accountId: string, cache: GithubRepoCache): void {
+    const clear = database.prepare('DELETE FROM remote_repos WHERE account_id = ?')
+    const insert = database.prepare(
+      'INSERT OR REPLACE INTO remote_repos(account_id, full_name, data) VALUES (?, ?, ?)'
+    )
+    withTransaction(database, () => {
+      clear.run(accountId)
+      for (const repo of cache.repos) {
+        insert.run(accountId, repo.fullName.toLowerCase(), JSON.stringify(repo))
+      }
+      database
+        .prepare(
+          'INSERT INTO remote_repo_caches(account_id, fetched_at) VALUES (?, ?) ' +
+            'ON CONFLICT(account_id) DO UPDATE SET fetched_at = excluded.fetched_at'
+        )
+        .run(accountId, cache.fetchedAt)
+    })
+  }
+
+  function deleteRepoCache(accountId: string): void {
+    withTransaction(database, () => {
+      database.prepare('DELETE FROM remote_repos WHERE account_id = ?').run(accountId)
+      database.prepare('DELETE FROM remote_repo_caches WHERE account_id = ?').run(accountId)
+    })
+  }
+
+  /** One-time import of pre-D90 `repoCache` fields from config.json. */
+  async function migrateRepoCacheFromConfig(): Promise<void> {
+    for (const account of accounts()) {
+      if (!account.repoCache) continue
+      if (readRepoCache(account.id) === null) writeRepoCache(account.id, account.repoCache)
+      await updateAccount(account.id, { repoCache: null })
+    }
+  }
+
   async function pathExists(target: string): Promise<boolean> {
     try {
       await fs.access(target)
@@ -834,7 +891,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         activeAccountId: active?.id ?? null,
         user: active?.user ?? null,
         autoRefreshRepos: active?.autoRefreshRepos ?? false,
-        remoteRepos: active?.repoCache ?? null
+        remoteRepos: active ? readRepoCache(active.id) : null
       },
       onedrive: { account: cfg.onedrive.account, authorizedAt: cfg.onedrive.authorizedAt },
       relay: relaySummary(),
@@ -1456,7 +1513,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     // D84: refreshing the repo list must not discard already-fetched branch
     // lists; keep the per-repo branch cache for repos that still exist.
     const previous = new Map(
-      (account.repoCache?.repos ?? []).map((repo) => [
+      (readRepoCache(account.id)?.repos ?? []).map((repo) => [
         `${repo.owner}/${repo.name}`.toLowerCase(),
         repo
       ])
@@ -1468,7 +1525,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         : repo
     })
     const cache: GithubRepoCache = { fetchedAt: clock.now(), repos: merged }
-    if (account) await updateAccount(account.id, { repoCache: cache })
+    writeRepoCache(account.id, cache)
     return cache
   }
 
@@ -1481,7 +1538,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     const account = activeAccount()
     if (!account || !account.autoRefreshRepos) return
     const now = clock.now()
-    if (account.repoCache && now - account.repoCache.fetchedAt < DAY_MS) return
+    const cache = readRepoCache(account.id)
+    if (cache && now - cache.fetchedAt < DAY_MS) return
     if (now - lastAutoRepoAttemptAt < DAY_MS) return
     lastAutoRepoAttemptAt = now
     try {
@@ -1643,7 +1701,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     branches: RemoteBranchView[]
   ): Promise<void> {
     const account = activeAccount()
-    const cache = account?.repoCache
+    const cache = account ? readRepoCache(account.id) : null
     if (!account || !cache) return
     const wanted = `${owner}/${repo}`.toLowerCase()
     const fetchedAt = clock.now()
@@ -1652,7 +1710,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         ? { ...entry, branches, branchesFetchedAt: fetchedAt }
         : entry
     )
-    await updateAccount(account.id, { repoCache: { ...cache, repos } })
+    writeRepoCache(account.id, { ...cache, repos })
   }
 
   async function loadRemoteBranches(
@@ -1666,9 +1724,12 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       // D76: a short memory cache keeps dialogs from hammering the API.
       const hit = remoteBranchCache.get(cacheKey)
       if (hit && now - hit.at < 30_000) return hit.branches
-      const cachedRepo = activeAccount()?.repoCache?.repos.find(
-        (entry) => `${entry.owner}/${entry.name}`.toLowerCase() === cacheKey
-      )
+      const cacheAccount = activeAccount()
+      const cachedRepo = cacheAccount
+        ? readRepoCache(cacheAccount.id)?.repos.find(
+            (entry) => `${entry.owner}/${entry.name}`.toLowerCase() === cacheKey
+          )
+        : undefined
       if (
         cachedRepo?.branches &&
         cachedRepo.branchesFetchedAt !== null &&
@@ -1688,6 +1749,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   const service: YichuanService = {
     async init() {
       await configStore.load()
+      await migrateRepoCacheFromConfig()
       await runLegacySecretMigration()
       await index.load()
       await migratePublishTargets()
@@ -1780,6 +1842,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       engine = null
       await taskStore.save().catch(() => undefined)
       await index.save().catch(() => undefined)
+      try {
+        database.close()
+      } catch {
+        // Already closed or never opened.
+      }
       listeners.clear()
       localInfo = null
     },
@@ -1871,6 +1938,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const next = accounts().filter((account) => account.id !== id)
       const activeId = config().github.activeAccountId === id ? (next[0]?.id ?? null) : config().github.activeAccountId
       await configStore.update({ github: { accounts: next, activeAccountId: activeId } })
+      deleteRepoCache(id)
       deployers.delete(id)
       patManagers.delete(id)
       emit({ type: 'snapshot-changed', reason: 'account-removed' })
@@ -3114,13 +3182,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const pat = await requirePat('repo.delete', '删除仓库所需 PAT')
       await githubAnonymous(pat).deleteRepo(owner, repo)
       const account = activeAccount()
-      const cache = account?.repoCache ?? null
+      const cache = account ? readRepoCache(account.id) : null
       if (account && cache) {
         const repos = cache.repos.filter(
           (entry: GithubRepo) =>
             !(entry.owner.toLowerCase() === owner.toLowerCase() && entry.name.toLowerCase() === repo.toLowerCase())
         )
-        await updateAccount(account.id, { repoCache: { ...cache, repos } })
+        writeRepoCache(account.id, { ...cache, repos })
       }
       emit({ type: 'snapshot-changed', reason: 'remote-repo-deleted' })
     },

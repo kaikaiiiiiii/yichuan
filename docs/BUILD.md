@@ -28,7 +28,7 @@
 | 打包 | **electron-builder**（NSIS） | Windows installer 首选 |
 | 渲染层 | **React** | 侧栏 + 主屏的结构用组件模型最直接 |
 | 状态 | 主进程是唯一状态源，渲染层只读快照 + IPC 事件 | 不引状态库，避免双份真相 |
-| 持久化 | JSON 文件（`%APPDATA%/Yichuan/`） | 数据量小，可人工检视 |
+| 持久化 | SQLite（程序目录 `data/yichuan.db`）+ 小型 JSON | 任务/对象/远程缓存量大，SQLite 按行写入；`node:sqlite` 内置，无额外依赖 |
 | 凭据 | **Electron `safeStorage`**（Windows 下即 DPAPI） | 内置，不需要 keytar |
 | 本地端口 | `node:http` | 只有几条路由，不值得引框架 |
 | GitHub API | 手写 `fetch` 封装 | 十来个接口，不引 octokit |
@@ -106,7 +106,7 @@ Yichuan/
 
 | 任务 | 验收 |
 |---|---|
-| 配置读写（`%APPDATA%/Yichuan/config.json`） | 重启后设置仍在 |
+| 配置读写（程序目录 `data/config.json`） | 重启后设置仍在 |
 | 凭据加解密（safeStorage） | 配置文件里看不到明文 |
 | 录入 PAT + 逐项权限检查 | 设置页逐项显示"已覆盖 / 缺失" |
 | OD OAuth（回环）+ 保存 refresh token | 显示已授权账号 |

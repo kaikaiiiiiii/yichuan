@@ -28,6 +28,7 @@ test('temp paths: full AppPaths, log dir and recursive cleanup', async () => {
     assert.equal(paths.configFile, path.join(temp.root, 'config.json'))
     assert.equal(paths.indexFile, path.join(temp.root, 'index.json'))
     assert.equal(paths.tasksFile, path.join(temp.root, 'tasks.json'))
+    assert.equal(paths.databaseFile, path.join(temp.root, 'yichuan.db'))
     assert.equal(paths.serviceFile, path.join(temp.root, 'service.json'))
     assert.equal(paths.packagesDir, path.join(temp.root, 'packages'))
     assert.equal(paths.logFile, path.join(paths.logDir, 'app.jsonl'))

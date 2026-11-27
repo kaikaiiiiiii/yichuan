@@ -271,7 +271,20 @@ export function createConfigStore(paths: { configFile: string }, clock: Clock): 
 
   const saveUnlocked = async (next: AppConfig): Promise<void> => {
     validateConfig(next)
-    await writeJsonAtomic(file, next)
+    // D90: the remote repository cache lives in SQLite, never in config.json.
+    const diskAccounts = next.github.accounts.map((account) => {
+      const copy: Record<string, unknown> = { ...account }
+      delete copy['repoCache']
+      return copy as unknown as GithubAccount
+    })
+    const disk: AppConfig = {
+      ...next,
+      github: {
+        ...next.github,
+        accounts: diskAccounts
+      }
+    }
+    await writeJsonAtomic(file, disk)
     current = next
     loaded = true
   }

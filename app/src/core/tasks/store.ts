@@ -1,8 +1,11 @@
 /**
- * Task record store (DESIGN.md §5.1, IMPLEMENTATION.md §3).
+ * Task record store (DESIGN.md §5.1, IMPLEMENTATION.md §3, D90).
  *
  * Only the *fact that a task was created* and its inputs are authoritative;
  * everything else is a cached derivation that reconciliation may overwrite.
+ *
+ * One SQLite row per task replaces the old whole-file `tasks.json` rewrite.
+ * A legacy JSON file is imported once and renamed to `.migrated`.
  *
  * D59 retention: the task centre keeps the newest **999 completed** tasks.
  * Tasks still in flight and tasks in a failed/invalid state are never trimmed
@@ -10,12 +13,12 @@
  */
 
 import { promises as fs } from 'node:fs'
-import * as path from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
 import type { AppPaths, Clock, TaskStore } from '../ports'
 import type { TaskRecord } from '../types'
-import { TASKS_SCHEMA } from '../types'
 import { YichuanError } from '../errors'
-import { ensureDir, readJsonStrict, writeJsonAtomic } from '../util/json'
+import { readJsonStrict } from '../util/json'
+import { openAppDatabase, withTransaction } from '../db/database'
 
 interface TasksDocument {
   schema: number
@@ -51,60 +54,77 @@ function coerceTask(value: unknown): TaskRecord | null {
 
 export interface TaskStoreOptions {
   onCorrupt?: (error: unknown) => void
+  /** Shared service database; tests may omit it and get a private connection. */
+  database?: DatabaseSync
 }
 
 export function createTaskStore(paths: AppPaths, clock: Clock, options: TaskStoreOptions = {}): TaskStore {
   const file = paths.tasksFile
+  const db = options.database ?? openAppDatabase(paths.databaseFile)
+  const ownsDatabase = options.database === undefined
   let tasks: TaskRecord[] = []
 
-  async function persist(): Promise<void> {
-    await ensureDir(path.dirname(file))
-    await writeJsonAtomic(file, { schema: TASKS_SCHEMA, tasks } satisfies TasksDocument)
+  function rowsToTasks(): TaskRecord[] {
+    const rows = db.prepare('SELECT data FROM tasks').all() as Array<{ data: string }>
+    const loaded: TaskRecord[] = []
+    for (const row of rows) {
+      try {
+        const task = coerceTask(JSON.parse(row.data))
+        if (task) loaded.push(task)
+      } catch {
+        // One broken row must not hide the rest.
+      }
+    }
+    return loaded
   }
 
-  // The engine updates tasks from both the serial drive loop and the
-  // reconciliation tick; two concurrent renames of tasks.json can hit EPERM on
-  // Windows, so all writes go through one promise chain (with a snapshot).
-  let writeChain: Promise<void> = Promise.resolve()
-  function persistSerialized(): Promise<void> {
-    const snapshot: TasksDocument = { schema: TASKS_SCHEMA, tasks: tasks.slice() }
-    const run = writeChain.then(async () => {
-      await ensureDir(path.dirname(file))
-      await writeJsonAtomic(file, snapshot)
-    })
-    writeChain = run.catch(() => undefined)
-    return run
-  }
-
-  async function backupStructuralCorruption(): Promise<void> {
+  async function backupLegacy(suffix: '.bad' | '.migrated'): Promise<void> {
     try {
       const stat = await fs.stat(file).catch(() => null)
-      if (stat) await fs.rename(file, `${file}.bad`)
+      if (stat) await fs.rename(file, `${file}${suffix}`)
     } catch {
-      // nothing else to do
+      // If even the rename fails there is nothing useful left to do.
     }
+  }
+
+  async function migrateLegacyJson(): Promise<void> {
+    let doc: TasksDocument | null = null
+    try {
+      doc = await readJsonStrict<TasksDocument>(file)
+    } catch (error) {
+      options.onCorrupt?.(error)
+      await backupLegacy('.bad')
+      return
+    }
+    if (doc === null || doc === undefined) return
+    if (typeof doc !== 'object' || !Array.isArray((doc as TasksDocument).tasks)) {
+      options.onCorrupt?.(new Error('tasks.json: tasks is not an array'))
+      await backupLegacy('.bad')
+      return
+    }
+    const insert = db.prepare('INSERT OR REPLACE INTO tasks(id, created_at, state, data) VALUES (?, ?, ?, ?)')
+    withTransaction(db, () => {
+      for (const entry of (doc as TasksDocument).tasks) {
+        const task = coerceTask(entry)
+        if (task) insert.run(task.id, task.createdAt ?? 0, task.state, JSON.stringify(task))
+      }
+    })
+    await backupLegacy('.migrated')
+  }
+
+  function writeTask(task: TaskRecord): void {
+    db.prepare(
+      'INSERT INTO tasks(id, created_at, state, data) VALUES (?, ?, ?, ?) ' +
+        'ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at, state = excluded.state, data = excluded.data'
+    ).run(task.id, task.createdAt ?? 0, task.state, JSON.stringify(task))
   }
 
   const store: TaskStore = {
     async load(): Promise<void> {
-      tasks = []
-      await ensureDir(path.dirname(file)).catch(() => undefined)
-      try {
-        const doc = await readJsonStrict<TasksDocument>(file)
-        if (doc === null || doc === undefined) return
-        if (typeof doc !== 'object' || !Array.isArray((doc as TasksDocument).tasks)) {
-          throw new Error('tasks.json: tasks is not an array')
-        }
-        const coerced: TaskRecord[] = []
-        for (const entry of (doc as TasksDocument).tasks) {
-          const task = coerceTask(entry)
-          if (task) coerced.push(task)
-        }
-        tasks = coerced
-      } catch (error) {
-        options.onCorrupt?.(error)
-        await backupStructuralCorruption()
-        tasks = []
+      tasks = rowsToTasks()
+      if (tasks.length === 0) {
+        await migrateLegacyJson()
+        tasks = rowsToTasks()
       }
     },
 
@@ -121,8 +141,8 @@ export function createTaskStore(paths: AppPaths, clock: Clock, options: TaskStor
       if (tasks.some((entry) => entry.id === task.id)) {
         throw new YichuanError('invalid_request', '任务标识重复，请重试。', { detail: `id: ${task.id}` })
       }
+      writeTask(task)
       tasks.push(task)
-      await persistSerialized()
     },
 
     async update(id: string, patch: Partial<TaskRecord>): Promise<TaskRecord> {
@@ -137,8 +157,8 @@ export function createTaskStore(paths: AppPaths, clock: Clock, options: TaskStor
         id: current.id,
         updatedAt: clock.now()
       }
+      writeTask(next)
       tasks[position] = next
-      await persistSerialized()
       return next
     },
 
@@ -149,12 +169,20 @@ export function createTaskStore(paths: AppPaths, clock: Clock, options: TaskStor
         .sort((a, b) => b.createdAt - a.createdAt)
       if (historic.length <= TASK_HISTORY_LIMIT) return
       const keep = new Set(historic.slice(0, TASK_HISTORY_LIMIT).map((task) => task.id))
+      const removed = tasks.filter((task) => isHistoricTask(task) && !keep.has(task.id))
+      withTransaction(db, () => {
+        const remove = db.prepare('DELETE FROM tasks WHERE id = ?')
+        for (const task of removed) remove.run(task.id)
+      })
       tasks = tasks.filter((task) => !isHistoricTask(task) || keep.has(task.id))
-      await persistSerialized()
     },
 
     async save(): Promise<void> {
-      await persistSerialized()
+      // SQLite writes are durable at statement level; kept for the port.
+    },
+
+    close(): void {
+      if (ownsDatabase) db.close()
     }
   }
 

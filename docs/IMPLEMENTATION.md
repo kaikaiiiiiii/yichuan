@@ -29,6 +29,7 @@ Yichuan/
 │       │   ├── api.ts          YichuanService 门面接口（唯一状态源的方法集）
 │       │   ├── util/           纯工具：ids、json 原子读写、logger、sha256、路径、exec、archive、git
 │       │   ├── crypto/         YIC_KEY 生成 / ChaCha20-Poly1305 封装
+│       │   ├── db/             SQLite（node:sqlite）连接、schema、事务
 │       │   ├── config/         config.json 读写、默认值、迁移
 │       │   ├── credentials/    凭据库（按权限项）、safeStorage 后端适配在 main
 │       │   ├── github/         GitHub API 客户端（含 dispatch / run / secret / Git Data API / sealed box）
@@ -60,19 +61,22 @@ Yichuan/
 
 ---
 
-## 2. 数据落盘（%APPDATA%/Yichuan/）
+## 2. 数据落盘（程序目录下的 `data/`，D90）
+
+所有持久数据都在**程序所在目录的 `data/`**，不再写 `%APPDATA%/Yichuan`。首次启动会把旧 `%APPDATA%/Yichuan` 里的数据文件复制过来（Chromium `runtime/` 除外），旧目录保留作为备份。开发态是 `<repo>/app/data`；打包态是可执行文件旁的 `data/`，因此安装目录必须可写。
 
 | 文件 | 内容 | 备注 |
 |---|---|---|
-| `config.json` | `AppConfig`（**无凭据**）；`github.repoCache` 保存远端仓库列表缓存与 `fetchedAt`，`github.autoRefreshRepos` 控制每日刷新 | 原子写（tmp + rename），带 `schema` |
-| `index.json` | schema 2：只保存 `id/path + transport + bases/lastProbe + timestamps`；`kind`、`name`、git 信息、发布目标都不落盘 | 原子写；启动时扫描目录重建视图 |
+| `yichuan.db` | SQLite（`node:sqlite`）：`tasks` 每任务一行、`objects` 每本地库对象一行、`remote_repos`/`remote_repo_caches` 每账号远程缓存 | WAL；启动时自动从旧 `index.json`/`tasks.json` 导入并改名为 `.migrated` |
+| `config.json` | 小型 `AppConfig`（**无凭据、无 repoCache**） | 原子写（tmp + rename），带 `schema` |
 | `<发布目录>/.yic/publish` | 发布目标：`remote` / `branch` / `lastUpdate` 三行文本；`.yic/.gitignore` 内容为 `*` | 由目录自己持有，snapshot 排除 `.yic` |
-| `tasks.json` | 任务记录（输入 + 派生状态快照） | 已完成保留 999 条（D59） |
 | `secrets.json` | 经 `safeStorage` 加密后的密文 | 密钥库后端在 main；内核只认 `SecretBackend` |
 | `service.json` | 本地 HTTP 端口 + 令牌 | 0600；令牌不回传渲染层 |
-| `runtime/` | Electron 的 userData（Chromium 缓存 / Local Storage） | `app.setPath('userData', %APPDATA%/Yichuan/runtime)`，与配置文件隔离 |
+| `runtime/` | Electron 的 userData（Chromium 缓存 / Local Storage） | `app.setPath('userData', <data>/runtime)`，与配置文件隔离 |
 | `logs/app.jsonl` | 结构化日志 | 环形保留（默认 2000 行） |
 | `packages/<txn>/` | 任务包 / bundle 临时文件 | 任务结束后删除 |
+
+SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用旧 schema）；远程仓库缓存按 `account_id + full_name` 一行一个仓库。`config.json` 只保留账号身份、设置、relay 状态等小数据。
 
 `safeStorage` 不可用时（例如 Linux 无 keyring）：`SecretBackend.available === false`，
 凭据功能直接报 `not_configured`，**不降级成明文**。
@@ -82,7 +86,7 @@ Yichuan/
 ## 3. 任务引擎
 
 **唯一状态源**：`services/YichuanServiceImpl`。渲染层只拿 `AppSnapshot` + `ServiceEvent`。
-**状态是派生的**（DESIGN §5.1）：`tasks.json` 只持久化「任务被创建」及输入；每次对账从三个源重推：
+**状态是派生的**（DESIGN §5.1）：`yichuan.db` 的 `tasks` 表只持久化「任务被创建」及输入；每次对账从三个源重推：
 
 1. **OD 上的文件**：`in/<txn>.tar` 是否还在、`out/<txn>.tar` 是否出现；结果包里的 `status.json`。
 2. **远端 ref**：GitHub API 读目标分支，与 `base` / `targetSha` 比对。
@@ -136,7 +140,7 @@ Yichuan/
 | P19 | Electron 下的 ChaCha20-Poly1305 | Electron 45.4.1 的 Node 使用 BoringSSL，`crypto.getCiphers()` 中没有 `chacha20-poly1305`，`createCipheriv` 直接抛 `Unknown cipher`；系统 Node/OpenSSL 与 Actions runner 都有。Relay 协议固定该算法，因此 APP 侧改为纯 JS AEAD（`crypto/chacha20poly1305.ts`，复用已测试的 Poly1305），并用 RFC 8439 向量、`node:crypto` 随机向量和 relay 双向解密互操作验证。 |
 | P20 | 替身模板 workflow 路径与首检 | ① workflow 原写 `node relay/relay/main.mjs`，但模板根是 `relay/`，部署后代码实际在 `relay/main.mjs`；已改为 `node relay/main.mjs` 并更新模板测试。② 全新 AppFolder 没有 `in/`、`out/`；个人 OneDrive 对 `POST /special/approot/children` 会返回 `400 invalidRequest`，而**向子路径 PUT 内容会自动创建父目录**。APP/relay 创建目录改为：PUT 一个零字节 `.yichuan-folder` 标记，再 DELETE 标记（目录保留）。③ ≤1 MiB 的结果/状态包改用普通 PUT，避免 upload session 的首包竞态；upload session 路径保留给大包。④ relay 失败事件增加 HTTP status（不记录 URL/路径/token），便于定位 `od_error`。 |
 | P21 | 代码库网格 + 右侧属性抽屉 | 侧栏改为纯导航（代码库 / 任务中心 / 设置）；对象列表移到工作区的普通圆角矩形卡片网格（名称大字置顶，图标+远端小字在下，底部署上次检查；多 remote 显示“多个远端”）；选中对象不再整屏替换，而是在 `workspace` 右侧渲染 `detail-drawer`，网格保持可见并高亮选中卡片。`ObjectRecord.remoteCount` 在新增/扫描时写入，旧索引启动后后台补读；窄窗口（≤1080px）抽屉改为固定覆盖；`Esc` / `×` 关闭。原详情页组件保留，增加 `onClose` 与抽屉内排版。 |
-| P22 | Github 代码库 + 远端仓库缓存 | 侧栏新增 `Github 代码库`（原`代码库`改名`本地库`）。`GET /user/repos?affiliation=owner` 的结果写入 `config.github.repoCache`（`fetchedAt + repos`），打开页面只读缓存；标题右侧刷新 icon 手动拉取。`config.github.autoRefreshRepos` 控制每日更新：服务启动后及每小时检查缓存是否超过 24h，过期则后台刷新。远端仓库属性抽屉提供“在 GitHub 打开”和删除仓库（输入 `owner/repo` 确认）；设置危险区域只保留清空 OD 任务包。删除成功后同时从缓存移除该仓库。 |
+| P22 | Github 代码库 + 远端仓库缓存 | 侧栏新增 `Github 代码库`（原`代码库`改名`本地库`）。`GET /user/repos?affiliation=owner` 的结果写入远端仓库缓存（早期在 `config.github.repoCache`；D90 起在 SQLite 的 `remote_repos`/`remote_repo_caches`，`fetchedAt + repos`），打开页面只读缓存；标题右侧刷新 icon 手动拉取。`config.github.autoRefreshRepos` 控制每日更新：服务启动后及每小时检查缓存是否超过 24h，过期则后台刷新。远端仓库属性抽屉提供“在 GitHub 打开”和删除仓库（输入 `owner/repo` 确认）；设置危险区域只保留清空 OD 任务包。删除成功后同时从缓存移除该仓库。 |
 | P23 | 本地 remote 列表 + 本地/远端跳转 | `ObjectRecord.remotes` 缓存 `git remote -v` 行（`name/url/githubFullName`），新增时写入、旧索引启动后台补读；详情打开时再经 `listObjectRemotes` 实时读一次。本地仓库属性抽屉新增“远端路径”卡片列出全部 remote（长 URL ellipsis + title 全文）。任一本机 remote 与 Github 代码库缓存中的 `owner/repo` 匹配时，本地详情显示“跳到远端”，远端详情显示“跳到本地”；只切换 `View`，不发起网络请求。 |
 | P24 | 添加目录与发布解耦 | `addDirectory(path)` 只看**当前目录下是否有 `.git`**（不向上找父仓库）：有则按 repo 对象登记，无则按普通目录登记。添加对话框不再选类型或填发布目标。普通目录详情提供 `initLocalGit`（原地 git init）和 `publishDirectory`（在发布对话框里填发布远端 URL；目标不存在时可创建空仓库，默认私有，再入 snapshot 任务）。发布会把目标写入 `.yic/publish`。 |
 | P25 | 非当前分支推送的目标提交 | `preparePush` 原来取 `HEAD` 作为 targetSha，批量同步非当前分支时会把当前分支 SHA 当成目标；relay 实际推的是目标分支，APP 对账因此报“run 成功但 ref 未达到目标”。改为 `git rev-parse <target ref>` 解析目标分支 SHA，bundle、targetSha 与对账统一使用它；新增 e2e 覆盖非当前分支推送且不移动当前分支。 |
@@ -150,6 +154,7 @@ Yichuan/
 | P33 | 工作目录一级扫描（D87） | `scanner.ts` 不再递归：只读工作目录的直接子目录，按 `.git` / `.yic/publish` / 都没有分类为 `repo` / `publish` / `plain`，跳过隐藏目录、`node_modules` 和系统目录。`ScanCandidate` 增加 `kind`；`ScanDialog` 默认全选所有新候选，通过 `addDropped` 一次登记（内部走 `addDirectory`，不再误用 `addRepo`）；本地库工具栏增加扫描入口，空状态卡片文案同步更新。**P34 已改为自动扫描并删除 ScanDialog。** |
 | P34 | 工作目录自动扫描 + 新增 badge（D88） | 服务启动时在 `init()` 中先 `autoScanWorkspace()`，之后每 30 秒扫描；新增对象通过 `addLocalObjectAt(path, true)` 写入 `isNew: true`（`index.json` 只持久化 true）。`markObjectSeen(id)` 清除标记并持久化。`ObjectRecord.isNew` 在 store 的 `toStored`/`coerceRecord` 中往返保留。GUI 移除扫描按钮/对话框，`RepoFolder` 用 `repo-folder-badges` 容器把「新增」badge 放到现有 badge 左侧；正常点击卡片时先异步 `markObjectSeen` 再打开抽屉，打开抽屉逻辑不变。 |
 | P35 | 草稿任务取消（D89） | `TaskEngine.cancel(id)` 只接受 `draft` + `dispatchedAt=null` 且不在 `busy` 中的任务；同步从 `queue/queued` 移除后写 `state='cancelled'` 并记录 note。`cancelDrafts()` 遍历当前草稿逐个取消。`TaskState`/标签/终态/历史 trim/托盘活跃数都加入 `cancelled`；任务中心新增「已取消」分组、行级「取消」和顶部「取消所有草稿」；引擎一旦开始执行或派发则拒绝取消，D44 不变。 |
+| P36 | SQLite + 便携数据目录（D90） | 新增 `core/db/database.ts`，使用内置 `node:sqlite` 建立 `tasks`/`objects`/`remote_repos`/`remote_repo_caches` 表；`TaskStore`/`ObjectIndex` 从 JSON 全文重写改为按行写入，并在首次加载时把旧 `tasks.json`/`index.json` 导入 SQLite 后改名为 `.migrated`。`config.json` 的 `repoCache` 启动时导入 DB 并从磁盘清除。`main/paths.ts` 把数据目录改为程序目录下 `data/`（开发态 app/data），首次启动复制旧 `%APPDATA%/Yichuan` 数据，Chromium userData 也改到 `data/runtime`。 |
 
 ---
 

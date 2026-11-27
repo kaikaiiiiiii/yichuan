@@ -20,7 +20,7 @@
 Yichuan 只区分两层对象：
 
 1. **远端库（remote library）**：当前 GitHub 账号下的仓库缓存。它不是本地对象，不写入本地索引；刷新它只更新缓存列表。
-2. **本地对象（local object）**：写入 `index.json` 的一个本地路径，`kind` 为：
+2. **本地对象（local object）**：写入本地对象索引（SQLite `objects` 表）的一个本地路径，`kind` 为：
    - `repo`：本地 git 仓库；
    - `dir`：普通目录或发布目录。
 

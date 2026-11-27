@@ -1393,6 +1393,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     } catch (error) {
       logger.warn('engine', '保存任务记录失败', { error: describeErrorForLog(error) })
     }
+    store.close()
   }
 
   const engine: TaskEngine = {

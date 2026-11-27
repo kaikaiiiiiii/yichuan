@@ -1,27 +1,24 @@
 /**
- * Local object index (DESIGN.md §4.5, D27–D29/D34/D78).
+ * Local object index (DESIGN.md §4.5, D27–D29/D34/D78, D90).
  *
- * `index.json` is the answer to "which directories does this machine manage?".
- * Schema 2 stores only the path identity plus APP-owned data (transport choice,
- * probe/base cache, timestamps). Directory attributes (`kind`, name, remotes,
- * current branch) and the publish target are read from the directory itself
- * (`.git` / `.yic/publish`) on every scan.
+ * The SQLite `objects` table is the answer to "which directories does this
+ * machine manage?". Each row stores the APP-owned data (transport choice,
+ * probe/base cache, timestamps, 新增 flag); directory attributes (`kind`, name,
+ * remotes, current branch) and the publish target are read from the directory
+ * itself (`.git` / `.yic/publish`) on every scan.
  *
- * Invariants:
- *  - one object per normalized local path,
- *  - one `repo` object per remote (a directory object may point wherever it
- *    likes — the same remote can be a push target for several snapshots),
- *  - a corrupt file never blocks the app: it is renamed to `index.json.bad`
- *    and an empty index is used.
+ * A legacy `index.json` is imported once and renamed to `.migrated`; a corrupt
+ * one is renamed to `.bad` and an empty index is used.
  */
 
 import { promises as fs, realpathSync } from 'node:fs'
 import * as path from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
 import type { AppPaths, Clock, ObjectIndex } from '../ports'
 import type { ObjectRecord } from '../types'
-import { INDEX_SCHEMA } from '../types'
 import { YichuanError } from '../errors'
-import { ensureDir, readJsonStrict, writeJsonAtomic } from '../util/json'
+import { readJsonStrict } from '../util/json'
+import { openAppDatabase, withTransaction } from '../db/database'
 
 interface IndexDocument {
   schema: number
@@ -162,6 +159,8 @@ function coerceRecord(value: unknown): ObjectRecord | null {
 export interface ObjectIndexOptions {
   /** Optional sink for the "corrupt index" warning (tests may capture it). */
   onCorrupt?: (error: unknown) => void
+  /** Shared service database; tests may omit it and get a private connection. */
+  database?: DatabaseSync
 }
 
 /**
@@ -175,59 +174,66 @@ export function createObjectIndex(
   options: ObjectIndexOptions = {}
 ): ObjectIndex {
   const file = paths.indexFile
+  const db = options.database ?? openAppDatabase(paths.databaseFile)
+  const ownsDatabase = options.database === undefined
   let objects: ObjectRecord[] = []
 
-  async function backupCorrupt(): Promise<void> {
+  function rowsToObjects(): ObjectRecord[] {
+    const rows = db.prepare('SELECT data FROM objects').all() as Array<{ data: string }>
+    const loaded: ObjectRecord[] = []
+    for (const row of rows) {
+      try {
+        const record = coerceRecord(JSON.parse(row.data))
+        if (record) loaded.push(record)
+      } catch {
+        // A single broken row must not hide the rest.
+      }
+    }
+    return loaded
+  }
+
+  async function backupLegacy(suffix: '.bad' | '.migrated'): Promise<void> {
     try {
       const stat = await fs.stat(file).catch(() => null)
-      if (!stat) return
-      await fs.rename(file, `${file}.bad`)
+      if (stat) await fs.rename(file, `${file}${suffix}`)
     } catch {
       // If even the rename fails there is nothing useful left to do.
     }
   }
 
-  async function persist(): Promise<void> {
-    await ensureDir(path.dirname(file))
-    await writeJsonAtomic(file, { schema: INDEX_SCHEMA, objects: objects.map(toStored) } satisfies IndexDocument)
-  }
-
-  // Serialize writes: engine tick + drive may update different objects at the
-  // same time; two concurrent atomic renames of index.json can fail on Windows.
-  let writeChain: Promise<void> = Promise.resolve()
-  function persistSerialized(): Promise<void> {
-    const snapshot: IndexDocument = { schema: INDEX_SCHEMA, objects: objects.map(toStored) }
-    const run = writeChain.then(async () => {
-      await ensureDir(path.dirname(file))
-      await writeJsonAtomic(file, snapshot)
+  async function migrateLegacyJson(): Promise<void> {
+    let doc: IndexDocument | null = null
+    try {
+      doc = await readJsonStrict<IndexDocument>(file)
+    } catch (error) {
+      options.onCorrupt?.(error)
+      await backupLegacy('.bad')
+      return
+    }
+    if (doc === null || doc === undefined) return
+    if (typeof doc !== 'object' || !Array.isArray((doc as IndexDocument).objects)) {
+      options.onCorrupt?.(new Error('index.json: objects is not an array'))
+      await backupLegacy('.bad')
+      return
+    }
+    const records: ObjectRecord[] = []
+    for (const entry of (doc as IndexDocument).objects) {
+      const record = coerceRecord(entry)
+      if (record) records.push(record)
+    }
+    const insert = db.prepare('INSERT OR REPLACE INTO objects(id, path, data) VALUES (?, ?, ?)')
+    withTransaction(db, () => {
+      for (const record of records) insert.run(record.id, record.path, JSON.stringify(toStored(record)))
     })
-    writeChain = run.catch(() => undefined)
-    return run
+    await backupLegacy('.migrated')
   }
 
   const index: ObjectIndex = {
     async load(): Promise<void> {
-      objects = []
-      await ensureDir(path.dirname(file)).catch(() => undefined)
-      try {
-        const doc = await readJsonStrict<IndexDocument>(file)
-        if (doc === null || doc === undefined) {
-          // No file yet, or the platform already backed up a corrupt file.
-          return
-        }
-        if (typeof doc !== 'object' || !Array.isArray((doc as IndexDocument).objects)) {
-          throw new Error('index.json: objects is not an array')
-        }
-        const coerced: ObjectRecord[] = []
-        for (const entry of (doc as IndexDocument).objects) {
-          const record = coerceRecord(entry)
-          if (record) coerced.push(record)
-        }
-        objects = coerced
-      } catch (error) {
-        options.onCorrupt?.(error)
-        await backupCorrupt()
-        objects = []
+      objects = rowsToObjects()
+      if (objects.length === 0) {
+        await migrateLegacyJson()
+        objects = rowsToObjects()
       }
     },
 
@@ -275,8 +281,12 @@ export function createObjectIndex(
         bases: { ...record.bases },
         remoteKey: record.remote ? remoteKeyOf(record.remote.owner, record.remote.repo) : record.remoteKey
       }
+      db.prepare('INSERT INTO objects(id, path, data) VALUES (?, ?, ?)').run(
+        next.id,
+        next.path,
+        JSON.stringify(toStored(next))
+      )
       objects.push(next)
-      await persistSerialized()
       return next
     },
 
@@ -287,8 +297,12 @@ export function createObjectIndex(
       }
       const current = objects[position] as ObjectRecord
       const next: ObjectRecord = { ...current, ...patch, id: current.id }
+      db.prepare('UPDATE objects SET path = ?, data = ? WHERE id = ?').run(
+        next.path,
+        JSON.stringify(toStored(next)),
+        id
+      )
       objects[position] = next
-      await persistSerialized()
       return next
     },
 
@@ -297,8 +311,8 @@ export function createObjectIndex(
       if (position < 0) {
         throw new YichuanError('invalid_request', '对象不存在或已被移除。', { detail: `id: ${id}` })
       }
+      db.prepare('DELETE FROM objects WHERE id = ?').run(id)
       objects.splice(position, 1)
-      await persistSerialized()
     },
 
     async touch(id: string, at?: number): Promise<void> {
@@ -306,7 +320,11 @@ export function createObjectIndex(
     },
 
     async save(): Promise<void> {
-      await persistSerialized()
+      // SQLite writes are durable at statement level; kept for the port.
+    },
+
+    close(): void {
+      if (ownsDatabase) db.close()
     }
   }
 

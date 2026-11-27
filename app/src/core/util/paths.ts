@@ -49,6 +49,7 @@ export function createPaths(options: CreatePathsOptions = {}): AppPaths {
     configFile: path.join(dataDir, 'config.json'),
     indexFile: path.join(dataDir, 'index.json'),
     tasksFile: path.join(dataDir, 'tasks.json'),
+    databaseFile: path.join(dataDir, 'yichuan.db'),
     logDir,
     packagesDir: path.join(dataDir, 'packages'),
     relayTemplateDir: path.resolve(options.relayTemplateDir ?? defaultRelayTemplateDir()),

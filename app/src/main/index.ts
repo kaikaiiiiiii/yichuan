@@ -26,7 +26,13 @@ import { createCommandRunner } from '../core/util/exec'
 import { createLogger } from '../core/util/logger'
 import { registerIpc, type IpcRegistration } from './ipc'
 import { createNotifier, type AppNotifier } from './notifier'
-import { createAppPaths, ensureAppDirs, type MainAppPaths } from './paths'
+import {
+  createAppPaths,
+  ensureAppDirs,
+  migrateLegacyDataDir,
+  portableDataDir,
+  type MainAppPaths
+} from './paths'
 import { createSafeStorageBackend } from './safeStorageBackend'
 import { createTray, type AppTray } from './tray'
 import { createMainWindow, showMainWindow } from './window'
@@ -34,11 +40,8 @@ import { createMainWindow, showMainWindow } from './window'
 const TERMINAL_STATES: readonly TaskState[] = ['done', 'failed', 'invalid', 'skipped', 'cancelled']
 const MINIMIZED_FLAG = '--minimized'
 
-// Chromium's cache/local-storage must not live next to config.json/tasks.json.
-// Our data directory is %APPDATA%/Yichuan (BUILD.md §1); give Electron its own
-// runtime subdirectory so the two never mix (Windows paths are case-insensitive
-// and the default userData would otherwise be the very same folder).
-app.setPath('userData', path.join(app.getPath('appData'), 'Yichuan', 'runtime'))
+// D90: all Yichuan data (including Chromium's profile) lives beside the app.
+app.setPath('userData', path.join(portableDataDir(app), 'runtime'))
 
 let mainWindow: BrowserWindow | null = null
 let appTray: AppTray | null = null
@@ -156,6 +159,7 @@ async function bootstrap(): Promise<void> {
   app.setAppUserModelId('app.yichuan.desktop')
 
   const paths: MainAppPaths = createAppPaths(app)
+  const migratedFiles = migrateLegacyDataDir(app, paths)
   ensureAppDirs(paths)
 
   const clock = createClock()
@@ -165,7 +169,12 @@ async function bootstrap(): Promise<void> {
     mirrorToConsole: !app.isPackaged
   })
   appLogger = logger
-  logger.info('app', 'Yichuan 启动', { version: app.getVersion(), packaged: app.isPackaged, dataDir: paths.dataDir })
+  logger.info('app', 'Yichuan 启动', {
+    version: app.getVersion(),
+    packaged: app.isPackaged,
+    dataDir: paths.dataDir,
+    migratedFiles
+  })
 
   const runner = createCommandRunner()
   const secretBackend = createSafeStorageBackend()

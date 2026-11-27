@@ -1,11 +1,21 @@
 /**
  * Application paths (BUILD.md §1 / IMPLEMENTATION.md §2).
  *
- * Everything persistent lives under `%APPDATA%/Yichuan`:
+ * D90: persistent data lives in a **portable `data/` directory next to the
+ * program**, not under `%APPDATA%`:
  *
- *   config.json  index.json  tasks.json  secrets.json  service.json
- *   logs/app.jsonl
- *   packages/<txn>/
+ *   data/
+ *     yichuan.db      SQLite: tasks, local objects, remote repo cache
+ *     config.json     small app settings (no caches)
+ *     secrets.json    safeStorage-encrypted credentials
+ *     service.json    local HTTP port/token
+ *     logs/app.jsonl
+ *     packages/<txn>/
+ *     runtime/        Chromium profile/cache
+ *
+ * Dev builds use the app package directory (`app/data`); packaged builds use
+ * the executable's directory. A one-time copy from the legacy
+ * `%APPDATA%/Yichuan` directory runs before the service starts.
  *
  * The relay template is read from the repository's `relay/` directory in dev
  * and from `resources/relay-template` after packaging (electron-builder
@@ -30,8 +40,49 @@ export function ensureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
 }
 
+/** Program-relative portable data directory. */
+export function portableDataDir(app: App): string {
+  const override = process.env.YICHUAN_DATA_DIR
+  if (override && override.trim().length > 0) return path.resolve(override.trim())
+  const base = app.isPackaged ? path.dirname(app.getPath('exe')) : app.getAppPath()
+  return path.join(base, 'data')
+}
+
+/** Old location used by releases before D90. */
+export function legacyDataDir(app: App): string {
+  return path.join(app.getPath('appData'), 'Yichuan')
+}
+
+/**
+ * One-time copy of the legacy `%APPDATA%/Yichuan` data into the portable data
+ * directory. Never overwrites a file that already exists in the new location.
+ * The Chromium `runtime/` cache is intentionally not copied.
+ */
+export function migrateLegacyDataDir(app: App, paths: MainAppPaths): string[] {
+  const legacy = legacyDataDir(app)
+  if (path.resolve(legacy) === path.resolve(paths.dataDir)) return []
+  if (fs.existsSync(path.join(paths.dataDir, 'config.json'))) return []
+  if (!fs.existsSync(legacy)) return []
+
+  const copied: string[] = []
+  ensureDir(paths.dataDir)
+  for (const entry of fs.readdirSync(legacy, { withFileTypes: true })) {
+    if (entry.name === 'runtime') continue
+    const source = path.join(legacy, entry.name)
+    const target = path.join(paths.dataDir, entry.name)
+    if (fs.existsSync(target)) continue
+    try {
+      fs.cpSync(source, target, { recursive: true, force: false, errorOnExist: false })
+      copied.push(entry.name)
+    } catch {
+      // A failed copy falls back to defaults; the app must still start.
+    }
+  }
+  return copied
+}
+
 export function createAppPaths(app: App): MainAppPaths {
-  const dataDir = path.join(app.getPath('appData'), 'Yichuan')
+  const dataDir = portableDataDir(app)
   const logDir = path.join(dataDir, 'logs')
   const packagesDir = path.join(dataDir, 'packages')
   return {
@@ -39,6 +90,7 @@ export function createAppPaths(app: App): MainAppPaths {
     configFile: path.join(dataDir, 'config.json'),
     indexFile: path.join(dataDir, 'index.json'),
     tasksFile: path.join(dataDir, 'tasks.json'),
+    databaseFile: path.join(dataDir, 'yichuan.db'),
     secretsFile: path.join(dataDir, 'secrets.json'),
     serviceFile: path.join(dataDir, 'service.json'),
     logDir,

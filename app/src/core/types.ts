@@ -559,7 +559,7 @@ export interface PermissionReport {
 }
 
 // ---------------------------------------------------------------------------
-// Config — persisted at %APPDATA%/Yichuan/config.json (BUILD.md §1/M1)
+// Config — persisted at <program>/data/config.json (D90; BUILD.md §1/M1)
 // ---------------------------------------------------------------------------
 
 /**

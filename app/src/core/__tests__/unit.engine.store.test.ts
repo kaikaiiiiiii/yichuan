@@ -15,6 +15,7 @@ import { createClock } from '../util/clock'
 import { remoteLabel, sanitizeRemoteUrl } from '../objects/inspector'
 import { createObjectIndex, normalizeLocalPath } from '../objects/store'
 import { createTaskStore, TASK_HISTORY_LIMIT } from '../tasks/store'
+import { openAppDatabase } from '../db/database'
 import { buildBranchStatuses, computeBranchStatuses, deriveBadge } from '../objects/inspector'
 import type { TaskRecord } from '../types'
 
@@ -138,9 +139,11 @@ test('object index: add / dedupe / find / persist / remove', async () => {
       await reloaded.remove(record.id)
       assert.equal(reloaded.list().length, 0)
       assert.equal(normalizeLocalPath(repoPath), normalizeLocalPath(repoPath + path.sep))
+      reloaded.close()
     } finally {
       await fs.rm(repoPath, { recursive: true, force: true })
     }
+    index.close()
   } finally {
     await cleanup()
   }
@@ -156,6 +159,7 @@ test('object index: corrupt file is backed up as .bad and loads empty', async ()
     assert.deepEqual(index.list(), [])
     const backup = await fs.stat(`${paths.indexFile}.bad`).catch(() => null)
     assert.ok(backup, 'index.json.bad should exist')
+    index.close()
   } finally {
     await cleanup()
   }
@@ -201,6 +205,8 @@ test('task store: trim keeps the newest 999 done tasks and never trims failed/in
     await reloaded.load()
     assert.equal(reloaded.list().filter((task) => task.state === 'done').length, TASK_HISTORY_LIMIT)
     assert.equal(reloaded.get('fail-1')?.state, 'failed')
+    reloaded.close()
+    store.close()
   } finally {
     await cleanup()
   }
@@ -215,6 +221,7 @@ test('task store: structural corruption backs up and starts empty', async () => 
     await store.load()
     assert.deepEqual(store.list(), [])
     assert.ok(await fs.stat(`${paths.tasksFile}.bad`).catch(() => null))
+    store.close()
   } finally {
     await cleanup()
   }
@@ -395,4 +402,31 @@ test('remote urls: credentials are stripped before display or persistence (D73)'
   assert.equal(remoteLabel('http://kaikai:secret@pi.local:3000/kaikai/hide-blog.git'), 'pi.local:3000/kaikai/hide-blog')
   assert.equal(remoteLabel('git@github.com:me/repo.git'), 'github.com/me/repo')
   assert.equal(remoteLabel(''), '')
+})
+
+test('sqlite migration: imports legacy index.json and tasks.json once', async () => {
+  const { paths, cleanup } = await tempPaths()
+  const db = openAppDatabase(paths.databaseFile)
+  try {
+    const object = objectRecord({ path: path.join(paths.dataDir, 'legacy-object') })
+    await fs.writeFile(paths.indexFile, JSON.stringify({ schema: 2, objects: [object] }), 'utf8')
+    await fs.writeFile(
+      paths.tasksFile,
+      JSON.stringify({ schema: 1, tasks: [taskRecord('legacy-task', 'done', 1_700_000_000_000)] }),
+      'utf8'
+    )
+
+    const index = createObjectIndex(paths, clock, { database: db })
+    await index.load()
+    const store = createTaskStore(paths, clock, { database: db })
+    await store.load()
+
+    assert.equal(index.get(object.id)?.path, object.path)
+    assert.equal(store.get('legacy-task')?.state, 'done')
+    assert.ok(await fs.stat(`${paths.indexFile}.migrated`).catch(() => null))
+    assert.ok(await fs.stat(`${paths.tasksFile}.migrated`).catch(() => null))
+  } finally {
+    db.close()
+    await cleanup()
+  }
 })
