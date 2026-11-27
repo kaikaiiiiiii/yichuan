@@ -9,10 +9,16 @@
 
 const GITHUB_REPO = /github\.com[/:]([^/\s]+)\/([^/\s?#]+)/iu
 
-export function repoNameFromUrl(url: string): string | null {
+export function parseGithubTarget(url: string): { owner: string; repo: string } | null {
   const match = GITHUB_REPO.exec(url)
-  const name = match?.[2]?.replace(/\.git$/iu, '').replace(/[/\\]+$/u, '')
-  return name && name.length > 0 ? name : null
+  const owner = match?.[1]
+  const repo = match?.[2]?.replace(/\.git$/iu, '').replace(/[/\\]+$/u, '')
+  if (!owner || !repo) return null
+  return { owner, repo }
+}
+
+export function repoNameFromUrl(url: string): string | null {
+  return parseGithubTarget(url)?.repo ?? null
 }
 
 export function joinLocalPath(parent: string, name: string): string {

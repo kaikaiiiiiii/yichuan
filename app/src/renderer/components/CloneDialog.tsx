@@ -6,16 +6,15 @@
  * dialog immediately returns a task id and the UI goes back to the task center.
  */
 
-import type { TaskRecord } from '../../core/types'
 import { Dialog } from './Dialog'
-import { CloneForm } from './CloneForm'
+import { CloneForm, type CloneFormResult } from './CloneForm'
 
 export interface CloneDialogProps {
   onClose: () => void
-  onCloned: (task: TaskRecord) => void
+  onDone: (result: CloneFormResult) => void
 }
 
-export function CloneDialog({ onClose, onCloned }: CloneDialogProps) {
+export function CloneDialog({ onClose, onDone }: CloneDialogProps) {
   return (
     <Dialog
       title="从远端克隆"
@@ -27,7 +26,7 @@ export function CloneDialog({ onClose, onCloned }: CloneDialogProps) {
         </button>
       }
     >
-      <CloneForm onCloned={onCloned} />
+      <CloneForm onDone={onDone} />
     </Dialog>
   )
 }

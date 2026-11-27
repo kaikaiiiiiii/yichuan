@@ -171,6 +171,56 @@
   align-self: flex-start;
 }
 
+/* Both submit actions in the combined add dialog are right-aligned. */
+.add-object-merged .form-submit {
+  align-self: flex-end;
+}
+
+/* ---- remote clone mode -------------------------------------------------- */
+
+.clone-mode-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding-top: 2px;
+}
+
+.clone-mode,
+.clone-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.clone-mode input,
+.clone-check input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.clone-branch-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.clone-branch-select {
+  width: 210px;
+  height: 30px;
+  padding: 0 8px;
+}
+
+.clone-branch-label {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
 /* ---- scan list ---------------------------------------------------------- */
 
 .scan-list {

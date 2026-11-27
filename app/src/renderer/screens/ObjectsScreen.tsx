@@ -7,12 +7,13 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ObjectView, TaskRecord } from '../../core/types'
+import type { ObjectView } from '../../core/types'
 import { badgeLabel, badgeTitle, formatRelativeTime, isActiveTask, remoteLabel } from '../format'
 import { api, openPath, openTerminal, pathForFile, platform as platformLabels } from '../api'
 import { useApp } from '../state'
 import { Badge } from '../components/Badge'
 import { CloneDialog } from '../components/CloneDialog'
+import type { CloneFormResult } from '../components/CloneForm'
 import { ObjectIcon } from '../components/ObjectIcon'
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
 import { PublishDialog } from '../components/PublishDialog'
@@ -229,10 +230,14 @@ export function ObjectsScreen() {
         {dropCount > 1 ? <span className="library-drop-count">{dropCount}</span> : null}
       </div>
     ) : null
-  const onCloned = (task: TaskRecord): void => {
+  const onCloned = (result: CloneFormResult): void => {
     setCloneOpen(false)
     void app.reload()
-    if (task.objectId) app.openObject(task.objectId)
+    if (result.object) {
+      app.openObject(result.object.id)
+      return
+    }
+    if (result.task?.objectId) app.openObject(result.task.objectId)
     else app.openTaskCenter()
   }
 
@@ -293,7 +298,7 @@ export function ObjectsScreen() {
           </div>
         </div>
         {dropCount > 0 ? <div className="library-grid">{dropTile}</div> : null}
-        {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
+        {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onDone={onCloned} /> : null}
       </section>
     )
   }
@@ -312,7 +317,7 @@ export function ObjectsScreen() {
         </div>
         <div className="library-tools">
           <button type="button" className="library-add" onClick={app.openAddObject}>
-            <span aria-hidden="true">＋</span> 添加目录
+            <span aria-hidden="true">＋</span> 添加库/目录
           </button>
           <button
             type="button"
@@ -432,7 +437,7 @@ export function ObjectsScreen() {
       {publishTarget ? (
         <PublishDialog object={publishTarget} onClose={() => setPublishTarget(null)} />
       ) : null}
-      {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
+      {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onDone={onCloned} /> : null}
     </section>
   )
 }

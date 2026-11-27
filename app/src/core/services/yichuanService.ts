@@ -2636,7 +2636,19 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         }
       }
       const url = `https://github.com/${request.owner}/${request.repo}.git`
-      const ref = fullRef(request.ref) ?? `refs/heads/${request.ref}`
+      let ref = fullRef(request.ref)
+      if (!ref) {
+        // Empty ref = remote default branch. Resolve it explicitly so the
+        // dropdown's `默认分支` option works even before the branch list loads.
+        const readPat = await requirePatFor(request.accountId, 'github.read', '读取默认分支')
+        const repoInfo = await githubAnonymous(readPat).getRepo(request.owner, request.repo)
+        if (!repoInfo.defaultBranch) {
+          throw new YichuanError('target_not_found', '远端仓库没有默认分支。', {
+            action: 'check_target'
+          })
+        }
+        ref = `refs/heads/${repoInfo.defaultBranch}`
+      }
       const task = await requireEngine().enqueue({
         kind: 'export',
         target: { url, ref },

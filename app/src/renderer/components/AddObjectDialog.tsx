@@ -12,7 +12,6 @@ import { api } from '../api'
 import { useApp } from '../state'
 import { CloneForm } from './CloneForm'
 import { Dialog } from './Dialog'
-
 export interface AddObjectDialogProps {
   onClose: () => void
   onAdded: (id: string | null) => void
@@ -45,11 +44,6 @@ export function AddObjectDialog({ onClose, onAdded }: AddObjectDialogProps) {
       title="添加目录或克隆仓库"
       subtitle="从本地登记已有目录，或从远端克隆一个新仓库。两者都在同一个面板里完成。"
       onClose={onClose}
-      footer={
-        <button type="button" className="btn" onClick={onClose}>
-          关闭
-        </button>
-      }
     >
       <div className="add-object-merged">
         <section className="add-object-section">
@@ -87,7 +81,7 @@ export function AddObjectDialog({ onClose, onAdded }: AddObjectDialogProps) {
 
         <section className="add-object-section">
           <h3>从远端克隆</h3>
-          <CloneForm onCloned={(task) => onAdded(task.objectId ?? null)} />
+          <CloneForm onDone={(result) => onAdded(result.task?.objectId ?? result.object?.id ?? null)} />
         </section>
       </div>
     </Dialog>
