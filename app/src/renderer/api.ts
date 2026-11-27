@@ -119,6 +119,7 @@ export const api = {
   listObjects: () => invoke('listObjects'),
   addRepo: (request: AddRepoRequest) => invoke('addRepo', request),
   addDirectory: (request: AddRepoRequest) => invoke('addDirectory', request),
+  markObjectSeen: (id: string) => invoke('markObjectSeen', id),
   addDropped: (paths: string[]) => invoke('addDropped', paths),
   setObjectTransport: (id: string, transport: ObjectTransport) => invoke('setObjectTransport', id, transport),
   initLocalGit: (id: string) => invoke('initLocalGit', id),

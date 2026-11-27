@@ -204,6 +204,21 @@
   font-size: 10.5px;
 }
 
+.repo-folder-badges {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.repo-folder .repo-folder-badges .badge {
+  position: static;
+  top: auto;
+  right: auto;
+}
+
 .repo-folder.is-multi {
   cursor: pointer;
 }

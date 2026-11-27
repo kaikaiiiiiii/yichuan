@@ -1,7 +1,7 @@
 /**
- * Workspace scanner (D28/D86, P8).
+ * Workspace scanner (D28/D87/D88, P8).
  *
- * D86 replaces the old recursive "find git repos only" walk: every **first-level
+ * D87 replaced the old recursive "find git repos only" walk: every **first-level
  * subdirectory** of the workspace root is a candidate. Classification is:
  *
  *   `.git` present          → repo

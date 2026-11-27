@@ -131,6 +131,8 @@ export interface ObjectRecord {
   transport?: ObjectTransport
   addedAt: number
   lastActivityAt: number
+  /** D88: auto-scan added this object and the user has not opened it yet. */
+  isNew?: boolean
   lastProbe: ProbeResult | null
   credentialMode: CredentialMode
   /** Dedupe key, e.g. the normalized remote url. */
@@ -140,7 +142,7 @@ export interface ObjectRecord {
 export interface ScanCandidate {
   path: string
   name: string
-  /** D86: what the first-level directory would be registered as. */
+  /** D87: what the first-level directory would be registered as. */
   kind: 'repo' | 'publish' | 'plain'
   currentBranch: string | null
   remote: RemoteInfo | null

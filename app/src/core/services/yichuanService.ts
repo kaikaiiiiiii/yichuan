@@ -143,6 +143,8 @@ interface ServiceFile {
 const OD_ONEDRIVE_ITEM = 'onedrive.tokens'
 const TOKEN_REFRESH_SKEW_MS = 60_000
 const DAY_MS = 24 * 60 * 60 * 1000
+/** D88: automatic first-level workspace scan cadence while the app is running. */
+const WORKSPACE_SCAN_INTERVAL_MS = 30_000
 
 export async function createYichuanService(deps: ServiceDeps): Promise<YichuanService> {
   const { paths, clock, logger, runner, secretBackend } = deps
@@ -236,7 +238,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   let httpServer: LocalHttpServer | null = null
   let autoRepoRefreshTimer: NodeJS.Timeout | null = null
   let metadataWatchTimer: NodeJS.Timeout | null = null
+  let workspaceScanTimer: NodeJS.Timeout | null = null
   let metadataWatchBusy = false
+  let workspaceScanBusy = false
   let lastAutoRepoAttemptAt = 0
   let serviceFile: ServiceFile | null = null
   let deployerInstance: RelayDeployer | null = null
@@ -1252,6 +1256,78 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
   }
 
+  /**
+   * D88: register one local directory. Manual adds and drag/drop pass
+   * `markNew=false`; the automatic workspace scan passes `true` so the card can
+   * show a persisted 「新增」 badge until the user opens it.
+   */
+  async function addLocalObjectAt(resolved: string, markNew: boolean): Promise<ObjectRecord> {
+    const stat = await fs.stat(resolved).catch(() => null)
+    if (!stat || !stat.isDirectory()) {
+      throw new YichuanError('invalid_request', '目录不存在，请检查路径。', { action: 'check_target' })
+    }
+    const now = clock.now()
+    const record = await refreshObjectMetadata({
+      id: newObjectId(now),
+      kind: 'dir',
+      name: path.basename(resolved),
+      path: resolved,
+      remote: null,
+      remoteCount: 0,
+      remotes: [],
+      target: null,
+      bases: {},
+      currentBranch: null,
+      addedAt: now,
+      lastActivityAt: now,
+      ...(markNew ? { isNew: true } : {}),
+      lastProbe: null,
+      credentialMode: 'account',
+      remoteKey: null
+    })
+    const added = await index.add(record)
+    emit({ type: 'object-updated', object: added })
+    emit({ type: 'snapshot-changed', reason: 'object-added' })
+    return added
+  }
+
+  /**
+   * D88: scan every first-level workspace directory and silently register the
+   * new ones. Runs once during startup and then on a timer; missing paths are
+   * left to the explicit local refresh (D82), and errors are logged per path.
+   */
+  async function autoScanWorkspace(): Promise<void> {
+    if (disposed || workspaceScanBusy) return
+    const root = config().workspace.root
+    if (!root) return
+    workspaceScanBusy = true
+    let added = 0
+    try {
+      const candidates = await scanWorkspace({ root, runner, index, clock })
+      for (const candidate of candidates) {
+        if (candidate.alreadyKnown) continue
+        try {
+          await addLocalObjectAt(candidate.path, true)
+          added += 1
+        } catch (error) {
+          if (isYichuanError(error) && /已登记/u.test(error.message)) continue
+          logger.warn('service', '自动扫描登记目录失败', {
+            path: candidate.path,
+            error: describeErrorForLog(error)
+          })
+        }
+      }
+      if (added > 0) {
+        logger.info('service', '自动扫描新增本地库', { count: added, root })
+        emit({ type: 'snapshot-changed', reason: 'workspace-scan-added' })
+      }
+    } catch (error) {
+      logger.warn('service', '自动扫描工作目录失败', { error: describeErrorForLog(error) })
+    } finally {
+      workspaceScanBusy = false
+    }
+  }
+
   async function refreshObjectById(id: string): Promise<ObjectRecord> {
     const record = index.get(id)
     if (!record) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
@@ -1615,6 +1691,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       await runLegacySecretMigration()
       await index.load()
       await migratePublishTargets()
+      // D88: startup scan adds every new first-level workspace directory.
+      await autoScanWorkspace()
       await refreshAllObjectMetadata()
       await index.save().catch(() => undefined)
       await taskStore.load()
@@ -1674,6 +1752,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         void watchObjectKinds()
       }, 5_000)
       metadataWatchTimer.unref?.()
+      workspaceScanTimer = setInterval(() => {
+        void autoScanWorkspace()
+      }, WORKSPACE_SCAN_INTERVAL_MS)
+      workspaceScanTimer.unref?.()
       return identity
     },
 
@@ -1687,6 +1769,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (metadataWatchTimer !== null) {
         clearInterval(metadataWatchTimer)
         metadataWatchTimer = null
+      }
+      if (workspaceScanTimer !== null) {
+        clearInterval(workspaceScanTimer)
+        workspaceScanTimer = null
       }
       await httpServer?.stop().catch(() => undefined)
       httpServer = null
@@ -2020,33 +2106,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       return { added, duplicates, failed }
     },
     async addDirectory(request: AddDirectoryRequest) {
-      const resolved = path.resolve(request.path)
-      const stat = await fs.stat(resolved).catch(() => null)
-      if (!stat || !stat.isDirectory()) {
-        throw new YichuanError('invalid_request', '目录不存在，请检查路径。', { action: 'check_target' })
+      return addLocalObjectAt(path.resolve(request.path), false)
+    },
+
+    /** D88: opening a newly auto-added card clears its persistent new badge. */
+    async markObjectSeen(id: string) {
+      const object = index.get(id)
+      if (!object) {
+        throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
       }
-      const now = clock.now()
-      const record = await refreshObjectMetadata({
-        id: newObjectId(now),
-        kind: 'dir',
-        name: path.basename(resolved),
-        path: resolved,
-        remote: null,
-        remoteCount: 0,
-        remotes: [],
-        target: null,
-        bases: {},
-        currentBranch: null,
-        addedAt: now,
-        lastActivityAt: now,
-        lastProbe: null,
-        credentialMode: 'account',
-        remoteKey: null
-      })
-      const added = await index.add(record)
-      emit({ type: 'object-updated', object: added })
-      emit({ type: 'snapshot-changed', reason: 'object-added' })
-      return added
+      if (object.isNew !== true) return object
+      const updated = await index.update(id, { isNew: false })
+      emit({ type: 'object-updated', object: updated })
+      emit({ type: 'snapshot-changed', reason: 'object-seen' })
+      return updated
     },
 
     async addDir(request: AddDirRequest) {

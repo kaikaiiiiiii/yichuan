@@ -130,6 +130,8 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
       return service.addDropped(args[0] as string[])
     case 'addDirectory':
       return service.addDirectory(args[0] as AddDirectoryRequest)
+    case 'markObjectSeen':
+      return service.markObjectSeen(args[0] as string)
     case 'initLocalGit':
       return service.initLocalGit(args[0] as string)
     case 'publishDirectory':

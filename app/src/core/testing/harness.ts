@@ -56,6 +56,8 @@ const TERMINAL_TASK_STATES = new Set(['done', 'failed', 'invalid'])
 export interface E2eHarnessOptions {
   /** Repository root; defaults to the checkout the compiled tests live in. */
   workspaceRoot?: string
+  /** D88: app workspace directory used by the automatic first-level scan. */
+  appWorkspaceRoot?: string
   /** PAT written for every permission item; defaults to `test-pat`. */
   pat?: string
 }
@@ -236,6 +238,9 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
     }
   ]
   config.github.activeAccountId = accountId
+  if (options.appWorkspaceRoot !== undefined) {
+    config.workspace = { root: path.resolve(options.appWorkspaceRoot) }
+  }
   config.advanced = {
     ...config.advanced,
     pollIntervalMs: 200,

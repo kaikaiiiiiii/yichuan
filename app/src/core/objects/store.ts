@@ -42,6 +42,8 @@ interface StoredObjectRecord {
   lastProbe?: ObjectRecord['lastProbe']
   addedAt: number
   lastActivityAt: number
+  /** D88: persisted "new" badge flag. */
+  isNew?: boolean
 }
 
 function toStored(record: ObjectRecord): StoredObjectRecord {
@@ -52,7 +54,8 @@ function toStored(record: ObjectRecord): StoredObjectRecord {
     bases: { ...record.bases },
     lastProbe: record.lastProbe,
     addedAt: record.addedAt,
-    lastActivityAt: record.lastActivityAt
+    lastActivityAt: record.lastActivityAt,
+    ...(record.isNew ? { isNew: true } : {})
   }
 }
 
@@ -144,6 +147,7 @@ function coerceRecord(value: unknown): ObjectRecord | null {
       : {}),
     addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : now,
     lastActivityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : now,
+    ...(raw.isNew === true ? { isNew: true } : {}),
     lastProbe: (raw.lastProbe ?? null) as ObjectRecord['lastProbe'],
     credentialMode: 'account',
     remoteKey:

@@ -237,6 +237,8 @@ export interface YichuanService {
   addRepo(request: AddRepoRequest): Promise<ObjectRecord>
   /** Add a path: `.git` present → repo object, otherwise a plain directory. */
   addDirectory(request: AddDirectoryRequest): Promise<ObjectRecord>
+  /** D88: clear the persisted 「新增」 badge after the user opens the card. */
+  markObjectSeen(id: string): Promise<ObjectRecord>
   /** Register several dropped paths at once; already-known ones are skipped. */
   addDropped(paths: string[]): Promise<AddDroppedResult>
   /** D74: inherit follows the global transport. */

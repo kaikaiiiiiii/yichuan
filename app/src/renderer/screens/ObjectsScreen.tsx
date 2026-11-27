@@ -14,19 +14,9 @@ import { useApp } from '../state'
 import { Badge } from '../components/Badge'
 import { CloneDialog } from '../components/CloneDialog'
 import { ObjectIcon } from '../components/ObjectIcon'
-import { ScanDialog } from '../components/ScanDialog'
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
 import { PublishDialog } from '../components/PublishDialog'
 import { useMultiSelect } from '../useMultiSelect'
-
-function ScanIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-      <path d="M2.2 5.4V3.6a1.4 1.4 0 0 1 1.4-1.4h1.8M10.6 2.2h1.8a1.4 1.4 0 0 1 1.4 1.4v1.8M13.8 10.6v1.8a1.4 1.4 0 0 1-1.4 1.4h-1.8M5.4 13.8H3.6a1.4 1.4 0 0 1-1.4-1.4v-1.8" />
-      <circle cx="8" cy="8" r="2.2" />
-    </svg>
-  )
-}
 
 function SortIcon({ byName }: { byName: boolean }) {
   return (
@@ -59,7 +49,6 @@ function RefreshLibraryIcon({ spinning }: { spinning: boolean }) {
 export function ObjectsScreen() {
   const app = useApp()
   const { snapshot, view } = app
-  const [scanOpen, setScanOpen] = useState(false)
   const sectionRef = useRef<HTMLElement | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; object: ObjectView } | null>(null)
   const [multiMenu, setMultiMenu] = useState<{ x: number; y: number } | null>(null)
@@ -275,23 +264,9 @@ export function ObjectsScreen() {
           </div>
           <h2 className="empty-title">还没有本地库</h2>
           <p className="empty-subtitle">
-            把已有的 git 仓库加进来，或登记一个用来发布的文件夹。未配置的动作会直接报错，并指向设置里的具体分区。
+            工作目录下的一级子目录会自动加入本地库；也可以从远端克隆，或手动添加一个目录。
           </p>
           <div className="entry-row">
-            {snapshot.workspace.root ? (
-              <button type="button" className="entry-card" onClick={() => setScanOpen(true)}>
-                <span className="entry-card-icon entry-card-icon--scan">
-                  <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M2.2 5.4V3.6a1.4 1.4 0 0 1 1.4-1.4h1.8M10.6 2.2h1.8a1.4 1.4 0 0 1 1.4 1.4v1.8M13.8 10.6v1.8a1.4 1.4 0 0 1-1.4 1.4h-1.8M5.4 13.8H3.6a1.4 1.4 0 0 1-1.4-1.4v-1.8" />
-                    <circle cx="8" cy="8" r="2.2" />
-                  </svg>
-                </span>
-                <span className="entry-card-body">
-                  <span className="entry-card-title">扫描工作目录</span>
-                  <span className="entry-card-desc">把工作目录下所有一级子目录加入本地库</span>
-                </span>
-              </button>
-            ) : null}
             <button type="button" className="entry-card" onClick={() => setCloneOpen(true)}>
               <span className="entry-card-icon entry-card-icon--clone">
                 <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -323,7 +298,6 @@ export function ObjectsScreen() {
           </button>
         </div>
         {dropCount > 0 ? <div className="library-grid">{dropTile}</div> : null}
-        {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
         {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
       </section>
     )
@@ -356,15 +330,6 @@ export function ObjectsScreen() {
             }}
           >
             {multi.active ? `退出批量操作${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '批量操作'}
-          </button>
-          <button
-            type="button"
-            className="library-refresh"
-            title="扫描工作目录：把一级子目录全部加入本地库（git / 发布 / 普通目录）"
-            aria-label="扫描工作目录"
-            onClick={() => setScanOpen(true)}
-          >
-            <ScanIcon />
           </button>
           <button
             type="button"
@@ -423,6 +388,12 @@ export function ObjectsScreen() {
                   multi.toggle(object.id, event)
                   return
                 }
+                if (object.isNew) {
+                  void api
+                    .markObjectSeen(object.id)
+                    .then(() => app.reload())
+                    .catch(() => undefined)
+                }
                 app.openObject(object.id)
               }}
               onContextMenu={(event) => {
@@ -468,7 +439,6 @@ export function ObjectsScreen() {
       {publishTarget ? (
         <PublishDialog object={publishTarget} onClose={() => setPublishTarget(null)} />
       ) : null}
-      {scanOpen ? <ScanDialog onClose={() => setScanOpen(false)} /> : null}
       {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
     </section>
   )
@@ -534,12 +504,19 @@ function RepoFolder({
           {multiSelected ? '✓' : ''}
         </span>
       ) : null}
-      <Badge
-        tone={isPlainDirectory || isPublishDirectory ? 'neutral' : object.badge}
-        title={isPlainDirectory || isPublishDirectory ? undefined : badgeTitle(object)}
-      >
-        {isPlainDirectory ? '普通目录' : isPublishDirectory ? '发布目录' : badgeLabel(object)}
-      </Badge>
+      <span className="repo-folder-badges">
+        {object.isNew ? (
+          <Badge tone="accent" title="自动扫描新增；点击打开后消失">
+            新增
+          </Badge>
+        ) : null}
+        <Badge
+          tone={isPlainDirectory || isPublishDirectory ? 'neutral' : object.badge}
+          title={isPlainDirectory || isPublishDirectory ? undefined : badgeTitle(object)}
+        >
+          {isPlainDirectory ? '普通目录' : isPublishDirectory ? '发布目录' : badgeLabel(object)}
+        </Badge>
+      </span>
       <span className="repo-folder-name">{object.name}</span>
       <span className="repo-folder-remote">
         <ObjectIcon kind={object.kind} size={12} />
