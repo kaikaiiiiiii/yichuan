@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import type { TaskRecord } from '../../core/types'
 import { api } from '../api'
+import { joinLocalPath, repoNameFromUrl, targetFromPickedDirectory } from '../cloneTarget'
 import { useApp } from '../state'
 
 export interface CloneFormProps {
@@ -20,15 +21,19 @@ export function CloneForm({ onCloned, submitLabel = '开始克隆' }: CloneFormP
   const app = useApp()
   const [url, setUrl] = useState('')
   const [destination, setDestination] = useState('')
+  const [destinationTouched, setDestinationTouched] = useState(false)
   const [ref, setRef] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
 
   const pick = async (): Promise<void> => {
     const picked = await api.pickDirectory({
-      title: '选择克隆落点',
+      title: '选择克隆父目录',
       defaultPath: app.snapshot.workspace.root ?? undefined
     })
-    if (picked) setDestination(picked)
+    if (picked) {
+      setDestination(targetFromPickedDirectory(picked, repoNameFromUrl(url)))
+      setDestinationTouched(true)
+    }
   }
 
   const submit = async (): Promise<void> => {
@@ -67,8 +72,14 @@ export function CloneForm({ onCloned, submitLabel = '开始克隆' }: CloneFormP
         placeholder="https://github.com/owner/repo.git"
         spellCheck={false}
         onChange={(event) => {
-          setUrl(event.target.value)
+          const next = event.target.value
+          setUrl(next)
           setFormError(null)
+          if (!destinationTouched) {
+            const repoName = repoNameFromUrl(next)
+            const root = app.snapshot.workspace.root
+            setDestination(repoName && root ? joinLocalPath(root, repoName) : '')
+          }
         }}
       />
 
@@ -85,6 +96,7 @@ export function CloneForm({ onCloned, submitLabel = '开始克隆' }: CloneFormP
           spellCheck={false}
           onChange={(event) => {
             setDestination(event.target.value)
+            setDestinationTouched(true)
             setFormError(null)
           }}
         />
@@ -109,7 +121,9 @@ export function CloneForm({ onCloned, submitLabel = '开始克隆' }: CloneFormP
         }}
       />
 
-      <p className="form-hint">目标目录必须不存在；APP 会先建一个空目录占位，失败时自动删除。</p>
+      <p className="form-hint">
+        选择父目录后会自动追加仓库名；也可以直接输入完整目标路径。目标目录必须不存在；APP 会先建一个空目录占位，失败时自动删除。
+      </p>
       {formError ? <p className="form-error">{formError}</p> : null}
       <button type="button" className="btn btn-primary form-submit" onClick={() => void submit()}>
         {submitLabel}

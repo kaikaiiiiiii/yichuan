@@ -1242,11 +1242,17 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       const stat = await fs.stat(options.destination).catch(() => null)
       if (stat) {
         if (!stat.isDirectory()) {
-          throw new YichuanError('invalid_request', '目标目录已存在且不是目录。', { action: 'check_target' })
+          throw new YichuanError('invalid_request', `目标路径已存在且不是目录：${options.destination}。`, {
+            action: 'check_target'
+          })
         }
         const entries = await fs.readdir(options.destination).catch(() => [])
         if (entries.length > 0) {
-          throw new YichuanError('invalid_request', '目标目录已存在，请换一个位置。', { action: 'check_target' })
+          throw new YichuanError(
+            'invalid_request',
+            `目标目录已存在且不为空：${options.destination}。请选择父目录（会自动追加仓库名），或输入一个新的完整路径。`,
+            { action: 'check_target' }
+          )
         }
         options.createdPlaceholder = false
       } else {

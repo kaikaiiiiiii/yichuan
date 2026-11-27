@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ObjectRecord, TaskRecord } from '../../core/types'
 import type { RemoteBranchView } from '../../core/api'
 import { api } from '../api'
+import { targetFromPickedDirectory } from '../cloneTarget'
 import { useApp } from '../state'
 import { Dialog } from './Dialog'
 
@@ -115,10 +116,10 @@ export function CloneRepoDialog({ owner, repo, onClose, onCloned }: CloneRepoDia
 
   const pick = async (): Promise<void> => {
     const picked = await api.pickDirectory({
-      title: '选择本地路径',
+      title: '选择克隆父目录',
       defaultPath: app.snapshot.workspace.root ?? undefined
     })
-    if (picked) setDestination(picked)
+    if (picked) setDestination(targetFromPickedDirectory(picked, repo))
   }
 
   const submit = async (): Promise<void> => {
@@ -263,7 +264,9 @@ export function CloneRepoDialog({ owner, repo, onClose, onCloned }: CloneRepoDia
             选择…
           </button>
         </div>
-        <p className="form-hint">默认是「工作目录 / 仓库名」，可以改。</p>
+        <p className="form-hint">
+          默认是「工作目录 / 仓库名」；选择父目录会自动追加仓库名，也可以直接输入完整路径。
+        </p>
       </div>
 
       {formError ? <p className="inline-error">{formError}</p> : null}
