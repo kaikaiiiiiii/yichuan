@@ -226,6 +226,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   const probes = createProbeService({
     githubFactory: githubAnonymous,
     patManager,
+    patManagerForAccount: (accountId) => (accountId ? patManagerFor(accountId) : patManager),
     git,
     index,
     logger,
@@ -283,6 +284,31 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   function activeAccount(): GithubAccount | null {
     const github = config().github
     return github.accounts.find((account) => account.id === github.activeAccountId) ?? github.accounts[0] ?? null
+  }
+
+  /** D93: the account whose login owns a GitHub target, if configured. */
+  function accountForOwner(owner: string): GithubAccount | null {
+    const wanted = owner.trim().toLowerCase()
+    if (wanted.length === 0) return null
+    return (
+      accounts().find((account) => (account.user?.login ?? '').toLowerCase() === wanted) ?? null
+    )
+  }
+
+  /** D93: pick the account that owns an object's GitHub remote/target. */
+  function accountForObject(object: ObjectRecord): GithubAccount | null {
+    const owners = [
+      object.remote?.owner,
+      object.target?.owner,
+      ...(object.remotes ?? []).map((remote) => remote.githubFullName?.split('/')[0])
+    ]
+    for (const owner of owners) {
+      if (owner) {
+        const account = accountForOwner(owner)
+        if (account) return account
+      }
+    }
+    return null
   }
 
   function currentPatManager(): PatManager | null {
@@ -788,6 +814,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       patManagerForAccount: (accountId?: string) =>
         accountId ? patManagerFor(accountId) : patManager,
       taskHistoryLimit: () => config().advanced.completedTaskRetention,
+      accountIdForTarget: (task) => {
+        const owner = task.target ? parseGithubRemote(task.target.url)?.owner : null
+        return owner ? accountForOwner(owner)?.id : undefined
+      },
+      probeAccountId: (object) => accountForObject(object)?.id,
       index,
       taskStore,
       emit,
@@ -2527,7 +2558,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     async probeObject(id: string): Promise<ProbeResponse> {
       const object = await refreshObjectById(id)
       return withBusy('探测中', async () => {
-        const result = await probes.probe(object)
+        const result = await probes.probe(object, accountForObject(object)?.id ?? undefined)
         emit({ type: 'snapshot-changed', reason: 'probe' })
         return { object: index.get(id) ?? object, probe: result }
       })
@@ -2804,7 +2835,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       // no GitHub remote still syncs through the git transport.
       let probe: ProbeResult
       if (object.remote) {
-        probe = await probes.probe(object)
+        probe = await probes.probe(object, accountForObject(object)?.id ?? undefined)
         if (!probe.ok) {
           throw new YichuanError('network', probe.error ?? '无法读取远端状态，请稍后重试。', { action: 'retry' })
         }
@@ -2837,10 +2868,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
       const engineRef = requireEngine()
       const tasks: TaskRecord[] = []
-      const syncAccountId = activeAccount()?.id
+      const defaultAccountId = activeAccount()?.id
 
       for (const branch of branches) {
         const route = await resolveBranchRoute(object, branch.name)
+        const syncAccountId = route.github
+          ? (accountForOwner(route.github.owner)?.id ?? defaultAccountId)
+          : defaultAccountId
         const remoteRef = `refs/heads/${branch.upstream ?? branch.name}`
         // D79: a non-GitHub remote can only be driven by the local git command,
         // which works on the checked-out branch and its upstream.

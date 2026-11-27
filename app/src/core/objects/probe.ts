@@ -17,6 +17,8 @@ export interface ProbeServiceOptions {
   /** `(pat | null) => GithubApi`; `null` means anonymous access (public repos, D3). */
   githubFactory: (pat: string | null) => GithubApi
   patManager: PatManager
+  /** D93: per-target-account PAT resolver; falls back to `patManager`. */
+  patManagerForAccount?: (accountId?: string) => PatManager
   git: GitPort
   index: ObjectIndex
   logger: Logger
@@ -41,10 +43,10 @@ function toRemoteRefs(refs: Array<{ ref: string; sha: string }>): Record<string,
 export function createProbeService(options: ProbeServiceOptions): ProbeService {
   const { githubFactory, patManager, git, index, logger, clock } = options
 
-  async function readRemoteTips(remote: RemoteInfo): Promise<Record<string, string>> {
+  async function readRemoteTips(remote: RemoteInfo, manager: PatManager): Promise<Record<string, string>> {
     // Prefer the read PAT, then the pull PAT, then anonymous (public repos).
-    const readPat = await patManager.resolve('github.read').catch(() => null)
-    const pullPat = readPat ? null : await patManager.resolve('repo.pull').catch(() => null)
+    const readPat = await manager.resolve('github.read').catch(() => null)
+    const pullPat = readPat ? null : await manager.resolve('repo.pull').catch(() => null)
     const pat = readPat ?? pullPat ?? null
 
     let apiError: unknown = null
@@ -86,9 +88,10 @@ export function createProbeService(options: ProbeServiceOptions): ProbeService {
   }
 
   return {
-    async probe(object: ObjectRecord): Promise<ProbeResult> {
+    async probe(object: ObjectRecord, accountId?: string): Promise<ProbeResult> {
       const at = clock.now()
       const remote = remoteTargetOf(object)
+      const manager = accountId ? (options.patManagerForAccount?.(accountId) ?? patManager) : patManager
       if (!remote) {
         return rememberFailure(object, at, new YichuanError('not_configured', '该对象尚未关联远端仓库。', { action: 'check_target' }))
       }
@@ -109,7 +112,7 @@ export function createProbeService(options: ProbeServiceOptions): ProbeService {
 
       let remoteTips: Record<string, string>
       try {
-        remoteTips = await readRemoteTips(remote)
+        remoteTips = await readRemoteTips(remote, manager)
       } catch (error) {
         logger.warn('probe', '远端探测失败', { objectId: object.id, error: describeErrorForLog(error) })
         return rememberFailure(object, at, error)

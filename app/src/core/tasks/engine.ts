@@ -1067,7 +1067,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     if (updated.objectId && deps.probes) {
       const object = index.get(updated.objectId)
       if (object) {
-        void deps.probes.probe(object).catch((error) => {
+        void deps.probes.probe(object, deps.probeAccountId?.(object)).catch((error) => {
           logger.debug('engine', '任务完成后的探测失败（忽略）', { error: describeErrorForLog(error) })
         })
       }
@@ -1155,7 +1155,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       const objects = index.list()
       await mapLimit(objects, 4, async (object) => {
         try {
-          await deps.probes?.probe(object)
+          await deps.probes?.probe(object, deps.probeAccountId?.(object))
         } catch (error) {
           logger.debug('engine', '刷新探测失败（忽略）', { objectId: object.id, error: describeErrorForLog(error) })
         }
@@ -1357,6 +1357,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       throw new YichuanError('invalid_request', '任务不存在或已被清理。', { action: 'none' })
     }
     const options = optionsOf(task)
+    const retryAccountId = deps.accountIdForTarget?.(task) ?? task.accountId
     const request: CreateTaskRequest = {
       kind: task.kind,
       ...(task.objectId ? { objectId: task.objectId } : {}),
@@ -1367,7 +1368,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       ...(options.refs ? { refs: options.refs } : {}),
       ...(options.destination ? { destination: options.destination } : {}),
       ...(task.objectName ? { label: task.objectName } : {}),
-      ...(task.accountId ? { accountId: task.accountId } : {}),
+      ...(retryAccountId ? { accountId: retryAccountId } : {}),
       ...(task.batchId ? { batchId: task.batchId } : {}),
       ...(task.batchLabel ? { batchLabel: task.batchLabel } : {})
     }

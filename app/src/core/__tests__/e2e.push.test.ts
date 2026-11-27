@@ -181,3 +181,32 @@ test('e2e push: pushes a non-current local branch to its own remote ref', { time
     await h.cleanup()
   }
 })
+
+test('e2e push: sync uses the account owning the target, not the active account', { timeout: 120_000 }, async () => {
+  const h = await createE2eHarness()
+  try {
+    const repo = await h.makeLocalRepo('owned-by-tester')
+    await h.gitIn(repo.dir, ['config', 'branch.main.remote', 'origin'])
+    await h.gitIn(repo.dir, ['config', 'branch.main.merge', 'refs/heads/main'])
+    const object = await h.service.addRepo({ path: repo.dir })
+    const headSha = await h.makeCommit(repo, 'local change from another active account')
+
+    // Make a second account active. It does not own this repo.
+    const views = await h.service.addAccount('other')
+    const activeId = (await h.service.snapshot()).github.activeAccountId
+    assert.ok(activeId)
+    assert.notEqual(activeId, 'acc-test')
+    assert.ok(views.some((view) => view.id === activeId))
+
+    const tasks = await h.service.syncObject(object.id)
+    const push = tasks.find((task) => task.kind === 'push')
+    assert.ok(push, `sync created no push task: ${tasks.map((task) => task.kind).join(',')}`)
+    assert.equal(push.accountId, 'acc-test', 'push must use the account that owns the target repo')
+
+    const final = await h.waitForTask(push.id)
+    assert.equal(final.state, 'done', `push failed: ${JSON.stringify(final.error)}`)
+    assert.equal(await bareRef(repo.bare, 'refs/heads/main'), headSha)
+  } finally {
+    await h.cleanup()
+  }
+})

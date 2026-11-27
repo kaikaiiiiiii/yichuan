@@ -519,7 +519,8 @@ export interface TaskStore {
 
 /** F23 probe. Reads remote refs only; never transfers objects. */
 export interface ProbeService {
-  probe(object: ObjectRecord): Promise<ProbeResult>
+  /** D93: `accountId` selects the PAT of the account owning the remote. */
+  probe(object: ObjectRecord, accountId?: string): Promise<ProbeResult>
 }
 
 /** F05–F07 relay lifecycle (see relaydeploy/). */

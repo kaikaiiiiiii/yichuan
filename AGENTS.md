@@ -42,13 +42,13 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | 文档 | 用途 |
 |---|---|
 | [`docs/README.md`](docs/README.md) | 项目介绍、快速开始、目录 |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | 产品决策讨论记录（D1–D92），**参考，不是功能标准** |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | 产品决策讨论记录（D1–D93），**参考，不是功能标准** |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
 | [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F41）与失败时用户动作 |
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | **库/目录操作标准**：远程库、本地 repo、普通目录、发布目录、批量操作、任务并发，以及并入的替身契约与错误分类 |
 | [`docs/BUILD.md`](docs/BUILD.md) | 技术选型、里程碑 M0–M4、验收 |
-| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P38）、模块地图、数据落盘、安全清单 |
+| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | 实现裁决（P1–P39）、模块地图、数据落盘、安全清单 |
 | [`docs/ONEDRIVE_SETUP.md`](docs/ONEDRIVE_SETUP.md) | OneDrive 共享应用与授权（普通用户无需注册 Azure） |
 | [`docs/TOKENS.md`](docs/TOKENS.md) | GitHub 令牌与权限事实：classic / fine-grained 对照、scope 映射、五个坑 |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | 验收记录、e2e 矩阵、已知限制 |
@@ -62,7 +62,7 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 ```powershell
 npm run dev          # = app 的 electron-vite dev
 npm run typecheck
-npm test             # 内核单测 + e2e（154 项）
+npm test             # 内核单测 + e2e（155 项）
 npm run test:relay   # 替身测试（63 项）
 npm run build        # 三份构建（out/）
 npm run dist         # Windows NSIS 安装包（当前机器打包会卡住；见 docs/ACCEPTANCE.md §4）

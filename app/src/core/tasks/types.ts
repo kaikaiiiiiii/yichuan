@@ -93,6 +93,10 @@ export interface TaskEngineDeps {
   selfcheckSink?(result: SelfCheckResult): void | Promise<void>
   /** D59: current completed-task retention (defaults to the store constant). */
   taskHistoryLimit?(): number
+  /** D93: prefer the account owning the task target when retrying. */
+  accountIdForTarget?(task: TaskRecord): string | undefined
+  /** D93: resolve the account owning an object's remote for probe. */
+  probeAccountId?(object: ObjectRecord): string | undefined
   /** Defaults to `APP_VERSION`; injectable for tests. */
   appVersion?: string
 }
