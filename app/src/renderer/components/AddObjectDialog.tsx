@@ -75,9 +75,7 @@ export function AddObjectDialog({ onClose, onAdded }: AddObjectDialogProps) {
                 选择…
               </button>
             </div>
-            <p className="form-hint">
-              APP 会检查目录里是否有 .git：有就按 git 仓库登记，没有就按普通目录登记。不要求先填写发布目标。
-            </p>
+            <p className="form-hint">驿传会自动检查目标是否为 git 仓库。</p>
             {formError ? <p className="form-error">{formError}</p> : null}
             <button type="button" className="btn btn-primary form-submit" onClick={() => void submit()}>
               添加目录
