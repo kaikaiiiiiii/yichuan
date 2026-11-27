@@ -787,6 +787,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       clientsFor: (accountId?: string) => clientsForAccount(accountId ?? activeAccount()?.id),
       patManagerForAccount: (accountId?: string) =>
         accountId ? patManagerFor(accountId) : patManager,
+      taskHistoryLimit: () => config().advanced.completedTaskRetention,
       index,
       taskStore,
       emit,
@@ -876,7 +877,6 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       })
 
     return {
-      transport: config().transport,
       app: {
         version: deps.appVersion,
         startedAt,
@@ -903,6 +903,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       workspace: { root: cfg.workspace.root },
       notifications: { enabled: cfg.notifications.enabled },
       taskConcurrency: cfg.advanced.maxConcurrentTasks,
+      taskHistoryLimit: cfg.advanced.completedTaskRetention,
       objects: objectViews,
       tasks,
       quota: cfg.onedrive.quota
@@ -933,7 +934,6 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     const cfg = config()
     const account = activeAccount()
     return {
-      transport: cfg.transport,
       github: {
         apiBase: cfg.github.apiBase,
         user: account?.user?.login ?? null,
@@ -1210,7 +1210,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     if (targetUrl && !parseGithubRemote(targetUrl)) return 'git'
     const own = object?.transport
     if (own === 'relay' || own === 'git') return own
-    return config().transport
+    return 'relay'
   }
 
   interface BranchRoute {
@@ -1819,7 +1819,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       await refreshAllObjectMetadata()
       await index.save().catch(() => undefined)
       await taskStore.load()
-      await taskStore.trim().catch(() => undefined)
+      await taskStore.trim(config().advanced.completedTaskRetention).catch(() => undefined)
 
       serviceFile = await loadServiceFile()
       engine = createTaskEngine(engineDeps())
@@ -2019,6 +2019,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (Object.keys(globalPatch).length > 0) {
         await configStore.update(globalPatch as Parameters<typeof configStore.update>[0])
       }
+      if (patch.advanced?.completedTaskRetention !== undefined) {
+        await taskStore.trim(patch.advanced.completedTaskRetention)
+      }
       if (github?.apiBase !== undefined) {
         await configStore.update({ github: { apiBase: github.apiBase } })
       }
@@ -2072,11 +2075,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
           await writeOdTokens(tokens)
           const graph = await graphClientWithToken(tokens.accessToken)
           const account = await graph.getAccount()
+          const quota = await graph.getQuota().catch(() => null)
           await configStore.update({
             onedrive: {
               account: { id: account.id, displayName: account.displayName, email: account.email },
               authorizedAt: clock.now(),
-              scope: tokens.scope
+              scope: tokens.scope,
+              quota: quota ? { ...quota, at: clock.now() } : null
             }
           })
           emit({ type: 'snapshot-changed', reason: 'onedrive-authorized' })
@@ -2107,6 +2112,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       try {
         const quota = await (await graphClient()).getQuota()
         await configStore.update({ onedrive: { quota: { ...quota, at: clock.now() } } })
+        emit({ type: 'snapshot-changed', reason: 'onedrive-quota' })
         return { used: quota.used, total: quota.total, remaining: quota.remaining }
       } catch (error) {
         logger.warn('service', '读取 OneDrive 配额失败', { error: describeErrorForLog(error) })
@@ -2746,6 +2752,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const tasks = await requireEngine().cancelDrafts()
       emit({ type: 'snapshot-changed', reason: 'drafts-cancelled' })
       return tasks
+    },
+
+    /** D59: remove completed (done) history; in-flight/failed records remain. */
+    async clearCompletedTasks() {
+      const removed = await taskStore.clearCompleted()
+      emit({ type: 'snapshot-changed', reason: 'completed-cleared' })
+      return removed
     },
 
     async getTask(id: string) {

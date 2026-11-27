@@ -430,3 +430,31 @@ test('sqlite migration: imports legacy index.json and tasks.json once', async ()
     await cleanup()
   }
 })
+
+test('task store: configurable retention and clearCompleted only remove done history', async () => {
+  const { paths, cleanup } = await tempPaths()
+  try {
+    const store = createTaskStore(paths, clock)
+    await store.load()
+    const base = 1_700_000_000_000
+    for (let i = 0; i < 5; i += 1) {
+      await store.add(taskRecord(`done-${i}`, 'done', base + i))
+    }
+    await store.add(taskRecord('failed-keep', 'failed', base - 1))
+    await store.add(taskRecord('draft-keep', 'draft', base - 2))
+
+    await store.trim(2)
+    assert.deepEqual(
+      store.list().filter((task) => task.state === 'done').map((task) => task.id),
+      ['done-4', 'done-3']
+    )
+
+    assert.equal(await store.clearCompleted(), 2)
+    assert.equal(store.list().filter((task) => task.state === 'done').length, 0)
+    assert.equal(store.get('failed-keep')?.state, 'failed')
+    assert.equal(store.get('draft-keep')?.state, 'draft')
+    store.close()
+  } finally {
+    await cleanup()
+  }
+})

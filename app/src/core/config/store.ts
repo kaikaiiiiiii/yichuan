@@ -109,6 +109,9 @@ function migrate(raw: unknown): AppConfig {
   const legacy = migrateSingleAccountToAccounts(raw)
   const merged = mergeConfig(defaultConfig(), legacy)
   merged.schema = CONFIG_SCHEMA
+  // D74: the app-level transport setting was removed; always start from relay
+  // (with automatic git fallback) and keep only per-object choices.
+  delete (merged as unknown as Record<string, unknown>).transport
   merged.github.accounts = merged.github.accounts.map((account) => normalizeAccount(account))
   if (merged.github.accounts.length === 0) merged.github.activeAccountId = null
   else if (!merged.github.accounts.some((account) => account.id === merged.github.activeAccountId)) {
@@ -208,9 +211,7 @@ export function validateConfig(config: AppConfig): void {
   if (config.github.activeAccountId !== null && !seen.has(config.github.activeAccountId)) {
     fail('activeAccountId 指向不存在的账号')
   }
-  if (config.transport !== 'relay' && config.transport !== 'git') {
-    fail('transport 只能是 relay 或 git')
-  }  const advanced = config.advanced
+  const advanced = config.advanced
   for (const key of [
     'pollIntervalMs',
     'uploadChunkSize',
@@ -218,11 +219,13 @@ export function validateConfig(config: AppConfig): void {
     'maxPackageBytes',
     'uploadVisibilityTimeoutMs',
     'runLookupGraceMs',
-    'maxConcurrentTasks'
+    'maxConcurrentTasks',
+    'completedTaskRetention'
   ] as const) {
     if (!isPositiveInteger(advanced[key])) fail(`advanced.${key} 必须是正整数`)
   }
   if (advanced.maxConcurrentTasks > 100) fail('advanced.maxConcurrentTasks 不能超过 100')
+  if (advanced.completedTaskRetention > 10000) fail('advanced.completedTaskRetention 不能超过 10000')
   if (typeof advanced.httpPort !== 'number' || !Number.isInteger(advanced.httpPort) || advanced.httpPort < 0 || advanced.httpPort > 65535) {
     fail('advanced.httpPort 必须是 0–65535 的整数')
   }

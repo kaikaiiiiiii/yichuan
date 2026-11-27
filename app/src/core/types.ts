@@ -655,14 +655,14 @@ export interface AdvancedConfig {
   runLookupGraceMs: number
   /** Maximum number of tasks the engine may drive at the same time (D83). */
   maxConcurrentTasks: number
+  /** D59: how many completed tasks the task centre keeps; user-configurable. */
+  completedTaskRetention: number
   /** Local HTTP service port; 0 = pick a free one. */
   httpPort: number
 }
 
 export interface AppConfig {
   schema: number
-  /** How library operations move bytes (D74). Per-object overrides live on the record. */
-  transport: TransportMode
   github: GithubConfig
   onedrive: OnedriveConfig
   workspace: WorkspaceConfig
@@ -793,8 +793,6 @@ export interface ObjectView extends ObjectRecord {
 
 export interface AppSnapshot {
   app: AppIdentity
-  /** D74: the global default transport; objects may override it. */
-  transport: TransportMode
   configured: {
     github: boolean
     onedrive: boolean
@@ -819,6 +817,8 @@ export interface AppSnapshot {
   notifications: { enabled: boolean }
   /** D83: max tasks the engine may drive concurrently (same object is serialized). */
   taskConcurrency: number
+  /** D59: how many completed tasks the task centre keeps. */
+  taskHistoryLimit: number
   objects: ObjectView[]
   tasks: TaskRecord[]
   quota: { used: number; total: number; remaining: number } | null
@@ -855,7 +855,6 @@ export type TransportMode = 'relay' | 'git'
 export type ObjectTransport = 'inherit' | TransportMode
 
 export interface SettingsPatch {
-  transport?: TransportMode
   workspace?: { root: string | null }
   notifications?: { enabled: boolean }
   advanced?: Partial<AdvancedConfig>

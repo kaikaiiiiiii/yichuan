@@ -508,8 +508,10 @@ export interface TaskStore {
   get(id: string): TaskRecord | undefined
   add(task: TaskRecord): Promise<void>
   update(id: string, patch: Partial<TaskRecord>): Promise<TaskRecord>
-  /** Keep only the newest 999 completed tasks (D59). */
-  trim(): Promise<void>
+  /** Keep only the newest `limit` completed tasks (D59). */
+  trim(limit?: number): Promise<void>
+  /** D59: delete completed (done) history; returns the number removed. */
+  clearCompleted(): Promise<number>
   save(): Promise<void>
   /** Close a privately-opened SQLite connection (no-op when shared). */
   close(): void

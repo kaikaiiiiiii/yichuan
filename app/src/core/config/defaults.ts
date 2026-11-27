@@ -27,6 +27,7 @@ export const ADVANCED_DEFAULTS = {
   uploadVisibilityTimeoutMs: 120000,
   runLookupGraceMs: 180000,
   maxConcurrentTasks: 10,
+  completedTaskRetention: 999,
   httpPort: 0
 } as const
 
@@ -67,8 +68,6 @@ export function defaultAccount(id: string, label = ''): GithubAccount {
 export function defaultConfig(overrides: DefaultConfigOverrides = {}): AppConfig {
   return {
     schema: CONFIG_SCHEMA,
-    // D74: relay is the product's default; a repo can opt into plain git.
-    transport: 'relay',
     github: {
       apiBase: overrides.apiBase ?? 'https://api.github.com',
       accounts: [],

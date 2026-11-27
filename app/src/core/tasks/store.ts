@@ -7,9 +7,10 @@
  * One SQLite row per task replaces the old whole-file `tasks.json` rewrite.
  * A legacy JSON file is imported once and renamed to `.migrated`.
  *
- * D59 retention: the task centre keeps the newest **999 completed** tasks.
- * Tasks still in flight and tasks in a failed/invalid state are never trimmed
- * (they are the ones a user might still act on).
+ * D59 retention: the task centre keeps the newest configured number of
+ * completed tasks (default 999). Tasks still in flight and tasks in a
+ * failed/invalid state are never trimmed (they are the ones a user might
+ * still act on).
  */
 
 import { promises as fs } from 'node:fs'
@@ -28,9 +29,9 @@ interface TasksDocument {
 /** D59: how many finished (done) task records are kept. */
 export const TASK_HISTORY_LIMIT = 999
 
-/** Terminal state in which a task counts as "history" (trimmable). */
+/** D59: only successfully completed tasks count toward the retention limit. */
 export function isHistoricTask(task: TaskRecord): boolean {
-  return task.state === 'done' || task.state === 'skipped' || task.state === 'cancelled'
+  return task.state === 'done'
 }
 
 export function isTerminalTask(task: Pick<TaskRecord, 'state'>): boolean {
@@ -162,19 +163,30 @@ export function createTaskStore(paths: AppPaths, clock: Clock, options: TaskStor
       return next
     },
 
-    async trim(): Promise<void> {
+    async trim(limit = TASK_HISTORY_LIMIT): Promise<void> {
       const historic = tasks
         .filter(isHistoricTask)
         .slice()
         .sort((a, b) => b.createdAt - a.createdAt)
-      if (historic.length <= TASK_HISTORY_LIMIT) return
-      const keep = new Set(historic.slice(0, TASK_HISTORY_LIMIT).map((task) => task.id))
+      if (historic.length <= limit) return
+      const keep = new Set(historic.slice(0, limit).map((task) => task.id))
       const removed = tasks.filter((task) => isHistoricTask(task) && !keep.has(task.id))
       withTransaction(db, () => {
         const remove = db.prepare('DELETE FROM tasks WHERE id = ?')
         for (const task of removed) remove.run(task.id)
       })
       tasks = tasks.filter((task) => !isHistoricTask(task) || keep.has(task.id))
+    },
+
+    async clearCompleted(): Promise<number> {
+      const removed = tasks.filter((task) => task.state === 'done')
+      if (removed.length === 0) return 0
+      withTransaction(db, () => {
+        const remove = db.prepare('DELETE FROM tasks WHERE id = ?')
+        for (const task of removed) remove.run(task.id)
+      })
+      tasks = tasks.filter((task) => task.state !== 'done')
+      return removed.length
     },
 
     async save(): Promise<void> {

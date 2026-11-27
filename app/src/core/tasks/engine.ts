@@ -52,6 +52,7 @@ import type {
   TaskPlan
 } from './types'
 import { packageDirOf, packageFileOf } from './types'
+import { TASK_HISTORY_LIMIT } from './store'
 import {
   ensureYichuanError,
   errorFromRelayStatus,
@@ -1051,7 +1052,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     remoteReadRetries.delete(taskId)
 
     try {
-      await store.trim()
+      await store.trim(deps.taskHistoryLimit?.() ?? TASK_HISTORY_LIMIT)
     } catch (error) {
       logger.warn('engine', '任务历史裁剪失败', { error: describeErrorForLog(error) })
     }
@@ -1266,7 +1267,8 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   function configuredTransport(object: ObjectRecord | undefined): 'relay' | 'git' {
     const own = object?.transport
     if (own === 'relay' || own === 'git') return own
-    return deps.configStore.get().transport
+    // D74: relay is the product default; a repo can opt into plain git.
+    return 'relay'
   }
 
   function resolveTransport(

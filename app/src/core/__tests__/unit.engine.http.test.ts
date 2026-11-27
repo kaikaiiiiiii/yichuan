@@ -75,12 +75,12 @@ interface FakeServiceState {
 
 function fakeSnapshot(state: FakeServiceState): AppSnapshot {
   return {
-    transport: 'relay',
     app: { version: '0.0.0-test', startedAt: clock.now(), dataDir: 'C:\\data', httpUrl: 'http://127.0.0.1:1' },
     configured: { github: false, onedrive: false, relay: false, workspace: false },
     github: { accounts: [], activeAccountId: null, user: null, autoRefreshRepos: false, remoteRepos: null },
     notifications: { enabled: true },
     taskConcurrency: 10,
+    taskHistoryLimit: 999,
     onedrive: { account: null, authorizedAt: null },
     relay: {
       configured: false,

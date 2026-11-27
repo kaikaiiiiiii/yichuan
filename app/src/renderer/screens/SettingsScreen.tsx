@@ -44,6 +44,9 @@ export function SettingsScreen() {
   const [workspaceDraft, setWorkspaceDraft] = useState(snapshot.workspace.root ?? '')
   const [concurrencyDraft, setConcurrencyDraft] = useState(String(snapshot.taskConcurrency))
   const [concurrencyError, setConcurrencyError] = useState<string | null>(null)
+  const [retentionDraft, setRetentionDraft] = useState(String(snapshot.taskHistoryLimit))
+  const [retentionError, setRetentionError] = useState<string | null>(null)
+  const [clearCompletedOpen, setClearCompletedOpen] = useState(false)
   const [odMessage, setOdMessage] = useState<string | null>(null)
   const [selfCheck, setSelfCheck] = useState<SelfCheckResult | null>(relay.lastSelfCheck)
   const [doctor, setDoctor] = useState<DoctorReport | null>(null)
@@ -60,6 +63,15 @@ export function SettingsScreen() {
   useEffect(() => {
     setConcurrencyDraft(String(snapshot.taskConcurrency))
   }, [snapshot.taskConcurrency])
+
+  useEffect(() => {
+    setRetentionDraft(String(snapshot.taskHistoryLimit))
+  }, [snapshot.taskHistoryLimit])
+
+  useEffect(() => {
+    if (!onedrive.account || snapshot.quota) return
+    void api.getQuota().catch(() => undefined)
+  }, [onedrive.account?.id, snapshot.quota?.total])
 
   useEffect(() => {
     setSelfCheck(relay.lastSelfCheck)
@@ -177,13 +189,6 @@ export function SettingsScreen() {
   }
 
   // ---- workspace / notifications -----------------------------------------
-  const saveTransport = (transport: 'relay' | 'git'): void => {
-    void app.run('保存传输路径', async () => {
-      await api.updateSettings({ transport })
-      await app.reload()
-      app.toast('传输路径已保存。')
-    })
-  }
   const saveConcurrency = (): void => {
     const value = Number.parseInt(concurrencyDraft, 10)
     if (!Number.isInteger(value) || value < 1 || value > 100) {
@@ -195,6 +200,27 @@ export function SettingsScreen() {
       await api.updateSettings({ advanced: { maxConcurrentTasks: value } })
       await app.reload()
       app.toast(`任务并发上限已保存为 ${value}。`)
+    })
+  }
+  const saveRetention = (): void => {
+    const value = Number.parseInt(retentionDraft, 10)
+    if (!Number.isInteger(value) || value < 1 || value > 10000) {
+      setRetentionError('保留数量必须是 1–10000 的整数。')
+      return
+    }
+    setRetentionError(null)
+    void app.run('保存任务保留数量', async () => {
+      await api.updateSettings({ advanced: { completedTaskRetention: value } })
+      await app.reload()
+      app.toast(`任务中心将保留最近 ${value} 条已完成任务。`)
+    })
+  }
+  const clearCompletedTasks = (): void => {
+    void app.run('清空已完成任务', async () => {
+      const removed = await api.clearCompletedTasks()
+      setClearCompletedOpen(false)
+      await app.reload()
+      app.toast(`已清空 ${removed} 条已完成任务记录。`)
     })
   }
   const chooseWorkspace = async (): Promise<void> => {
@@ -478,7 +504,6 @@ export function SettingsScreen() {
       {/* 替身 --------------------------------------------------------------- */}
       <SettingsSection
         title="替身"
-        desc="替身是你账号下的 <用户名>/yichuan-relay 仓库，任务在它的 Actions 上执行。重新部署 = 建库（没有才建）→ 覆盖代码 → 写 secret → 自检。"
         actions={
           <>
             <button type="button" className="btn btn-sm" disabled={deploying} onClick={deployRelay}>
@@ -556,10 +581,6 @@ export function SettingsScreen() {
           )
         }
       >
-        <p className="form-hint">
-          使用内置的 Yichuan 共享应用授权，只申请 <code>Files.ReadWrite.AppFolder</code> 与账号读取权限；
-          每个用户授权自己的 OneDrive，应用 ID 不可修改。
-        </p>
         {onedrive.account ? (
           <div className="settings-meta settings-meta--stack">
             <span>
@@ -577,32 +598,6 @@ export function SettingsScreen() {
         {odMessage ? <p className="inline-error">{odMessage}</p> : null}
       </SettingsSection>
 
-      {/* 传输路径 ---------------------------------------------------------- */}
-      <SettingsSection
-        title="默认的传输路径"
-        desc="默认与远端数据传输的传输方式，各库可独立设置。OneDrive+替身不可用时会自动退回 git 直接操作。"
-      >
-        <div className="radio-stack">
-          <label className="switch-row">
-            <input
-              type="radio"
-              name="transport"
-              checked={snapshot.transport !== 'git'}
-              onChange={() => void saveTransport('relay')}
-            />
-            <span>使用 OneDrive 中转，替身操作</span>
-          </label>
-          <label className="switch-row">
-            <input
-              type="radio"
-              name="transport"
-              checked={snapshot.transport === 'git'}
-              onChange={() => void saveTransport('git')}
-            />
-            <span>使用 git 直接操作</span>
-          </label>
-        </div>
-      </SettingsSection>
       {/* 任务并发 ---------------------------------------------------------- */}
       <SettingsSection
         title="任务并发"
@@ -628,6 +623,36 @@ export function SettingsScreen() {
         <p className="form-hint">默认 10；设为 1 即完全串行。修改后对已排队的任务立即生效。</p>
         {concurrencyError ? <p className="form-error">{concurrencyError}</p> : null}
       </SettingsSection>
+      {/* 任务中心 ------------------------------------------------------------ */}
+      <SettingsSection
+        title="任务中心"
+        desc="控制任务中心保留多少条已完成任务记录。超过上限时只裁剪最旧的已完成记录，不影响进行中、失败或失效任务。"
+      >
+        <div className="form-row">
+          <input
+            className="input settings-number"
+            type="number"
+            min={1}
+            max={10000}
+            step={1}
+            value={retentionDraft}
+            onChange={(event) => {
+              setRetentionDraft(event.target.value)
+              setRetentionError(null)
+            }}
+          />
+          <button type="button" className="btn btn-primary" disabled={app.busy.has('保存任务保留数量')} onClick={saveRetention}>
+            保存
+          </button>
+        </div>
+        <p className="form-hint">默认 999；允许范围 1–10000。</p>
+        {retentionError ? <p className="form-error">{retentionError}</p> : null}
+        <div className="form-row">
+          <button type="button" className="btn btn-sm" onClick={() => setClearCompletedOpen(true)}>
+            清空已完成任务记录
+          </button>
+        </div>
+      </SettingsSection>
       {/* 工作目录 ------------------------------------------------------------ */}
       <SettingsSection
         title="工作目录"
@@ -652,7 +677,7 @@ export function SettingsScreen() {
       </SettingsSection>
 
       {/* 通知 --------------------------------------------------------------- */}
-      <SettingsSection title="通知" desc="任务结束（成功 / 失败 / 失效）时发系统通知。这是最小化到托盘后的唯一反馈渠道。">
+      <SettingsSection title="通知">
         <label className="switch-row">
           <input
             type="checkbox"
@@ -735,6 +760,31 @@ export function SettingsScreen() {
           </div>
         </div>
       </section>
+
+      {clearCompletedOpen ? (
+        <Dialog
+          title="清空已完成任务记录"
+          subtitle="将删除任务中心里全部「已完成」记录，进行中、失败、失效、已跳过和已取消的任务不受影响。"
+          onClose={() => setClearCompletedOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setClearCompletedOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={app.busy.has('清空已完成任务')}
+                onClick={clearCompletedTasks}
+              >
+                确认清空
+              </button>
+            </>
+          }
+        >
+          <p className="muted">此操作不可撤销。</p>
+        </Dialog>
+      ) : null}
 
       {patTarget ? (
         <PatDialog
@@ -826,7 +876,7 @@ function SettingsSection({
   children
 }: {
   title: string
-  desc: string
+  desc?: string
   actions?: ReactNode
   children: ReactNode
 }) {
@@ -835,7 +885,7 @@ function SettingsSection({
       <header className="card-head">
         <div>
           <h2>{title}</h2>
-          <p className="card-desc">{desc}</p>
+          {desc ? <p className="card-desc">{desc}</p> : null}
         </div>
         {actions ? <div className="header-actions">{actions}</div> : null}
       </header>

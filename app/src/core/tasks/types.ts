@@ -91,6 +91,8 @@ export interface TaskEngineDeps {
   probes?: ProbeService
   /** F29 self-check result sink (doctor task). */
   selfcheckSink?(result: SelfCheckResult): void | Promise<void>
+  /** D59: current completed-task retention (defaults to the store constant). */
+  taskHistoryLimit?(): number
   /** Defaults to `APP_VERSION`; injectable for tests. */
   appVersion?: string
 }

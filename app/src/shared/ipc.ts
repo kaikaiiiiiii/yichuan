@@ -181,6 +181,7 @@ export interface IpcMethodMap {
   retryTask: { params: [id: string]; result: TaskRecord }
   cancelTask: { params: [id: string]; result: TaskRecord }
   cancelDraftTasks: { params: []; result: TaskRecord[] }
+  clearCompletedTasks: { params: []; result: number }
   getTask: { params: [id: string]; result: TaskRecord | null }
   listTasks: { params: [filter?: TaskListFilter]; result: TaskRecord[] }
   refresh: { params: []; result: void }
@@ -254,6 +255,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'retryTask',
   'cancelTask',
   'cancelDraftTasks',
+  'clearCompletedTasks',
   'getTask',
   'listTasks',
   'refresh',

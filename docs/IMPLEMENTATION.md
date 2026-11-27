@@ -156,6 +156,7 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 | P35 | 草稿任务取消（D89） | `TaskEngine.cancel(id)` 只接受 `draft` + `dispatchedAt=null` 且不在 `busy` 中的任务；同步从 `queue/queued` 移除后写 `state='cancelled'` 并记录 note。`cancelDrafts()` 遍历当前草稿逐个取消。`TaskState`/标签/终态/历史 trim/托盘活跃数都加入 `cancelled`；任务中心新增「已取消」分组、行级「取消」和顶部「取消所有草稿」；引擎一旦开始执行或派发则拒绝取消，D44 不变。 |
 | P36 | SQLite + 可选便携数据目录（D90） | 新增 `core/db/database.ts`，使用内置 `node:sqlite` 建立 `tasks`/`objects`/`remote_repos`/`remote_repo_caches` 表；`TaskStore`/`ObjectIndex` 从 JSON 全文重写改为按行写入，并在首次加载时把同目录旧 `tasks.json`/`index.json` 导入 SQLite 后改名为 `.migrated`。`config.json` 的 `repoCache` 启动时导入 DB 并从磁盘清除。`main/paths.ts` 默认数据目录保持 `%APPDATA%/Yichuan`；仅当程序目录存在用户手动创建的 `data/` 子目录时切到便携模式，两个位置之间不复制/迁移；Chromium userData 跟随当前数据目录。 |
 | P37 | 自检后台按账号并发（D91） | `runSelfCheck(accountId?)` 立即创建 `RelaySelfCheckJob` 并返回，doctor 任务携带 `accountId`；每个账号一个 job（`relaySelfCheckJobs`），运行中重复点击返回现有 job。后台等待任务结束，把 `relay.lastSelfCheck` 包装为 job.result；失败/超时写入 job.error。`AppSnapshot.relaySelfChecks` 暴露状态，账号 tab 和设置页展示「自检中」；自检不再进入 `withBusy`，因此不阻塞账号切换。 |
+| P38 | 设置页清理与任务保留（D92） | 移除 app 级 `transport` 配置/校验/快照字段和设置页分区，引擎默认 relay（不可用回退 git），仓库级 transport 保留。新增 `advanced.completedTaskRetention`（999，1–10000）、`AppSnapshot.taskHistoryLimit`、`clearCompletedTasks()` 与设置页二次确认；`TaskStore.trim(limit)` 由引擎按当前配置调用，`clearCompleted()` 只删除 done。OneDrive 授权时补拉 quota，`getQuota()` 发出快照事件，设置页在配额缺失时自动补拉。 |
 
 ---
 

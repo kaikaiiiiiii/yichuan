@@ -147,6 +147,7 @@ export const api = {
   retryTask: (id: string) => invoke('retryTask', id),
   cancelTask: (id: string) => invoke('cancelTask', id),
   cancelDraftTasks: () => invoke('cancelDraftTasks'),
+  clearCompletedTasks: () => invoke('clearCompletedTasks'),
   getTask: (id: string) => invoke('getTask', id),
   listTasks: (filter?: TaskListFilter) => invoke('listTasks', filter),
   refresh: () => invoke('refresh'),

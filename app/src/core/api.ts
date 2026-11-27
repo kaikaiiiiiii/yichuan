@@ -33,8 +33,6 @@ export type { AccountView } from './types'
 
 /** Full editable settings (no secrets; values only). */
 export interface SettingsView {
-  /** D74: global transport; repos may override it. */
-  transport: import('./types').TransportMode
   github: { apiBase: string; user: string | null; autoRefreshRepos: boolean }
   onedrive: { tenant: string; account: string | null; authorizedAt: number | null }
   relay: {
@@ -290,6 +288,8 @@ export interface YichuanService {
   cancelTask(id: string): Promise<TaskRecord>
   /** D89: cancel every queued draft task. */
   cancelDraftTasks(): Promise<TaskRecord[]>
+  /** D59: delete completed task history; returns the number removed. */
+  clearCompletedTasks(): Promise<number>
   getTask(id: string): Promise<TaskRecord | null>
   listTasks(filter?: TaskListFilter): Promise<TaskRecord[]>
   /** Reconcile every unfinished task now (startup / manual refresh). */

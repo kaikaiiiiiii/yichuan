@@ -638,7 +638,7 @@ function TransportPanel({ object }: { object: ObjectView }) {
     <section className="card">
       <header className="card-head">
         <h2>传输路径</h2>
-        <span className="card-hint">{independent ? '独立设置' : '跟随全局'}</span>
+        <span className="card-hint">{independent ? '独立设置' : '默认（OneDrive + 替身）'}</span>
       </header>
       <div className="field">
         <select
@@ -650,7 +650,7 @@ function TransportPanel({ object }: { object: ObjectView }) {
             save(next ? 'inherit' : mode)
           }}
         >
-          <option value="inherit">使用全局设置</option>
+          <option value="inherit">默认：OneDrive + 替身</option>
           <option value="independent">代码库独立设置</option>
         </select>
       </div>
