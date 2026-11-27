@@ -42,16 +42,12 @@ export function AddObjectDialog({ onClose, onAdded }: AddObjectDialogProps) {
   return (
     <Dialog
       title="添加目录或克隆仓库"
-      subtitle="从本地登记已有目录，或从远端克隆一个新仓库。两者都在同一个面板里完成。"
       onClose={onClose}
     >
       <div className="add-object-merged">
         <section className="add-object-section">
           <h3>从本地添加</h3>
           <div className="form">
-            <label className="form-label" htmlFor="add-directory-path">
-              本地目录路径
-            </label>
             <div className="form-row">
               <input
                 id="add-directory-path"

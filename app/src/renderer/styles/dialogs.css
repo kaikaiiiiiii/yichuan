@@ -186,6 +186,11 @@
   padding-top: 2px;
 }
 
+.clone-mode-prefix {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
 .clone-mode,
 .clone-check {
   display: inline-flex;
@@ -195,6 +200,11 @@
   font-size: 12.5px;
   cursor: pointer;
   user-select: none;
+}
+
+/* The "clone all branches" checkbox belongs to the clone radio above. */
+.clone-check {
+  margin-left: 18px;
 }
 
 .clone-mode input,

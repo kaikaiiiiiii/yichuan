@@ -145,9 +145,6 @@ export function CloneForm({ onDone }: CloneFormProps) {
 
   return (
     <div className="form">
-      <label className="form-label" htmlFor="clone-url">
-        远端地址
-      </label>
       <input
         id="clone-url"
         className="input"
@@ -168,7 +165,7 @@ export function CloneForm({ onDone }: CloneFormProps) {
       />
 
       <label className="form-label" htmlFor="clone-destination">
-        本地目录
+        目标存放位置
       </label>
       <div className="form-row">
         <input
@@ -188,11 +185,10 @@ export function CloneForm({ onDone }: CloneFormProps) {
           选择…
         </button>
       </div>
-      <p className="form-hint">
-        选择父目录后会自动追加仓库名；也可以直接输入完整目标路径。目标目录必须不存在；APP 会先建一个空目录占位，失败时自动删除。
-      </p>
+      <p className="form-hint">不能使用已经存在的目录，无须输入仓库名称。</p>
 
       <div className="clone-mode-row" role="radiogroup" aria-label="操作类型">
+        <span className="clone-mode-prefix">选择下载方式：</span>
         <label className="clone-mode">
           <input
             type="radio"
@@ -226,6 +222,7 @@ export function CloneForm({ onDone }: CloneFormProps) {
         </label>
       ) : (
         <div className="clone-branch-row">
+          <span className="clone-branch-label">选择分支：</span>
           <select
             className="input clone-branch-select"
             value={branchRef}
@@ -243,7 +240,6 @@ export function CloneForm({ onDone }: CloneFormProps) {
               <option value="">默认分支</option>
             )}
           </select>
-          <span className="clone-branch-label">下载指定分支的文件</span>
         </div>
       )}
       {branchHint ? <p className="form-hint">{branchHint}</p> : null}
