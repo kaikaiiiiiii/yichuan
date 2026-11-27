@@ -571,7 +571,7 @@ export function SettingsScreen() {
       {/* 传输路径 ---------------------------------------------------------- */}
       <SettingsSection
         title="默认的传输路径"
-        desc="新建仓库默认走哪条路。单个仓库可以在它的抽屉里覆盖这一项；远端不是 GitHub 的仓库只能用 git。"
+        desc="默认与远端数据传输的传输方式，各库可独立设置。OneDrive+替身不可用时会自动退回 git 直接操作。"
       >
         <div className="radio-stack">
           <label className="switch-row">
