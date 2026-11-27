@@ -249,7 +249,9 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 
 | 场景 | 操作 | 结果 |
 |---|---|---|
-| 首次迁移 | 旧版 `%APPDATA%/Yichuan` 有数据，启动新版本 | 数据复制到程序目录 `data/`；任务/对象/远程缓存写入 `yichuan.db`；旧 JSON 改名为 `.migrated`；旧目录保留 |
+| 首次迁移 | 旧版 `%APPDATA%/Yichuan` 有数据，程序目录无 `data/`，启动新版本 | 数据复制到程序目录 `data/`；任务/对象/远程缓存写入 `yichuan.db`；旧 JSON 改名为 `.migrated`；旧目录保留 |
+| 空白便携模式 | 首次启动前手动新建空 `data/` 目录 | 不导入旧 appdata；按全新便携安装初始化 |
+| 已有便携数据 | `data/` 已有数据后再次启动 | 原样使用，不重复复制旧 appdata |
 | 数据位置 | 查看启动日志/`service.json` | `dataDir` 为 `<程序目录>/data`（开发态 `app/data`），不再使用 appdata |
 | SQLite 内容 | 查询 `yichuan.db` | `tasks` / `objects` / `remote_repos` / `remote_repo_caches` 行数与快照一致；`config.json` 不含 `repoCache` |
 | 任务持久化 | 添加/取消/完成任务后重启 | 任务状态保持，不再整文件重写 `tasks.json` |

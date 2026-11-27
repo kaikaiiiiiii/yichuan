@@ -91,7 +91,7 @@ npm run dist         # Windows NSIS 安装包（当前机器打包会卡住，�
 
 ## 数据与安全
 
-- 数据在**程序目录下 `data/`**（D90）：`yichuan.db`（SQLite，任务/本地库/远程仓库缓存）、小型 `config.json`、加密 `secrets.json`、`service.json`、日志、`runtime/`；首次启动自动从旧 `%APPDATA%/Yichuan` 复制，便于整体迁移。
+- 数据在**程序目录下 `data/`**（D90）：`yichuan.db`（SQLite，任务/本地库/远程仓库缓存）、小型 `config.json`、加密 `secrets.json`、`service.json`、日志、`runtime/`。启动时 `data/` 已存在（哪怕空目录）就按便携模式使用；只有 `data/` 不存在才自动从旧 `%APPDATA%/Yichuan` 复制，便于整体迁移。
 - 长期凭据只存在 APP：`safeStorage`（Windows DPAPI）加密落盘；渲染层拿不到明文。
 - 任务包里的目标凭据与 OD 临时 token 都是 `YIC_KEY` 的 ChaCha20-Poly1305 密文；`YIC_KEY` 只写入替身库 secret 与本地密钥库。
 - Actions 日志只允许任务标识、类型、字节数、耗时、错误类别。

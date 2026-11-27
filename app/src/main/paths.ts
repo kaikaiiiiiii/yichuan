@@ -57,10 +57,20 @@ export function legacyDataDir(app: App): string {
  * One-time copy of the legacy `%APPDATA%/Yichuan` data into the portable data
  * directory. Never overwrites a file that already exists in the new location.
  * The Chromium `runtime/` cache is intentionally not copied.
+ *
+ * Portable-mode selection: if `data/` already existed when the process
+ * started (the user created it, even empty), it is used as-is and the legacy
+ * directory is ignored. Only a *missing* data directory triggers the legacy
+ * import, so an empty `data/` is an explicit "fresh portable install" marker.
  */
-export function migrateLegacyDataDir(app: App, paths: MainAppPaths): string[] {
+export function migrateLegacyDataDir(
+  app: App,
+  paths: MainAppPaths,
+  options: { dataDirExistedAtLaunch?: boolean } = {}
+): string[] {
   const legacy = legacyDataDir(app)
   if (path.resolve(legacy) === path.resolve(paths.dataDir)) return []
+  if (options.dataDirExistedAtLaunch === true) return []
   if (fs.existsSync(path.join(paths.dataDir, 'config.json'))) return []
   if (!fs.existsSync(legacy)) return []
 

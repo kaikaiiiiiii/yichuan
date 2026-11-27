@@ -16,6 +16,7 @@
  */
 
 import { app, dialog, shell, BrowserWindow } from 'electron'
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { YichuanService } from '../core/api'
 import type { Logger } from '../core/ports'
@@ -41,7 +42,11 @@ const TERMINAL_STATES: readonly TaskState[] = ['done', 'failed', 'invalid', 'ski
 const MINIMIZED_FLAG = '--minimized'
 
 // D90: all Yichuan data (including Chromium's profile) lives beside the app.
-app.setPath('userData', path.join(portableDataDir(app), 'runtime'))
+// Check before Electron touches `runtime/`: an existing `data/` directory —
+// even an empty one the user created — means "use portable mode as-is".
+const portableDataRoot = portableDataDir(app)
+const portableDataDirExistedAtLaunch = fs.existsSync(portableDataRoot)
+app.setPath('userData', path.join(portableDataRoot, 'runtime'))
 
 let mainWindow: BrowserWindow | null = null
 let appTray: AppTray | null = null
@@ -159,7 +164,7 @@ async function bootstrap(): Promise<void> {
   app.setAppUserModelId('app.yichuan.desktop')
 
   const paths: MainAppPaths = createAppPaths(app)
-  const migratedFiles = migrateLegacyDataDir(app, paths)
+  const migratedFiles = migrateLegacyDataDir(app, paths, { dataDirExistedAtLaunch: portableDataDirExistedAtLaunch })
   ensureAppDirs(paths)
 
   const clock = createClock()

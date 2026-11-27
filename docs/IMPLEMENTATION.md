@@ -63,7 +63,7 @@ Yichuan/
 
 ## 2. 数据落盘（程序目录下的 `data/`，D90）
 
-所有持久数据都在**程序所在目录的 `data/`**，不再写 `%APPDATA%/Yichuan`。首次启动会把旧 `%APPDATA%/Yichuan` 里的数据文件复制过来（Chromium `runtime/` 除外），旧目录保留作为备份。开发态是 `<repo>/app/data`；打包态是可执行文件旁的 `data/`，因此安装目录必须可写。
+所有持久数据都在**程序所在目录的 `data/`**，不再写 `%APPDATA%/Yichuan`。启动时如果 `data/` 目录已经存在（哪怕只是用户新建的空目录），就直接按便携模式使用，不导入旧数据；只有 `data/` **不存在**时，才把旧 `%APPDATA%/Yichuan` 里的数据文件复制过来（Chromium `runtime/` 除外），旧目录保留作为备份。开发态是 `<repo>/app/data`；打包态是可执行文件旁的 `data/`，因此安装目录必须可写。
 
 | 文件 | 内容 | 备注 |
 |---|---|---|
@@ -154,7 +154,7 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 | P33 | 工作目录一级扫描（D87） | `scanner.ts` 不再递归：只读工作目录的直接子目录，按 `.git` / `.yic/publish` / 都没有分类为 `repo` / `publish` / `plain`，跳过隐藏目录、`node_modules` 和系统目录。`ScanCandidate` 增加 `kind`；`ScanDialog` 默认全选所有新候选，通过 `addDropped` 一次登记（内部走 `addDirectory`，不再误用 `addRepo`）；本地库工具栏增加扫描入口，空状态卡片文案同步更新。**P34 已改为自动扫描并删除 ScanDialog。** |
 | P34 | 工作目录自动扫描 + 新增 badge（D88） | 服务启动时在 `init()` 中先 `autoScanWorkspace()`，之后每 30 秒扫描；新增对象通过 `addLocalObjectAt(path, true)` 写入 `isNew: true`（`index.json` 只持久化 true）。`markObjectSeen(id)` 清除标记并持久化。`ObjectRecord.isNew` 在 store 的 `toStored`/`coerceRecord` 中往返保留。GUI 移除扫描按钮/对话框，`RepoFolder` 用 `repo-folder-badges` 容器把「新增」badge 放到现有 badge 左侧；正常点击卡片时先异步 `markObjectSeen` 再打开抽屉，打开抽屉逻辑不变。 |
 | P35 | 草稿任务取消（D89） | `TaskEngine.cancel(id)` 只接受 `draft` + `dispatchedAt=null` 且不在 `busy` 中的任务；同步从 `queue/queued` 移除后写 `state='cancelled'` 并记录 note。`cancelDrafts()` 遍历当前草稿逐个取消。`TaskState`/标签/终态/历史 trim/托盘活跃数都加入 `cancelled`；任务中心新增「已取消」分组、行级「取消」和顶部「取消所有草稿」；引擎一旦开始执行或派发则拒绝取消，D44 不变。 |
-| P36 | SQLite + 便携数据目录（D90） | 新增 `core/db/database.ts`，使用内置 `node:sqlite` 建立 `tasks`/`objects`/`remote_repos`/`remote_repo_caches` 表；`TaskStore`/`ObjectIndex` 从 JSON 全文重写改为按行写入，并在首次加载时把旧 `tasks.json`/`index.json` 导入 SQLite 后改名为 `.migrated`。`config.json` 的 `repoCache` 启动时导入 DB 并从磁盘清除。`main/paths.ts` 把数据目录改为程序目录下 `data/`（开发态 app/data），首次启动复制旧 `%APPDATA%/Yichuan` 数据，Chromium userData 也改到 `data/runtime`。 |
+| P36 | SQLite + 便携数据目录（D90） | 新增 `core/db/database.ts`，使用内置 `node:sqlite` 建立 `tasks`/`objects`/`remote_repos`/`remote_repo_caches` 表；`TaskStore`/`ObjectIndex` 从 JSON 全文重写改为按行写入，并在首次加载时把旧 `tasks.json`/`index.json` 导入 SQLite 后改名为 `.migrated`。`config.json` 的 `repoCache` 启动时导入 DB 并从磁盘清除。`main/paths.ts` 把数据目录改为程序目录下 `data/`（开发态 app/data）；启动时若 `data/` 已存在（含空目录）按便携模式原样使用，不存在才复制旧 `%APPDATA%/Yichuan` 数据；Chromium userData 也改到 `data/runtime`。 |
 
 ---
 
