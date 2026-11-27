@@ -1,7 +1,7 @@
 /**
  * Screens 2 & 3 — object detail (GUI.md §3 / §4).
  *
- *  - git repo: branch table is the main body. "探测" is an explicit action and
+ *  - git repo: branch table is the main body. "刷新" is an explicit action and
  *    the header always carries "上次检查：X 前" (D46 / invariant 2). Diverged
  *    branches get 查看 instead of 推, and the expansion only lists the three
  *    ways out (merge / rebase / force) — the UI never decides for the user.
@@ -30,7 +30,6 @@ import {
 import { useApp } from '../state'
 import { useNow } from '../useNow'
 import { Badge } from '../components/Badge'
-import { Dialog } from '../components/Dialog'
 import { ObjectIcon } from '../components/ObjectIcon'
 import { PublishDialog } from '../components/PublishDialog'
 
@@ -60,7 +59,6 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
   const [branchesError, setBranchesError] = useState<string | null>(null)
   const [remotes, setRemotes] = useState<RemoteView[] | null>(null)
   const [expandedRef, setExpandedRef] = useState<string | null>(null)
-  const [removeOpen, setRemoveOpen] = useState(false)
 
   const loadBranches = useCallback(async (): Promise<void> => {
     try {
@@ -124,12 +122,12 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
       : '未关联远端'
 
   const probe = (): void => {
-    void app.run('探测远端', () => api.probeObject(object.id)).then((result) => {
+    void app.run('刷新远端', () => api.probeObject(object.id)).then((result) => {
       if (!result) return
       void app.reload()
       void loadBranches()
       if (result.probe.ok) {
-        app.toast(`探测完成：${formatRelativeTime(result.probe.at)}`)
+        app.toast(`刷新完成：${formatRelativeTime(result.probe.at)}`)
         return
       }
       // GUI.md §8: a failed probe is shown as 未知; surface the reason without
@@ -138,7 +136,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
         new RendererError({
           name: 'YichuanError',
           class: 'network',
-          message: `探测失败：${result.probe.error ?? '未知原因'}`,
+          message: `刷新失败：${result.probe.error ?? '未知原因'}`,
           action: 'retry'
         }),
         { retry: probe, objectId: object.id }
@@ -212,17 +210,14 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
               title={`打开 Github 代码库中的 ${linkedGithubRepo.fullName}`}
               onClick={() => app.openGithubRepo(linkedGithubRepo.fullName)}
             >
-              跳到远端
+              管理远端
             </button>
           ) : null}
-          <button type="button" className="btn" onClick={() => setRemoveOpen(true)}>
-            移除
-          </button>
           <button type="button" className="btn" onClick={sync} disabled={app.busy.has('同步对象')}>
             {app.busy.has('同步对象') ? '同步中…' : '同步'}
           </button>
-          <button type="button" className="btn btn-primary" onClick={probe} disabled={app.busy.has('探测远端')}>
-            {app.busy.has('探测远端') ? '探测中…' : '探测'}
+          <button type="button" className="btn btn-primary" onClick={probe} disabled={app.busy.has('刷新远端')}>
+            {app.busy.has('刷新远端') ? '刷新中…' : '刷新'}
           </button>
           {onClose ? (
             <button type="button" className="icon-btn detail-close" title="关闭详情（Esc）" aria-label="关闭详情" onClick={onClose}>
@@ -263,7 +258,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
         <header className="card-head">
           <h2>分支</h2>
           <span className="card-hint">
-            探测不改任何东西，只是读一次远端 ref；状态不会自己变新。
+            刷新不改任何东西，只是读一次远端 ref；状态不会自己变新。
           </span>
         </header>
 
@@ -353,7 +348,7 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
                                 <strong>force</strong>：以本地为准强制覆盖远端；会丢掉远端上你还没合并的提交。
                               </li>
                             </ul>
-                            <p className="muted">以上操作都在你自己的 git 里完成，完成后回来重新探测即可。</p>
+                            <p className="muted">以上操作都在你自己的 git 里完成，完成后回来重新刷新即可。</p>
                           </div>
                         </td>
                       </tr>
@@ -376,17 +371,6 @@ function RepoDetail({ object, onClose }: { object: ObjectView; onClose?: () => v
 
       <TaskTimeline object={object} tasks={objectTasks.slice(0, 10)} now={now} />
 
-      {removeOpen ? (
-        <RemoveObjectDialog
-          object={object}
-          onClose={() => setRemoveOpen(false)}
-          onRemoved={() => {
-            setRemoveOpen(false)
-            app.setView({ kind: 'objects' })
-            void app.reload()
-          }}
-        />
-      ) : null}
       {activeTaskIds.size > 0 ? (
         <p className="detail-footnote">该对象有 {activeTaskIds.size} 个任务在飞，状态徽标显示「同步中」。</p>
       ) : null}
@@ -410,7 +394,6 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
   const app = useApp()
   const now = useNow(30_000)
   const [publishOpen, setPublishOpen] = useState(false)
-  const [removeOpen, setRemoveOpen] = useState(false)
 
   const objectTasks = useMemo(
     () =>
@@ -462,9 +445,6 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
           </p>
         </div>
         <div className="header-actions">
-          <button type="button" className="btn" onClick={() => setRemoveOpen(true)}>
-            移除
-          </button>
           <button
             type="button"
             className="btn"
@@ -508,17 +488,6 @@ function PublishDirDetail({ object, onClose }: { object: ObjectView; onClose?: (
       <TaskTimeline object={object} tasks={objectTasks.slice(0, 10)} now={now} />
 
       {publishOpen ? <PublishDialog object={object} onClose={() => setPublishOpen(false)} /> : null}
-      {removeOpen ? (
-        <RemoveObjectDialog
-          object={object}
-          onClose={() => setRemoveOpen(false)}
-          onRemoved={() => {
-            setRemoveOpen(false)
-            app.setView({ kind: 'objects' })
-            void app.reload()
-          }}
-        />
-      ) : null}
     </section>
   )
 }
@@ -570,66 +539,21 @@ function formatTime(at: number): string {
   return formatDateTime(at).slice(5)
 }
 
-function RemoveObjectDialog({
-  object,
-  onClose,
-  onRemoved
-}: {
-  object: ObjectView
-  onClose: () => void
-  onRemoved: () => void
-}) {
-  const app = useApp()
-
-  const remove = async (): Promise<void> => {
-    const done = await app.run('移除对象', async () => {
-      await api.removeObject(object.id)
-      return true
-    })
-    if (done) {
-      app.toast(`已从索引移除「${object.name}」，磁盘上的目录未改动。`)
-      onRemoved()
-    }
-  }
-
-  return (
-    <Dialog
-      title={`移除「${object.name}」`}
-      subtitle="只从 Yichuan 的索引里移除，不会动磁盘上的目录，也不会动远端。"
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            关闭
-          </button>
-          <button type="button" className="btn btn-danger" onClick={() => void remove()}>
-            移除管理
-          </button>
-        </>
-      }
-    >
-      <p className="muted">之后可以重新添加。已经创建的远端分支与仓库不受影响。</p>
-    </Dialog>
-  )
-}
-
-/** D74: per-repo transport, either inherit the global default or pin one. */
+/** D74: per-repo transport; every library remembers its own choice. */
 function TransportPanel({ object }: { object: ObjectView }) {
   const app = useApp()
-  const own = object.transport !== undefined && object.transport !== 'inherit' ? object.transport : null
-  const [independent, setIndependent] = useState(own !== null)
-  const [mode, setMode] = useState<'relay' | 'git'>(own === 'git' ? 'git' : 'relay')
+  const [mode, setMode] = useState<'relay' | 'git'>(object.transport === 'git' ? 'git' : 'relay')
 
   const remotes = object.remotes ?? []
   const githubRemotes = remotes.filter((remote) => remote.githubFullName !== null)
   const nonGithubRemotes = remotes.filter((remote) => remote.githubFullName === null)
   const hasGithubRoute = object.kind !== 'repo' || object.remote !== null || githubRemotes.length > 0
 
-  const save = (transport: 'inherit' | 'relay' | 'git'): void => {
-    void app.run('保存传输路径', async () => {
+  const save = (transport: 'relay' | 'git'): void => {
+    void app.run('保存传输方式', async () => {
       await api.setObjectTransport(object.id, transport)
       await app.reload()
-      app.toast('传输路径已保存。')
+      app.toast('传输方式已保存。')
       return true
     })
   }
@@ -637,59 +561,43 @@ function TransportPanel({ object }: { object: ObjectView }) {
   return (
     <section className="card">
       <header className="card-head">
-        <h2>传输路径</h2>
-        <span className="card-hint">{independent ? '独立设置' : '默认（OneDrive + 替身）'}</span>
+        <h2>传输方式</h2>
+        <span className="card-hint">按库保存</span>
       </header>
-      <div className="field">
-        <select
-          className="input"
-          value={independent ? 'independent' : 'inherit'}
-          onChange={(event) => {
-            const next = event.target.value === 'inherit'
-            setIndependent(!next)
-            save(next ? 'inherit' : mode)
-          }}
-        >
-          <option value="inherit">默认：OneDrive + 替身</option>
-          <option value="independent">代码库独立设置</option>
-        </select>
+      <div className="transport-options">
+        <label className="switch-row">
+          <input
+            type="radio"
+            name={`transport-${object.id}`}
+            checked={mode === 'relay'}
+            onChange={() => {
+              setMode('relay')
+              save('relay')
+            }}
+          />
+          <span>OneDrive 中转，替身操作</span>
+        </label>
+        <label className="switch-row">
+          <input
+            type="radio"
+            name={`transport-${object.id}`}
+            checked={mode === 'git'}
+            onChange={() => {
+              setMode('git')
+              save('git')
+            }}
+          />
+          <span>直接 git 操作</span>
+        </label>
       </div>
-      {independent ? (
-        <div className="radio-stack">
-          <label className="switch-row">
-            <input
-              type="radio"
-              name={`transport-${object.id}`}
-              checked={mode === 'relay'}
-              onChange={() => {
-                setMode('relay')
-                save('relay')
-              }}
-            />
-            <span>使用 OneDrive 中转，替身操作</span>
-          </label>
-          <label className="switch-row">
-            <input
-              type="radio"
-              name={`transport-${object.id}`}
-              checked={mode === 'git'}
-              onChange={() => {
-                setMode('git')
-                save('git')
-              }}
-            />
-            <span>使用 git 直接操作</span>
-          </label>
-        </div>
-      ) : null}
       {object.kind === 'repo' && hasGithubRoute && nonGithubRemotes.length > 0 ? (
         <p className="form-error">
           该仓库包含非 GitHub 远端（{nonGithubRemotes.map((remote) => remote.name).join('、')}
-          ）：这些远端始终走 git 直连，只有 GitHub 远端会使用上面的传输设置。
+          ）：这些远端始终走 git 直连，只有 GitHub 远端会使用上面的传输方式。
         </p>
       ) : null}
       {object.kind === 'repo' && !hasGithubRoute ? (
-        <p className="form-error">该仓库没有 GitHub 远端：无论选择哪种传输路径，实际都会退回 git 直连。</p>
+        <p className="form-error">该仓库没有 GitHub 远端：无论选择哪种传输方式，实际都会退回 git 直连。</p>
       ) : null}
     </section>
   )
