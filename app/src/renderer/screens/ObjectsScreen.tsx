@@ -292,11 +292,6 @@ export function ObjectsScreen() {
             </button>
           </div>
         </div>
-        <div className="library-footer">
-          <button type="button" className="library-add" onClick={app.openAddObject}>
-            <span aria-hidden="true">＋</span> 添加目录
-          </button>
-        </div>
         {dropCount > 0 ? <div className="library-grid">{dropTile}</div> : null}
         {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onCloned={onCloned} /> : null}
       </section>
@@ -316,6 +311,9 @@ export function ObjectsScreen() {
           </p>
         </div>
         <div className="library-tools">
+          <button type="button" className="library-add" onClick={app.openAddObject}>
+            <span aria-hidden="true">＋</span> 添加目录
+          </button>
           <button
             type="button"
             className={`library-sort${multi.active ? ' is-active' : ''}`}
@@ -410,11 +408,6 @@ export function ObjectsScreen() {
         </div>
       )}
 
-      <div className="library-footer">
-        <button type="button" className="library-add" onClick={app.openAddObject}>
-          <span aria-hidden="true">＋</span> 添加目录
-        </button>
-      </div>
       {multiMenu ? (
         <ContextMenu
           x={multiMenu.x}

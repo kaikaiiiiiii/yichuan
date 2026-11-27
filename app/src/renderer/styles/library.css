@@ -348,44 +348,28 @@
   font-weight: 600;
 }
 
-/* ---- footer add button -------------------------------------------------- */
-
-.library-footer {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  margin-top: auto;
-  padding: 16px 2px 4px;
-  background: linear-gradient(180deg, rgba(245, 246, 248, 0), var(--bg) 55%);
-}
+/* ---- header add button -------------------------------------------------- */
 
 .library-add {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 15px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
   border: 1px solid var(--accent);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--accent);
   color: #fff;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 5px 14px rgba(37, 99, 235, 0.28);
   cursor: pointer;
-  transition: background 0.12s ease, box-shadow 0.12s ease;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
 
 .library-add:hover {
   background: var(--accent-strong);
-  box-shadow: 0 7px 18px rgba(37, 99, 235, 0.34);
-}
-
-/* With the property drawer open the footer would slide under it; adding is a
- * library-level action, so keep it visible only in the full grid view. */
-.workspace.has-drawer .library-footer {
-  display: none;
+  border-color: var(--accent-strong);
 }
 
 /* ---- empty library ------------------------------------------------------ */
