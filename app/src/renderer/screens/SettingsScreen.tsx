@@ -332,9 +332,9 @@ export function SettingsScreen() {
         </button>
       </div>
 
-      {/* 账号 ---------------------------------------------------------------- */}
+      {/* Github 账号（原「账号」+「Github 代码库」合并） --------------------- */}
       <SettingsSection
-        title="账号"
+        title="Github 账号"
         desc="默认用同一份 PAT 覆盖全部权限项；个别权限项需要另一份凭据时，展开权限项明细单独补录。"
         actions={
           <>
@@ -443,18 +443,7 @@ export function SettingsScreen() {
             </div>
           ) : null}
         </div>
-      </SettingsSection>
 
-      {/* GitHub 代码库 ------------------------------------------------------ */}
-      <SettingsSection
-        title="Github 代码库"
-        desc="每个账号有独立的一份远端仓库缓存；打开 Github 代码库时直接用缓存，只有刷新或自动更新才访问 GitHub。"
-      >
-        <p className="form-hint">
-          当前账号：
-          {snapshot.github.user ? snapshot.github.user.login : '未登录'}
-          {accounts.length > 1 ? '（在顶部标签页切换）' : ''}
-        </p>
         <label className="switch-row">
           <input
             type="checkbox"
