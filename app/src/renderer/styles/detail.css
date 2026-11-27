@@ -457,3 +457,11 @@
   gap: 8px 24px;
 }
 
+
+.transport-account {
+  margin-top: 12px;
+}
+.transport-account select {
+  max-width: 280px;
+}
+

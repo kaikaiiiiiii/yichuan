@@ -241,6 +241,7 @@ export interface YichuanService {
   /** Register several dropped paths at once; already-known ones are skipped. */
   addDropped(paths: string[]): Promise<AddDroppedResult>
   /** D74: inherit follows the global transport. */
+  setObjectAccount(id: string, accountId: string): Promise<ObjectRecord>
   setObjectTransport(id: string, transport: import('./types').ObjectTransport): Promise<ObjectRecord>
   addDir(request: AddDirRequest): Promise<ObjectRecord>
   /** Turn a plain directory into a local git repository (git init). */

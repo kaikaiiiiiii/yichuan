@@ -121,6 +121,7 @@ export const api = {
   addDirectory: (request: AddRepoRequest) => invoke('addDirectory', request),
   markObjectSeen: (id: string) => invoke('markObjectSeen', id),
   addDropped: (paths: string[]) => invoke('addDropped', paths),
+  setObjectAccount: (id: string, accountId: string) => invoke('setObjectAccount', id, accountId),
   setObjectTransport: (id: string, transport: ObjectTransport) => invoke('setObjectTransport', id, transport),
   initLocalGit: (id: string) => invoke('initLocalGit', id),
   publishDirectory: (id: string, request: PublishDirectoryRequest) =>

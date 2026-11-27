@@ -129,6 +129,8 @@ export interface ObjectRecord {
   currentBranch: string | null
   /** D74: inherit (default) follows the global transport setting. */
   transport?: ObjectTransport
+  /** D94: explicit relay/credential account for this object; absent = owner default. */
+  accountId?: string
   addedAt: number
   lastActivityAt: number
   /** D88: auto-scan added this object and the user has not opened it yet. */

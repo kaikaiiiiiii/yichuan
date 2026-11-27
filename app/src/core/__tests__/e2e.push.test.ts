@@ -206,6 +206,16 @@ test('e2e push: sync uses the account owning the target, not the active account'
     const final = await h.waitForTask(push.id)
     assert.equal(final.state, 'done', `push failed: ${JSON.stringify(final.error)}`)
     assert.equal(await bareRef(repo.bare, 'refs/heads/main'), headSha)
+
+    // D94: an explicit per-repo account overrides the owner default for later tasks.
+    const updated = await h.service.setObjectAccount(object.id, activeId)
+    assert.equal(updated.accountId, activeId)
+    assert.equal(
+      (await h.service.snapshot()).objects.find((entry) => entry.id === object.id)?.accountId,
+      activeId
+    )
+    const overridden = await h.service.createTask({ kind: 'push', objectId: object.id })
+    assert.equal(overridden.accountId, activeId)
   } finally {
     await h.cleanup()
   }

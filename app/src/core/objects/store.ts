@@ -35,6 +35,7 @@ interface StoredObjectRecord {
   id: string
   path: string
   transport?: ObjectRecord['transport']
+  accountId?: string
   bases?: Record<string, string>
   lastProbe?: ObjectRecord['lastProbe']
   addedAt: number
@@ -48,6 +49,7 @@ function toStored(record: ObjectRecord): StoredObjectRecord {
     id: record.id,
     path: record.path,
     ...(record.transport !== undefined ? { transport: record.transport } : {}),
+    ...(record.accountId !== undefined ? { accountId: record.accountId } : {}),
     bases: { ...record.bases },
     lastProbe: record.lastProbe,
     addedAt: record.addedAt,
@@ -141,6 +143,9 @@ function coerceRecord(value: unknown): ObjectRecord | null {
     currentBranch: typeof raw.currentBranch === 'string' ? raw.currentBranch : null,
     ...(raw.transport === 'inherit' || raw.transport === 'relay' || raw.transport === 'git'
       ? { transport: raw.transport }
+      : {}),
+    ...(typeof raw.accountId === 'string' && raw.accountId.length > 0
+      ? { accountId: raw.accountId }
       : {}),
     addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : now,
     lastActivityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : now,

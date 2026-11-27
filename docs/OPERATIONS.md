@@ -261,7 +261,7 @@ GUI **不能**单方面定义：
 - **执行**：
   - GitHub + relay：替身按 §4.1/§4.2 传 bundle；本地应用 fetch 后，只对当前分支 merge，其它映射分支仅更新 tracking ref。
   - git 直连：只对当前分支执行 `git pull --ff-only` 然后 `git push`；非 GitHub remote 或 repo 选择 git 时走这条。
-  - **账号**：按目标 GitHub remote 的 owner 选择对应账号的 PAT / 替身；不是永远使用当前激活账号（D93）。
+  - **账号**：按目标 GitHub remote 的 owner 选择对应账号的 PAT / 替身；不是永远使用当前激活账号（D93）。仓库属性里显式选择的「使用替身」账号优先于 owner 默认（D94）。
 - **失败**：单分支失败不中止其它分支；每个分支是独立任务，失败不构成事务回滚。
 - **批量**：BATCH-1 批量同步逐对象调用，同一对象仍串行。
 

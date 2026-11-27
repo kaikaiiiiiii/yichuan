@@ -124,6 +124,8 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
       return service.listObjects()
     case 'addRepo':
       return service.addRepo(args[0] as AddRepoRequest)
+    case 'setObjectAccount':
+      return service.setObjectAccount(args[0] as string, args[1] as string)
     case 'setObjectTransport':
       return service.setObjectTransport(args[0] as string, args[1] as ObjectTransport)
     case 'addDropped':

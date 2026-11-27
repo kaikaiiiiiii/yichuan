@@ -142,6 +142,7 @@ export interface IpcMethodMap {
   addDirectory: { params: [request: import('../core/api').AddDirectoryRequest]; result: ObjectRecord }
   markObjectSeen: { params: [id: string]; result: ObjectRecord }
   addDropped: { params: [paths: string[]]; result: import('../core/api').AddDroppedResult }
+  setObjectAccount: { params: [id: string, accountId: string]; result: ObjectRecord }
   setObjectTransport: { params: [id: string, transport: import('../core/types').ObjectTransport]; result: ObjectRecord }
   initLocalGit: { params: [id: string]; result: ObjectRecord }
   publishDirectory: {
@@ -229,6 +230,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'addDirectory',
   'markObjectSeen',
   'addDropped',
+  'setObjectAccount',
   'setObjectTransport',
   'initLocalGit',
   'publishDirectory',

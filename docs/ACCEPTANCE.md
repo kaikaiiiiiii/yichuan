@@ -292,3 +292,13 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 探测远端 | 对象 owner 与当前账号不同 | 使用 owner 账号的 read/pull PAT 探测 |
 | 重试失败任务 | 旧任务绑错账号 | 重试时按目标 owner 重新绑定账号 |
 | 自动化覆盖 | `e2e.push.test.ts` 新用例 | 当前账号非 owner 时 sync 仍成功（155/155） |
+
+## 17. 每库替身账号（D94）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 默认账号 | 打开 repo 抽屉 | 「使用替身」默认选中登录名与 remote owner 匹配的账号 |
+| 独立保存 | 切换到另一个账号 | `objects.accountId` 写入该 repo，不影响其他 repo |
+| 后续任务 | 切换后 push/fetch/sync | 任务使用所选账号的 PAT 与替身 |
+| 显式覆盖 | 账号与 owner 不同 | 优先使用显式选择，而不是 D93 的 owner 默认 |
+| 自动化覆盖 | `e2e.push.test.ts` 新增断言 | setObjectAccount 持久化，随后 createTask 绑定该账号（155/155） |

@@ -539,7 +539,7 @@ function formatTime(at: number): string {
   return formatDateTime(at).slice(5)
 }
 
-/** D74: per-repo transport; every library remembers its own choice. */
+/** D74/D94: per-repo transport and relay account; every library remembers its own choice. */
 function TransportPanel({ object }: { object: ObjectView }) {
   const app = useApp()
   const [mode, setMode] = useState<'relay' | 'git'>(object.transport === 'git' ? 'git' : 'relay')
@@ -549,11 +549,40 @@ function TransportPanel({ object }: { object: ObjectView }) {
   const nonGithubRemotes = remotes.filter((remote) => remote.githubFullName === null)
   const hasGithubRoute = object.kind !== 'repo' || object.remote !== null || githubRemotes.length > 0
 
+  const accounts = app.snapshot.github.accounts
+  const owner =
+    object.remote?.owner ??
+    object.target?.owner ??
+    githubRemotes[0]?.githubFullName?.split('/')[0] ??
+    null
+  const ownerAccount =
+    owner === null
+      ? null
+      : accounts.find((account) => (account.login ?? '').toLowerCase() === owner.toLowerCase()) ?? null
+  const defaultAccountId =
+    object.accountId && accounts.some((account) => account.id === object.accountId)
+      ? object.accountId
+      : ownerAccount?.id ?? app.snapshot.github.activeAccountId ?? accounts[0]?.id ?? ''
+  const [accountId, setAccountId] = useState(defaultAccountId)
+
+  useEffect(() => {
+    setAccountId(defaultAccountId)
+  }, [defaultAccountId])
+
   const save = (transport: 'relay' | 'git'): void => {
     void app.run('保存传输方式', async () => {
       await api.setObjectTransport(object.id, transport)
       await app.reload()
       app.toast('传输方式已保存。')
+      return true
+    })
+  }
+  const saveAccount = (next: string): void => {
+    setAccountId(next)
+    void app.run('保存替身账号', async () => {
+      await api.setObjectAccount(object.id, next)
+      await app.reload()
+      app.toast('替身账号已保存。')
       return true
     })
   }
@@ -589,6 +618,27 @@ function TransportPanel({ object }: { object: ObjectView }) {
           />
           <span>直接 git 操作</span>
         </label>
+      </div>
+      <div className="field transport-account">
+        <label className="form-label" htmlFor={`transport-account-${object.id}`}>
+          使用替身
+        </label>
+        <select
+          id={`transport-account-${object.id}`}
+          className="input"
+          value={accountId}
+          disabled={accounts.length === 0}
+          onChange={(event) => saveAccount(event.target.value)}
+        >
+          {accounts.length === 0 ? <option value="">未配置 GitHub 账号</option> : null}
+          {accounts.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.login ?? account.displayName}
+              {account.label.trim() && account.label !== account.login ? `（${account.label}）` : ''}
+            </option>
+          ))}
+        </select>
+        <p className="form-hint">默认使用仓库所有者对应的账号；每个库独立保存。</p>
       </div>
       {object.kind === 'repo' && hasGithubRoute && nonGithubRemotes.length > 0 ? (
         <p className="form-error">

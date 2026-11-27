@@ -295,8 +295,12 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     )
   }
 
-  /** D93: pick the account that owns an object's GitHub remote/target. */
+  /** D93/D94: explicit per-object account wins, then the remote owner's account. */
   function accountForObject(object: ObjectRecord): GithubAccount | null {
+    if (object.accountId) {
+      const explicit = accountById(object.accountId)
+      if (explicit) return explicit
+    }
     const owners = [
       object.remote?.owner,
       object.target?.owner,
@@ -815,6 +819,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         accountId ? patManagerFor(accountId) : patManager,
       taskHistoryLimit: () => config().advanced.completedTaskRetention,
       accountIdForTarget: (task) => {
+        const object = task.objectId ? index.get(task.objectId) : null
+        const objectAccountId = object ? accountForObject(object)?.id : undefined
+        if (objectAccountId) return objectAccountId
         const owner = task.target ? parseGithubRemote(task.target.url)?.owner : null
         return owner ? accountForOwner(owner)?.id : undefined
       },
@@ -2527,6 +2534,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     },
 
     /** D74: `inherit` follows the global transport; `relay`/`git` override it. */
+    async setObjectAccount(id: string, accountId: string): Promise<ObjectRecord> {
+      const object = index.get(id)
+      if (!object) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
+      if (accountById(accountId) === null) {
+        throw new YichuanError('invalid_request', '账号不存在。', {
+          action: 'open_settings',
+          detail: `unknown account ${accountId}`
+        })
+      }
+      const updated = await index.update(id, { accountId })
+      emit({ type: 'object-updated', object: updated })
+      emit({ type: 'snapshot-changed', reason: 'object-account' })
+      return updated
+    },
     async setObjectTransport(id: string, transport: ObjectTransport): Promise<ObjectRecord> {
       const object = index.get(id)
       if (!object) throw new YichuanError('invalid_request', '对象不存在或已被移除。', { action: 'none' })
@@ -2634,7 +2655,10 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
           transport: object.kind === 'repo' ? effectiveTransport(object, object.target?.url) : 'relay'
         }
       }
-      const accountId = next.accountId ?? activeAccount()?.id
+      const objectAccountId = next.objectId
+        ? accountForObject(index.get(next.objectId) ?? (await refreshObjectById(next.objectId)))?.id
+        : null
+      const accountId = next.accountId ?? objectAccountId ?? activeAccount()?.id
       if (accountId) next = { ...next, accountId }
       const task = await requireEngine().enqueue(next)
       emit({ type: 'snapshot-changed', reason: 'task-created' })
@@ -2872,9 +2896,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
       for (const branch of branches) {
         const route = await resolveBranchRoute(object, branch.name)
-        const syncAccountId = route.github
-          ? (accountForOwner(route.github.owner)?.id ?? defaultAccountId)
-          : defaultAccountId
+        const syncAccountId = accountForObject(object)?.id
+          ?? (route.github ? accountForOwner(route.github.owner)?.id : null)
+          ?? defaultAccountId
         const remoteRef = `refs/heads/${branch.upstream ?? branch.name}`
         // D79: a non-GitHub remote can only be driven by the local git command,
         // which works on the checked-out branch and its upstream.
