@@ -29,14 +29,14 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 |---|---|---|
 | electron-vite 工程，`npm run dev` 开窗 | 运行 `npm run dev`；看到侧栏 + 主区布局 | 已验证（dev 实机运行；生产构建与打包产物另测） |
 | 托盘 + 关闭到托盘 + 单实例锁 | 关窗后进程仍在；托盘菜单可唤回；二次启动不产生第二个实例 | 已验证（实机：关闭到托盘后进程常驻；第二实例 exit 0 且首实例存活） |
-| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取程序目录 `data/service.json` 的 port/token：<br>`curl -H "x-yichuan-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"yichuan","version":"0.1.0",...}` | 历史已验证（当时有打包产物；当前安装包不可用，见 §4；未打包版本同样可用） |
+| 本地 HTTP 服务 `GET /api/ping` | 打包产物以 `--minimized` 启动后读取当前数据目录（默认 `%APPDATA%/Yichuan`，便携时 `<程序>/data`）的 `service.json` port/token：<br>`curl -H "x-yichuan-token: <token>" http://127.0.0.1:<port>/api/ping`<br>返回 `{"name":"yichuan","version":"0.1.0",...}` | 历史已验证（当时有打包产物；当前安装包不可用，见 §4；未打包版本同样可用） |
 | 渲染层侧栏 + 主区空布局 | 界面骨架可见 | 已验证（gui-dev 逐屏截图核验；最新构建 main 333 kB / preload 1.8 kB / renderer 811 kB JS + 58 kB CSS） |
 
 ### M1 · 设置与凭据
 
 | 验收项 | 验证方式 | 状态 |
 |---|---|---|
-| 配置读写（程序目录 `data/config.json`） | 改设置 → 重启 APP → 设置仍在；`unit.platform.config` 覆盖原子写/损坏回退 | 自动 |
+| 配置读写（当前数据目录 `config.json`） | 改设置 → 重启 APP → 设置仍在；`unit.platform.config` 覆盖原子写/损坏回退 | 自动 |
 | 凭据加解密（safeStorage） | `secrets.json` 里只有 base64 密文，无明文 PAT；`unit.platform.secretStore` | 自动 + 人工检查文件 |
 | PAT 录入 + 逐项权限检查 | 设置 → 账号 → 输入一份默认 PAT → 权限项明细（默认折叠，可展开）逐项显示 已覆盖 / 未验证 / 缺失；`unit.platform.patManager` | 自动（假 GitHub，9 项逐项判断；默认单 PAT 写入全部项，单项补录只覆盖该项）+ 界面已截图核验；真实 PAT 待人工 |
 | OD OAuth（回环）+ 保存 refresh token | 设置 → OneDrive → 授权（内置开发者共享 client id；普通用户无需 Azure）→ 浏览器回环 → 显示账号；`unit.platform.oauth/loopback` | 自动（假 token 端点 + 回环流程）；真实授权按 [ONEDRIVE_SETUP.md](ONEDRIVE_SETUP.md) 人工验收 |
@@ -245,17 +245,17 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 
 
 
-## 13. SQLite 与便携数据目录（D90）
+## 13. SQLite 与数据目录（D90）
 
 | 场景 | 操作 | 结果 |
 |---|---|---|
-| 首次迁移 | 旧版 `%APPDATA%/Yichuan` 有数据，程序目录无 `data/`，启动新版本 | 数据复制到程序目录 `data/`；任务/对象/远程缓存写入 `yichuan.db`；旧 JSON 改名为 `.migrated`；旧目录保留 |
-| 空白便携模式 | 首次启动前手动新建空 `data/` 目录 | 不导入旧 appdata；按全新便携安装初始化 |
-| 已有便携数据 | `data/` 已有数据后再次启动 | 原样使用，不重复复制旧 appdata |
-| 数据位置 | 查看启动日志/`service.json` | `dataDir` 为 `<程序目录>/data`（开发态 `app/data`），不再使用 appdata |
-| SQLite 内容 | 查询 `yichuan.db` | `tasks` / `objects` / `remote_repos` / `remote_repo_caches` 行数与快照一致；`config.json` 不含 `repoCache` |
+| 默认目录 | 程序目录没有 `data/`，启动新版本 | 数据写入 `%APPDATA%/Yichuan`（SQLite + 小型 JSON），不复制/创建程序目录 `data/` |
+| 便携模式 | 在程序目录手动创建空 `data/` 后启动 | 数据写入 `data/`，按全新便携安装初始化；**不**从 appdata 导入 |
+| 已有便携数据 | `data/` 已有数据后再次启动 | 原地使用，不读取 appdata |
+| 移除便携目录 | 关闭 APP，删除程序目录 `data/` 后启动 | 回到默认 `%APPDATA%/Yichuan`，不自动迁移便携数据 |
+| SQLite 内容 | 查询当前数据目录下的 `yichuan.db` | `tasks` / `objects` / `remote_repos` / `remote_repo_caches` 行数与快照一致；`config.json` 不含 `repoCache` |
 | 任务持久化 | 添加/取消/完成任务后重启 | 任务状态保持，不再整文件重写 `tasks.json` |
 | 本地库持久化 | 添加/删除/标记新增后重启 | 对象行保持，`isNew` 标记保持 |
 | 远程缓存持久化 | 刷新远程仓库后重启 | 账号仓库列表与 `fetchedAt` 从 SQLite 恢复，不访问网络 |
-| 损坏回退 | 旧 `index.json`/`tasks.json` 损坏后再启动 | 对应旧文件改名为 `.bad`，SQLite 空表启动，不阻塞 APP |
-| 自动化覆盖 | `unit.engine.store` SQLite migration 用例 | 旧 JSON 一次导入、改名 `.migrated`、重载不重复（`npm test` 152/152） |
+| 损坏回退 | 同目录旧 `index.json`/`tasks.json` 损坏后再启动 | 对应旧文件改名为 `.bad`，SQLite 空表启动，不阻塞 APP |
+| 自动化覆盖 | `unit.engine.store` SQLite migration 用例 | 同目录旧 JSON 一次导入、改名 `.migrated`、重载不重复（`npm test` 152/152） |

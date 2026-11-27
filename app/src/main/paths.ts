@@ -1,22 +1,25 @@
 /**
  * Application paths (BUILD.md §1 / IMPLEMENTATION.md §2).
  *
- * D90: persistent data lives in a **portable `data/` directory next to the
- * program**, not under `%APPDATA%`:
+ * D90: SQLite holds tasks/objects/remote-cache; JSON only small app metadata.
  *
- *   data/
- *     yichuan.db      SQLite: tasks, local objects, remote repo cache
- *     config.json     small app settings (no caches)
- *     secrets.json    safeStorage-encrypted credentials
- *     service.json    local HTTP port/token
- *     logs/app.jsonl
- *     packages/<txn>/
- *     runtime/        Chromium profile/cache
+ * Data directory selection (no automatic migration between the two):
  *
- * Dev builds use the app package directory (`app/data`); packaged builds use
- * the executable's directory. A one-time copy from the legacy
- * `%APPDATA%/Yichuan` directory runs before the service starts.
+ *   - default: `%APPDATA%/Yichuan` (non-portable, survives app reinstalls)
+ *   - portable: `<program>/data`, used only when that directory already exists
+ *     (the user creates it manually); the app never copies appdata into it
  *
+ * Both layouts contain:
+ *
+ *   yichuan.db      SQLite: tasks, local objects, remote repo cache
+ *   config.json     small app settings (no caches)
+ *   secrets.json    safeStorage-encrypted credentials
+ *   service.json    local HTTP port/token
+ *   logs/app.jsonl
+ *   packages/<txn>/
+ *   runtime/        Chromium profile/cache
+ *
+ * Dev builds look for `app/data`; packaged builds look next to the executable.
  * The relay template is read from the repository's `relay/` directory in dev
  * and from `resources/relay-template` after packaging (electron-builder
  * `extraResources`, see app/package.json).
@@ -40,59 +43,40 @@ export function ensureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
 }
 
-/** Program-relative portable data directory. */
-export function portableDataDir(app: App): string {
-  const override = process.env.YICHUAN_DATA_DIR
-  if (override && override.trim().length > 0) return path.resolve(override.trim())
-  const base = app.isPackaged ? path.dirname(app.getPath('exe')) : app.getAppPath()
-  return path.join(base, 'data')
+function programDir(app: App): string {
+  return app.isPackaged ? path.dirname(app.getPath('exe')) : app.getAppPath()
 }
 
-/** Old location used by releases before D90. */
-export function legacyDataDir(app: App): string {
+/** Explicit portable data directory: `<program>/data`. */
+export function portableDataDir(app: App): string {
+  return path.join(programDir(app), 'data')
+}
+
+/** Default data directory: `%APPDATA%/Yichuan` (platform equivalent). */
+export function defaultDataDir(app: App): string {
   return path.join(app.getPath('appData'), 'Yichuan')
 }
 
 /**
- * One-time copy of the legacy `%APPDATA%/Yichuan` data into the portable data
- * directory. Never overwrites a file that already exists in the new location.
- * The Chromium `runtime/` cache is intentionally not copied.
- *
- * Portable-mode selection: if `data/` already existed when the process
- * started (the user created it, even empty), it is used as-is and the legacy
- * directory is ignored. Only a *missing* data directory triggers the legacy
- * import, so an empty `data/` is an explicit "fresh portable install" marker.
+ * Pick the active data directory. Portable mode is **opt-in by directory
+ * existence**: if the user created `<program>/data`, it is used as-is.
+ * Otherwise the app data directory is used. There is deliberately no import
+ * or copy between the two locations.
  */
-export function migrateLegacyDataDir(
-  app: App,
-  paths: MainAppPaths,
-  options: { dataDirExistedAtLaunch?: boolean } = {}
-): string[] {
-  const legacy = legacyDataDir(app)
-  if (path.resolve(legacy) === path.resolve(paths.dataDir)) return []
-  if (options.dataDirExistedAtLaunch === true) return []
-  if (fs.existsSync(path.join(paths.dataDir, 'config.json'))) return []
-  if (!fs.existsSync(legacy)) return []
-
-  const copied: string[] = []
-  ensureDir(paths.dataDir)
-  for (const entry of fs.readdirSync(legacy, { withFileTypes: true })) {
-    if (entry.name === 'runtime') continue
-    const source = path.join(legacy, entry.name)
-    const target = path.join(paths.dataDir, entry.name)
-    if (fs.existsSync(target)) continue
-    try {
-      fs.cpSync(source, target, { recursive: true, force: false, errorOnExist: false })
-      copied.push(entry.name)
-    } catch {
-      // A failed copy falls back to defaults; the app must still start.
-    }
+export function resolveDataDir(app: App): string {
+  const override = process.env.YICHUAN_DATA_DIR
+  if (override && override.trim().length > 0) return path.resolve(override.trim())
+  const portable = portableDataDir(app)
+  try {
+    if (fs.statSync(portable).isDirectory()) return portable
+  } catch {
+    // Missing or not a directory: fall through to appdata.
   }
-  return copied
+  return defaultDataDir(app)
 }
 
 export function createAppPaths(app: App): MainAppPaths {
-  const dataDir = portableDataDir(app)
+  const dataDir = resolveDataDir(app)
   const logDir = path.join(dataDir, 'logs')
   const packagesDir = path.join(dataDir, 'packages')
   return {

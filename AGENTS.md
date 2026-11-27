@@ -92,7 +92,7 @@ Windows 启动器：
 6. **状态派生**：任务状态不是手写状态机，而是每次从 OD 文件、远端 ref、run 状态重新推导；持久化只存输入与最后快照。所有任务入口立即返回任务标识（不阻塞）。
 7. **界面词汇**：六个状态词（一致 / 领先 N / 远端有更新 / 分叉 / 未知 / 同步中），**同步状态没有“取消”**（只有重发/忽略）；唯一例外是任务中心的**草稿任务**（尚未开始执行/派发），可逐个或批量取消（D89），开始执行后仍不可撤销。不设引导流程（D57），未配置就直接报错并指向设置分区。
 8. **文档优先级**：`docs/OPERATIONS.md`（功能与操作标准）> `docs/DESIGN.md` / `FUNCTIONS` / `GUI`（结构与展示）> `docs/BUILD.md` 实现细节 > `docs/IMPLEMENTATION.md`（实现裁决）。`docs/DECISIONS.md` 是决策参考，不是标准。GUI 调整不得改变 `OPERATIONS.md` 中的操作可用性与语义；操作变更先改该文档。
-9. **持久化**：高增长/高写入数据（任务、本地库对象、远程仓库缓存）存 SQLite `data/yichuan.db`（内置 `node:sqlite`，WAL），小型设置仍用 JSON（`config.json` 必须原子写：`util/json.ts` 按路径串行 + rename 重试）；schema 变更走迁移钩子，不能静默重写未来版本。数据目录是程序目录下 `data/`（开发态 `app/data`）：启动时 `data/` 已存在（含空目录）即按便携模式使用；只有 `data/` 不存在时才从旧 `%APPDATA%/Yichuan` 自动复制。
+9. **持久化**：高增长/高写入数据（任务、本地库对象、远程仓库缓存）存 SQLite `<dataDir>/yichuan.db`（内置 `node:sqlite`，WAL），小型设置仍用 JSON（`config.json` 必须原子写：`util/json.ts` 按路径串行 + rename 重试）；schema 变更走迁移钩子，不能静默重写未来版本。默认数据目录是 `%APPDATA%/Yichuan`；仅当用户在程序目录手动创建 `data/` 子目录时切到便携模式，两个位置之间不自动复制/迁移。
 10. **安全**：本地 HTTP 只监听 `127.0.0.1`，除 `/api/ping` 外必须校验 `x-yichuan-token`；preload 只暴露白名单方法；`contextIsolation: true`、`nodeIntegration: false`。
 
 ## 6. 改动流程（提交前门禁）
@@ -111,7 +111,7 @@ npm run build
 
 ## 7. 数据位置（运行期）
 
-程序目录下 `data/`：`yichuan.db`（SQLite：任务/本地库对象/远程仓库缓存）、`config.json`（仅小型设置）、`secrets.json`（密文）、`service.json`（本地端口/令牌）、`logs/app.jsonl`、`packages/<txn>/`；Chromium 的 userData 在 `data/runtime/`。启动时 `data/` 已存在（含用户新建的空目录）就按便携模式原样使用；只有 `data/` 不存在才复制旧 `%APPDATA%/Yichuan`（旧目录保留作备份）。测试使用 `os.tmpdir()`，结束后必须清理。
+**默认** `%APPDATA%\Yichuan\`：`yichuan.db`（SQLite：任务/本地库对象/远程仓库缓存）、`config.json`（仅小型设置）、`secrets.json`（密文）、`service.json`（本地端口/令牌）、`logs/app.jsonl`、`packages/<txn>/`、`runtime/`（Chromium userData）。用户在程序目录手动创建 `data/` 子目录后，以上内容全部改到该便携目录，且**不**从 appdata 复制。测试使用 `os.tmpdir()`，结束后必须清理。
 
 ## 8. 代码风格
 

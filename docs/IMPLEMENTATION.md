@@ -61,13 +61,13 @@ Yichuan/
 
 ---
 
-## 2. 数据落盘（程序目录下的 `data/`，D90）
+## 2. 数据落盘（默认 `%APPDATA%/Yichuan`，可选便携 `<程序>/data/`，D90）
 
-所有持久数据都在**程序所在目录的 `data/`**，不再写 `%APPDATA%/Yichuan`。启动时如果 `data/` 目录已经存在（哪怕只是用户新建的空目录），就直接按便携模式使用，不导入旧数据；只有 `data/` **不存在**时，才把旧 `%APPDATA%/Yichuan` 里的数据文件复制过来（Chromium `runtime/` 除外），旧目录保留作为备份。开发态是 `<repo>/app/data`；打包态是可执行文件旁的 `data/`，因此安装目录必须可写。
+**默认**数据目录是 `%APPDATA%/Yichuan`（各平台等价目录），不会因为程序目录里没有 `data/` 而做任何迁移。用户在程序目录手动建立 `data/` 子目录后，APP 直接切换到该目录并**按原样使用**；两个目录之间**不自动复制**，便携模式也不会带入旧 appdata 数据。开发态的可选便携目录是 `<repo>/app/data`；打包态是可执行文件旁的 `data/`，因此使用便携模式时安装目录必须可写。
 
 | 文件 | 内容 | 备注 |
 |---|---|---|
-| `yichuan.db` | SQLite（`node:sqlite`）：`tasks` 每任务一行、`objects` 每本地库对象一行、`remote_repos`/`remote_repo_caches` 每账号远程缓存 | WAL；启动时自动从旧 `index.json`/`tasks.json` 导入并改名为 `.migrated` |
+| `yichuan.db` | SQLite（`node:sqlite`）：`tasks` 每任务一行、`objects` 每本地库对象一行、`remote_repos`/`remote_repo_caches` 每账号远程缓存 | WAL；启动时自动从同目录旧 `index.json`/`tasks.json` 导入并改名为 `.migrated` |
 | `config.json` | 小型 `AppConfig`（**无凭据、无 repoCache**） | 原子写（tmp + rename），带 `schema` |
 | `<发布目录>/.yic/publish` | 发布目标：`remote` / `branch` / `lastUpdate` 三行文本；`.yic/.gitignore` 内容为 `*` | 由目录自己持有，snapshot 排除 `.yic` |
 | `secrets.json` | 经 `safeStorage` 加密后的密文 | 密钥库后端在 main；内核只认 `SecretBackend` |
@@ -154,7 +154,7 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 | P33 | 工作目录一级扫描（D87） | `scanner.ts` 不再递归：只读工作目录的直接子目录，按 `.git` / `.yic/publish` / 都没有分类为 `repo` / `publish` / `plain`，跳过隐藏目录、`node_modules` 和系统目录。`ScanCandidate` 增加 `kind`；`ScanDialog` 默认全选所有新候选，通过 `addDropped` 一次登记（内部走 `addDirectory`，不再误用 `addRepo`）；本地库工具栏增加扫描入口，空状态卡片文案同步更新。**P34 已改为自动扫描并删除 ScanDialog。** |
 | P34 | 工作目录自动扫描 + 新增 badge（D88） | 服务启动时在 `init()` 中先 `autoScanWorkspace()`，之后每 30 秒扫描；新增对象通过 `addLocalObjectAt(path, true)` 写入 `isNew: true`（`index.json` 只持久化 true）。`markObjectSeen(id)` 清除标记并持久化。`ObjectRecord.isNew` 在 store 的 `toStored`/`coerceRecord` 中往返保留。GUI 移除扫描按钮/对话框，`RepoFolder` 用 `repo-folder-badges` 容器把「新增」badge 放到现有 badge 左侧；正常点击卡片时先异步 `markObjectSeen` 再打开抽屉，打开抽屉逻辑不变。 |
 | P35 | 草稿任务取消（D89） | `TaskEngine.cancel(id)` 只接受 `draft` + `dispatchedAt=null` 且不在 `busy` 中的任务；同步从 `queue/queued` 移除后写 `state='cancelled'` 并记录 note。`cancelDrafts()` 遍历当前草稿逐个取消。`TaskState`/标签/终态/历史 trim/托盘活跃数都加入 `cancelled`；任务中心新增「已取消」分组、行级「取消」和顶部「取消所有草稿」；引擎一旦开始执行或派发则拒绝取消，D44 不变。 |
-| P36 | SQLite + 便携数据目录（D90） | 新增 `core/db/database.ts`，使用内置 `node:sqlite` 建立 `tasks`/`objects`/`remote_repos`/`remote_repo_caches` 表；`TaskStore`/`ObjectIndex` 从 JSON 全文重写改为按行写入，并在首次加载时把旧 `tasks.json`/`index.json` 导入 SQLite 后改名为 `.migrated`。`config.json` 的 `repoCache` 启动时导入 DB 并从磁盘清除。`main/paths.ts` 把数据目录改为程序目录下 `data/`（开发态 app/data）；启动时若 `data/` 已存在（含空目录）按便携模式原样使用，不存在才复制旧 `%APPDATA%/Yichuan` 数据；Chromium userData 也改到 `data/runtime`。 |
+| P36 | SQLite + 可选便携数据目录（D90） | 新增 `core/db/database.ts`，使用内置 `node:sqlite` 建立 `tasks`/`objects`/`remote_repos`/`remote_repo_caches` 表；`TaskStore`/`ObjectIndex` 从 JSON 全文重写改为按行写入，并在首次加载时把同目录旧 `tasks.json`/`index.json` 导入 SQLite 后改名为 `.migrated`。`config.json` 的 `repoCache` 启动时导入 DB 并从磁盘清除。`main/paths.ts` 默认数据目录保持 `%APPDATA%/Yichuan`；仅当程序目录存在用户手动创建的 `data/` 子目录时切到便携模式，两个位置之间不复制/迁移；Chromium userData 跟随当前数据目录。 |
 
 ---
 

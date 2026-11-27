@@ -16,7 +16,6 @@
  */
 
 import { app, dialog, shell, BrowserWindow } from 'electron'
-import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { YichuanService } from '../core/api'
 import type { Logger } from '../core/ports'
@@ -30,8 +29,7 @@ import { createNotifier, type AppNotifier } from './notifier'
 import {
   createAppPaths,
   ensureAppDirs,
-  migrateLegacyDataDir,
-  portableDataDir,
+  resolveDataDir,
   type MainAppPaths
 } from './paths'
 import { createSafeStorageBackend } from './safeStorageBackend'
@@ -41,12 +39,11 @@ import { createMainWindow, showMainWindow } from './window'
 const TERMINAL_STATES: readonly TaskState[] = ['done', 'failed', 'invalid', 'skipped', 'cancelled']
 const MINIMIZED_FLAG = '--minimized'
 
-// D90: all Yichuan data (including Chromium's profile) lives beside the app.
-// Check before Electron touches `runtime/`: an existing `data/` directory —
-// even an empty one the user created — means "use portable mode as-is".
-const portableDataRoot = portableDataDir(app)
-const portableDataDirExistedAtLaunch = fs.existsSync(portableDataRoot)
-app.setPath('userData', path.join(portableDataRoot, 'runtime'))
+// D90: default data lives in `%APPDATA%/Yichuan`; a user-created program
+// `data/` directory opts into portable mode. Resolve before Electron touches
+// `userData` so the Chromium profile sits in the same data directory.
+const resolvedDataDir = resolveDataDir(app)
+app.setPath('userData', path.join(resolvedDataDir, 'runtime'))
 
 let mainWindow: BrowserWindow | null = null
 let appTray: AppTray | null = null
@@ -164,7 +161,6 @@ async function bootstrap(): Promise<void> {
   app.setAppUserModelId('app.yichuan.desktop')
 
   const paths: MainAppPaths = createAppPaths(app)
-  const migratedFiles = migrateLegacyDataDir(app, paths, { dataDirExistedAtLaunch: portableDataDirExistedAtLaunch })
   ensureAppDirs(paths)
 
   const clock = createClock()
@@ -177,8 +173,7 @@ async function bootstrap(): Promise<void> {
   logger.info('app', 'Yichuan 启动', {
     version: app.getVersion(),
     packaged: app.isPackaged,
-    dataDir: paths.dataDir,
-    migratedFiles
+    dataDir: paths.dataDir
   })
 
   const runner = createCommandRunner()
