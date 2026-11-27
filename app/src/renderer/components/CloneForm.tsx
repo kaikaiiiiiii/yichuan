@@ -61,6 +61,10 @@ export function CloneForm({ onDone }: CloneFormProps) {
       .then((list) => {
         if (!alive) return
         setBranches(list)
+        // Once the real branch list is available, drop the synthetic
+        // "默认分支" option and preselect the remote default branch (the one
+        // a plain `git clone` would check out).
+        setBranchRef(list.find((branch) => branch.isDefault)?.ref ?? list[0]?.ref ?? '')
         setBranchListState('ready')
       })
       .catch(() => {
@@ -229,14 +233,15 @@ export function CloneForm({ onDone }: CloneFormProps) {
             disabled={branchListState === 'loading'}
             aria-label="下载分支"
           >
-            <option value="">默认分支</option>
-            {branchListState === 'ready'
-              ? branches.map((branch) => (
-                  <option key={branch.ref} value={branch.ref}>
-                    {branch.name}
-                  </option>
-                ))
-              : null}
+            {branchListState === 'ready' && branches.length > 0 ? (
+              branches.map((branch) => (
+                <option key={branch.ref} value={branch.ref}>
+                  {branch.name}
+                </option>
+              ))
+            ) : (
+              <option value="">默认分支</option>
+            )}
           </select>
           <span className="clone-branch-label">下载指定分支的文件</span>
         </div>
