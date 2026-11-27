@@ -140,11 +140,13 @@ export interface ObjectRecord {
 export interface ScanCandidate {
   path: string
   name: string
+  /** D86: what the first-level directory would be registered as. */
+  kind: 'repo' | 'publish' | 'plain'
   currentBranch: string | null
   remote: RemoteInfo | null
-  /** True when the path is nested inside an already-known object. */
+  /** True when the path is already registered (by path). */
   alreadyKnown: boolean
-  /** Reason the candidate was skipped (nested repo, linked worktree, …). */
+  /** Reason the candidate was skipped; currently always null for first-level entries. */
   skippedReason: string | null
 }
 

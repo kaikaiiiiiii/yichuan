@@ -1,13 +1,17 @@
 /**
- * Workspace scanner (D28/D34, P8).
+ * Workspace scanner (D28/D86, P8).
  *
- * Walks the configured workspace root and reports every directory that looks
- * like a git repository. Rule (D34): the moment we see a `.git` entry we treat
- * the directory as a repository, record it and **prune** — nested repositories
- * are not managed, and linked worktrees (`.git` is a *file*) are skipped.
+ * D86 replaces the old recursive "find git repos only" walk: every **first-level
+ * subdirectory** of the workspace root is a candidate. Classification is:
  *
- * The walk is bounded twice (depth + directory count) so pointing the scanner
- * at `C:\` cannot lock the app up. Symlinks are never followed.
+ *   `.git` present          → repo
+ *   `.yic/publish` present  → publish directory
+ *   neither                 → plain directory
+ *
+ * No recursion, so only the root's direct children are ever registered. Hidden
+ * directories and dependency/system folders are skipped because they are not
+ * user libraries. The scanner only *reads*; the GUI decides whether to register
+ * the candidates (it defaults to all of them).
  */
 
 import { promises as fs } from 'node:fs'
@@ -16,15 +20,19 @@ import type { Clock, CommandRunner, ObjectIndex } from '../ports'
 import type { RemoteInfo, ScanCandidate } from '../types'
 import { parseGithubRemote } from '../github/url'
 import { createGit } from '../util/git'
-import { isInsidePath, normalizeLocalPath } from './store'
 
-/** Maximum directory nesting the scanner descends into (root = depth 0). */
-export const SCAN_MAX_DEPTH = 8
-/** Maximum number of directories inspected in one scan. */
-export const SCAN_MAX_DIRS = 5000
+/** Upper bound on entries inspected in one scan (a root with 5000 children is already pathological). */
+export const SCAN_MAX_ENTRIES = 5000
 
-/** Directories that never contain user repositories worth registering. */
-const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '.hg', '.svn', '$RECYCLE.BIN', 'System Volume Information'])
+/** Directories that never contain user libraries worth registering. */
+const SKIP_DIR_NAMES = new Set([
+  'node_modules',
+  '.git',
+  '.hg',
+  '.svn',
+  '$RECYCLE.BIN',
+  'System Volume Information'
+])
 
 export interface ScanWorkspaceOptions {
   root: string | null
@@ -33,14 +41,13 @@ export interface ScanWorkspaceOptions {
   clock: Clock
 }
 
-interface WalkItem {
-  dir: string
-  depth: number
+async function exists(target: string): Promise<boolean> {
+  return (await fs.stat(target).catch(() => null)) !== null
 }
 
 /**
- * Scan `root` for git repositories. Returns [] when the workspace is not set
- * or does not exist (F13: 未设置工作目录 → 结果为空).
+ * Scan `root` for first-level directories. Returns [] when the workspace is
+ * not set or does not exist (F13: 未设置工作目录 → 结果为空).
  */
 export async function scanWorkspace(options: ScanWorkspaceOptions): Promise<ScanCandidate[]> {
   const { root, runner, index } = options
@@ -50,87 +57,43 @@ export async function scanWorkspace(options: ScanWorkspaceOptions): Promise<Scan
   if (!rootStat || !rootStat.isDirectory()) return []
 
   const git = createGit(runner)
-  const knownPrefixes = index.list().map((record) => normalizeLocalPath(record.path))
-
+  const entries = await fs.readdir(path.resolve(root), { withFileTypes: true }).catch(() => [])
   const candidates: ScanCandidate[] = []
-  const queue: WalkItem[] = [{ dir: path.resolve(root), depth: 0 }]
-  let inspected = 0
 
-  while (queue.length > 0) {
-    const item = queue.shift()
-    if (!item) break
-    if (item.depth > SCAN_MAX_DEPTH) continue
-    if (inspected >= SCAN_MAX_DIRS) break
-    inspected += 1
+  for (const entry of entries.slice(0, SCAN_MAX_ENTRIES)) {
+    if (!entry.isDirectory()) continue
+    if (entry.name.startsWith('.') || SKIP_DIR_NAMES.has(entry.name)) continue
 
-    const entries = await fs.readdir(item.dir, { withFileTypes: true }).catch(() => null)
-    if (!entries) continue
+    const dir = path.join(path.resolve(root), entry.name)
+    const hasGit = await exists(path.join(dir, '.git'))
+    const hasPublish = await exists(path.join(dir, '.yic', 'publish'))
+    const kind: ScanCandidate['kind'] = hasGit ? 'repo' : hasPublish ? 'publish' : 'plain'
 
-    const dotGit = entries.find((entry) => entry.name === '.git')
-    if (dotGit) {
-      // D34: a `.git` entry means "repository" — record and prune, no descent.
-      const candidate = await inspectCandidate(item.dir, dotGit.isDirectory(), git, index, knownPrefixes)
-      candidates.push(candidate)
-      continue
+    let currentBranch: string | null = null
+    let remote: RemoteInfo | null = null
+    if (kind === 'repo') {
+      try {
+        currentBranch = await git.currentBranch(dir)
+        const remotes = await git.remotes(dir)
+        const origin = remotes.find((item) => item.name === 'origin') ?? remotes[0]
+        if (origin) remote = parseGithubRemote(origin.url)
+      } catch {
+        // A directory with a broken `.git` is still shown as a repo candidate;
+        // registering it will surface the concrete git error.
+      }
     }
 
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue // symlinks are not directories here
-      if (SKIP_DIR_NAMES.has(entry.name)) continue
-      queue.push({ dir: path.join(item.dir, entry.name), depth: item.depth + 1 })
-    }
+    candidates.push({
+      path: path.resolve(dir),
+      name: entry.name,
+      kind,
+      currentBranch,
+      remote,
+      alreadyKnown: Boolean(index.findByPath(dir)),
+      skippedReason: null
+    })
   }
 
+  candidates.sort((a, b) => a.name.localeCompare(b.name))
   return candidates
-}
-
-async function inspectCandidate(
-  dir: string,
-  gitIsDirectory: boolean,
-  git: ReturnType<typeof createGit>,
-  index: ObjectIndex,
-  knownPrefixes: string[]
-): Promise<ScanCandidate> {
-  const normalized = normalizeLocalPath(dir)
-  const known = index.findByPath(dir)
-  const alreadyKnown = Boolean(known)
-  const nested = knownPrefixes.some((prefix) => prefix !== normalized && isInsidePath(dir, prefix))
-
-  let skippedReason: string | null = null
-  if (!gitIsDirectory) {
-    // linked worktree / submodule: `.git` is a gitfile. D34 says skip.
-    skippedReason = 'linked worktree（.git 为文件，指向其它仓库）'
-  } else if (nested) {
-    skippedReason = '嵌套仓库'
-  }
-
-  let currentBranch: string | null = null
-  let remote: RemoteInfo | null = null
-  if (!skippedReason || alreadyKnown) {
-    try {
-      currentBranch = await git.currentBranch(dir)
-    } catch {
-      currentBranch = null
-    }
-    if (currentBranch === null) {
-      // Detached HEAD is still a repository; keep the candidate usable.
-      currentBranch = null
-    }
-    try {
-      const remotes = await git.remotes(dir)
-      const origin = remotes.find((entry) => entry.name === 'origin') ?? remotes[0]
-      if (origin) remote = parseGithubRemote(origin.url)
-    } catch {
-      remote = null
-    }
-  }
-
-  return {
-    path: path.resolve(dir),
-    name: path.basename(path.resolve(dir)),
-    currentBranch,
-    remote,
-    alreadyKnown,
-    skippedReason
-  }
 }

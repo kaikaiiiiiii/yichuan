@@ -19,6 +19,15 @@ import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
 import { PublishDialog } from '../components/PublishDialog'
 import { useMultiSelect } from '../useMultiSelect'
 
+function ScanIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+      <path d="M2.2 5.4V3.6a1.4 1.4 0 0 1 1.4-1.4h1.8M10.6 2.2h1.8a1.4 1.4 0 0 1 1.4 1.4v1.8M13.8 10.6v1.8a1.4 1.4 0 0 1-1.4 1.4h-1.8M5.4 13.8H3.6a1.4 1.4 0 0 1-1.4-1.4v-1.8" />
+      <circle cx="8" cy="8" r="2.2" />
+    </svg>
+  )
+}
+
 function SortIcon({ byName }: { byName: boolean }) {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -279,7 +288,7 @@ export function ObjectsScreen() {
                 </span>
                 <span className="entry-card-body">
                   <span className="entry-card-title">扫描工作目录</span>
-                  <span className="entry-card-desc">找出工作目录下所有含 .git 的仓库</span>
+                  <span className="entry-card-desc">把工作目录下所有一级子目录加入本地库</span>
                 </span>
               </button>
             ) : null}
@@ -347,6 +356,15 @@ export function ObjectsScreen() {
             }}
           >
             {multi.active ? `退出批量操作${multi.selectedCount > 0 ? `（${multi.selectedCount}）` : ''}` : '批量操作'}
+          </button>
+          <button
+            type="button"
+            className="library-refresh"
+            title="扫描工作目录：把一级子目录全部加入本地库（git / 发布 / 普通目录）"
+            aria-label="扫描工作目录"
+            onClick={() => setScanOpen(true)}
+          >
+            <ScanIcon />
           </button>
           <button
             type="button"

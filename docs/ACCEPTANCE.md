@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **148 tests / 148 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **149 tests / 149 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **148/148**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **149/149**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -195,7 +195,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 同库串行 | 同一对象连续排 3 个任务 | 任一时刻该对象最多 1 个任务；完成顺序与入队顺序一致 |
 | 条件 FIFO | 对象 A 的任务 1 在跑，排入 A 的任务 2、对象 B 的任务 1 | B 的任务先推进；A 的任务 2 等 A1 完成后才推进，不被其他对象阻塞 |
 | 批量下载 | 多个远程库同时下载 | 先完成全部预检并同时入队 export 任务，由引擎并发槽位执行，而不是逐个等待 |
-| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 148/148 |
+| 自动化覆盖 | `unit.engine.tasks.test.ts` 的 D83 用例 + config 校验 | 上限 2 达到且不超；同对象最大并发 1；条件 FIFO 顺序通过；`npm test` 149/149 |
 
 ## 9. 远端仓库分支展开（D84）
 
@@ -217,5 +217,16 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 失败 | 模拟缺权限/API 失败 | 当前段变红，显示错误文案，job 标记 failed；按钮恢复，可重试 |
 | 并发限制 | 同一账号连续点部署 | 第二个请求被拒绝并提示「该账号正在部署替身」；另一个账号可独立部署 |
 | 账号隔离 | 部署 job 发起后切换账号 | job 的 `accountId` 不变，自检任务与 `updateAccount` 都作用于发起账号 |
+
+## 11. 工作目录一级扫描（D87）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 全量候选 | 工作目录下准备 git 仓库、发布目录、普通目录各一个，点本地库扫描 | 三类目录都出现在列表，分别标为 git 仓库 / 发布目录 / 普通目录 |
+| 不递归 | 普通目录内再放一个 `.git` 子目录 | 只扫描一级子目录，不把嵌套目录列为候选 |
+| 跳过系统/隐藏目录 | 增加 `.hidden`、`node_modules` | 不出现在候选列表 |
+| 一次全部添加 | 扫描后直接点「全部添加」 | 所有候选登记成功；git/发布目标被正确识别，普通目录 `target=null` |
+| 已存在 | 再次扫描 | 已登记项显示「已在管理」且不可重复选择，不产生重复条目 |
+| 入口 | 本地库非空时点工具栏扫描按钮 | 同样可打开扫描对话框；扫描只增不减，不删除已有对象 |
 
 
