@@ -29,8 +29,9 @@ export async function prepareExport(ctx: KindContext, task: TaskRecord): Promise
   let target = task.target
   if (!target) throw new YichuanError('invalid_request', '导出目标缺失，请检查目标仓库与分支。', { action: 'check_target' })
   let ref = fullRef(target.ref) ?? target.ref
+  const requestedRef = target.ref.trim()
   let targetPatch: Partial<TaskRecord> | undefined
-  if (ref === 'HEAD' || target.ref === '') {
+  if (requestedRef === 'HEAD' || requestedRef === '') {
     ref = await resolveDefaultBranch(ctx, target)
     target = { ...target, ref }
     targetPatch = { target }

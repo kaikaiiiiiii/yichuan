@@ -32,9 +32,10 @@ export async function prepareFetch(ctx: KindContext, task: TaskRecord): Promise<
   const object = task.objectId ? ctx.deps.index.get(task.objectId) : undefined
   let target = task.target
   if (!target) throw new YichuanError('invalid_request', '拉取目标缺失，请检查对象或目标地址。', { action: 'check_target' })
-  let ref = fullRef(target.ref) ?? target.ref
+  const requestedRef = target.ref.trim()
+  let ref = fullRef(requestedRef) ?? requestedRef
   let targetPatch: Partial<TaskRecord> | undefined
-  if (ref === 'HEAD' || target.ref === '') {
+  if (requestedRef === 'HEAD' || requestedRef === '') {
     // Clone/export without an explicit branch: ask the remote for its default.
     ref = await resolveDefaultBranch(ctx, target)
     target = { ...target, ref }

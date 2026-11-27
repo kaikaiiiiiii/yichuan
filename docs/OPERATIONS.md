@@ -165,6 +165,7 @@ GUI **不能**单方面定义：
   - 选中的分支写入标准 `refs/remotes/origin/<branch>`；
   - 选中一个主分支 checkout，并写入 upstream 映射；
   - 远端 `origin` 指回真实 GitHub URL；
+  - 未显式给分支时使用 `HEAD` 哨兵，执行前必须解析成 `refs/heads/<默认分支>` 再进 manifest；任务记录里的 target 也回写这个完整 ref。
 - **失败**：目录已存在 → 报错不覆盖；无权限 → `auth`；失败清理占位目录。
 - **批量**：BATCH-3 批量克隆按每个仓库的默认分支执行，输入和目标根目录在这里定义。
 

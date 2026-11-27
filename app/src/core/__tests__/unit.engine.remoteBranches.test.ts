@@ -51,7 +51,9 @@ test('cloneRemote: allBranches asks the relay for every head in one task', async
     assert.equal((task.options as { destination?: string }).destination, destination)
 
     const single = await h.service.cloneRemote({ url: repo.url, destination: `${destination}-single` })
-    await h.waitForTask(single.id)
+    const singleFinal = await h.waitForTask(single.id)
+    assert.equal(singleFinal.state, 'done', `single-branch clone failed: ${JSON.stringify(singleFinal.error)}`)
+    assert.equal(singleFinal.target?.ref, 'refs/heads/main')
     const singleRefs = (single.options as { refs?: string[] } | undefined)?.refs
     assert.equal(singleRefs, undefined, 'a current-branch clone does not pin a ref list')
   } finally {

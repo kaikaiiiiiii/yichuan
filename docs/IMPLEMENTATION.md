@@ -159,6 +159,7 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 | P38 | 设置页清理与任务保留（D92） | 移除 app 级 `transport` 配置/校验/快照字段和设置页分区，引擎默认 relay（不可用回退 git），仓库级 transport 保留。新增 `advanced.completedTaskRetention`（999，1–10000）、`AppSnapshot.taskHistoryLimit`、`clearCompletedTasks()` 与设置页二次确认；`TaskStore.trim(limit)` 由引擎按当前配置调用，`clearCompleted()` 只删除 done。OneDrive 授权时补拉 quota，`getQuota()` 发出快照事件，设置页在配额缺失时自动补拉。 |
 | P39 | 按目标仓库选账号（D93） | `syncObject` 对每个分支解析 route 后，用 `accountForOwner(route.github.owner)` 取任务账号；`probes.probe(object, accountId)` 支持按 remote/target owner 选择 PAT；失败任务重试通过 `TaskEngineDeps.accountIdForTarget` 重新绑定 owner 账号。新增 e2e push 用例：当前账号无权限时，sync 仍用目标 owner 账号完成任务。 |
 | P40 | 每库替身账号选择（D94） | `ObjectRecord.accountId` + SQLite `objects` 数据字段；`setObjectAccount` / `setObjectAccount` IPC；`accountForObject` 优先显式账号，其次 remote/target owner；`createTask`、`syncObject`、`probeObject`、重试与任务完成探测都走它。抽屉「传输方式」下增加「使用替身」下拉，默认选中 owner 匹配账号，切换即时保存。 |
+| P41 | `HEAD` 哨兵解析（D95） | `prepareFetch` / `prepareExport` 先保留原始 `target.ref`，用原始值判断 `''` / `HEAD`，再 `fullRef` 与 `resolveDefaultBranch`；解析结果同时进 manifest 和 task.target。新增测试断言无分支 clone 的 target 是 `refs/heads/main` 且状态 done。 |
 
 ---
 

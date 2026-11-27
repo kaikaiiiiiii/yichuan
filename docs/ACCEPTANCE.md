@@ -302,3 +302,13 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 后续任务 | 切换后 push/fetch/sync | 任务使用所选账号的 PAT 与替身 |
 | 显式覆盖 | 账号与 owner 不同 | 优先使用显式选择，而不是 D93 的 owner 默认 |
 | 自动化覆盖 | `e2e.push.test.ts` 新增断言 | setObjectAccount 持久化，随后 createTask 绑定该账号（155/155） |
+
+## 18. `HEAD` 哨兵克隆修复（D95）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 无分支克隆 | 添加面板粘贴 public URL，直接克隆 | 任务 target 从 `HEAD` 解析为 `refs/heads/main`，替身成功返回 bundle |
+| 失败提示 | 旧版本 | 替身拒绝裸 `HEAD`，APP 误报 internal / 提示导出日志 |
+| 任务记录 | 成功后查看任务 | `target.ref` 已是完整 ref，不再停留在 `HEAD` |
+| 实际验证 | 克隆 `wilkcraft/stikly` | 任务 done，`D:\Coding\stikly` 出现 `.git` 与 `commit 1.4.8` |
+| 自动化覆盖 | `unit.engine.remoteBranches.test.ts` | 无 ref clone 断言 done + target `refs/heads/main`（155/155） |
