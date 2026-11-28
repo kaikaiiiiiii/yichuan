@@ -20,7 +20,7 @@ import { RELAY_KINDS, ERROR_CLASSES } from './types'
 export const MANIFEST_SCHEMA = 1
 
 /** Template version injected into the relay repo; baked into relay/relay/version.mjs. */
-export const RELAY_VERSION = 2
+export const RELAY_VERSION = 3
 
 /** Permanent secret in the relay repo (D14). 32 bytes, base64. */
 export const RELAY_KEY_BYTES = 32

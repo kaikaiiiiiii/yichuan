@@ -15,7 +15,7 @@ const WORKFLOW = path.join(RELAY_ROOT, '.github', 'workflows', 'yic.yml')
 const RUNTIME_DIR = path.join(RELAY_ROOT, 'relay')
 
 test('version.mjs declares the protocol version/schema the APP mirrors', () => {
-  assert.equal(RELAY_VERSION, 2)
+  assert.equal(RELAY_VERSION, 3)
   assert.equal(MANIFEST_SCHEMA, 1)
 })
 
@@ -39,15 +39,17 @@ test('the template contains exactly the documented runtime modules', () => {
   }
 })
 
-test('the workflow matches OPERATIONS.md §2: one string input, checkout, node entry', () => {
+test('the workflow matches OPERATIONS.md §2: txn + task inputs, checkout, node entry', () => {
   const text = fs.readFileSync(WORKFLOW, 'utf8')
   assert.match(text, /^name: yic$/m)
+  assert.match(text, /^run-name: yic \$\{\{ inputs\.txn \}\}$/m)
   assert.match(text, /^on:\n {2}workflow_dispatch:/m)
   assert.match(text, /^ {4}inputs:\n(?: {6}[A-Za-z0-9_-]+:\n(?: {8}.*\n)*)+/m)
 
-  // Exactly one workflow_dispatch input: `task`.
+  // Two workflow_dispatch inputs: `txn` (correlation only) and `task`.
   const inputKeys = [...text.matchAll(/^ {6}([A-Za-z0-9_-]+):$/gm)].map((match) => match[1])
-  assert.deepEqual(inputKeys, ['task'])
+  assert.deepEqual(inputKeys, ['txn', 'task'])
+  assert.match(text, /^ {6}txn:\n(?: {8}.*\n)*? {8}type: string$/m)
   assert.match(text, /^ {6}task:\n(?: {8}.*\n)*? {8}type: string$/m)
 
   assert.match(text, /^permissions:\n {2}contents: read$/m)
@@ -91,4 +93,11 @@ test('the zero-dependency package files do not exist (no npm tree in the relay)'
     assert.equal(fs.existsSync(path.join(RELAY_ROOT, forbidden)), false, `relay must not ship ${forbidden}`)
     assert.equal(fs.existsSync(path.join(RUNTIME_DIR, forbidden)), false, `relay/relay must not ship ${forbidden}`)
   }
+})
+
+test('workflow run-name carries only the txn, never the manifest', () => {
+  const workflow = fs.readFileSync(WORKFLOW, 'utf8')
+  assert.match(workflow, /run-name:\s*yic \$\{\{\s*inputs\.txn\s*\}\}/u)
+  assert.equal(/run-name:[^\n]*inputs\.task/u.test(workflow), false)
+  assert.match(workflow, /txn:\s*\n\s*description:/u)
 })

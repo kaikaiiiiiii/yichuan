@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **161/161**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **161/161**；`npm run test:relay` **64/64**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -319,7 +319,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 |---|---|
 | A1 移除入口 | 本地库卡片右键菜单出现「移除…」，确认框只移除索引 |
 | A2 改发布目标 | 已有目标的目录打开「修改发布设置」，URL/分支表单可见 |
-| A3 dispatch run id | 请求体带 `return_run_details`；fake 204 用例仍能时间窗绑定 run |
+| A3 dispatch run id | 请求体带 `return_run_details`；fake 204 用例仍能时间窗绑定 run；run 标题只含 txn 输入 |
 | A4 retry 字段 | e2e retry 保留 url / localRef / mergeInto / transport |
 | A5 自检账号 | e2e：任务账号收结果，切换后的激活账号不被污染 |
 | A6 轮询容错 | 单测：连续 3 次 run 查询失败后仍 done |

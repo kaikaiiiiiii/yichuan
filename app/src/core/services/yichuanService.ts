@@ -797,13 +797,14 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
    * The relay address is derived, never stored (D64): `<login>/yichuan-relay`,
    * where `login` is the managing account. Tasks use this to dispatch.
    */
-  function relayPin(accountId?: string): { owner: string | null; repo: string | null; branch: string; configured: boolean } {
+  function relayPin(accountId?: string): { owner: string | null; repo: string | null; branch: string; version: number | null; configured: boolean } {
     const account = (accountId ? accountById(accountId) : null) ?? activeAccount()
     const owner = account?.user?.login ?? null
     return {
       owner,
       repo: owner !== null ? RELAY_REPO_NAME : null,
       branch: account?.relay.branch ?? 'main',
+      version: account?.relay.version ?? null,
       configured: owner !== null && (account?.relay.deployedAt ?? null) !== null
     }
   }

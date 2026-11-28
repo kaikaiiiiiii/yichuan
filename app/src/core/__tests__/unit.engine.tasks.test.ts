@@ -370,7 +370,7 @@ async function createHarness(): Promise<Harness> {
     github: () => githubApi,
     graph: async () => graph,
     odAccessToken: async () => 'od-access-token',
-    relayPin: () => ({ owner: 'me', repo: RELAY_REPO_NAME, branch: 'main', configured: true }),
+    relayPin: () => ({ owner: 'me', repo: RELAY_REPO_NAME, branch: 'main', version: 3, configured: true }),
     yicKey: async () => secrets.get('relay.yicKey') as string
   }
 

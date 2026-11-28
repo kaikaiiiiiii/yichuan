@@ -33,6 +33,7 @@ import {
   tempDir,
   writeFiles
 } from './helpers.mjs'
+import { RELAY_VERSION } from '../relay/version.mjs'
 
 function uplinkFixture({ root, graph, key, kind, target, base = null, depth = null, options = {}, author = null, payload }) {
   const txn = newTxn()
@@ -459,7 +460,7 @@ test('doctor: writes payload/doctor.json and a status package without a target',
   assert.ok(fs.existsSync(doctorPath))
   const report = JSON.parse(fs.readFileSync(doctorPath, 'utf8'))
   assert.equal(report.manifest_schema, 1)
-  assert.equal(report.relay_version, 2)
+  assert.equal(report.relay_version, RELAY_VERSION)
   assert.ok(report.node)
   assert.ok(report.git)
   const names = report.checks.map((check) => check.name)

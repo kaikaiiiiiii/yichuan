@@ -542,7 +542,10 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       const api = clients.github(dispatchPat)
       result = await api.dispatchWorkflow(pin.owner, pin.repo, {
         workflowFile: 'yic.yml',
-        inputs: { task: JSON.stringify(manifest) },
+        inputs: {
+          task: JSON.stringify(manifest),
+          ...(pin.version !== null && pin.version >= 3 ? { txn: task.id } : {})
+        },
         expectedRef: pin.branch
       })
     } catch (error) {

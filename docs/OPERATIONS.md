@@ -510,9 +510,14 @@ lastUpdate: 2026-11-25T12:00:00.000Z
 
 ```yaml
 name: yic
+run-name: yic ${{ inputs.txn }}
 on:
   workflow_dispatch:
     inputs:
+      txn:
+        description: 'task transaction id (correlation only)'
+        required: false
+        type: string
       task:
         description: 'task manifest (json)'
         required: true
@@ -533,7 +538,7 @@ jobs:
 
 `timeout-minutes` 必须放在 job 下，不能放在 workflow 顶层。`actions/checkout@v5` 使用 Node 24 runtime；`@v4` 在 GitHub-hosted runner 上会触发 Node.js 20 弃用提示。
 
-**为什么只有一个输入**：`workflow_dispatch` 的输入必须在 workflow 里声明；用一个 JSON blob 承载整份清单，替身的接口就不会随任务字段变化而变化。
+**为什么有两个输入**：`task` 仍用一个 JSON blob 承载整份清单，替身接口不随任务字段变化；`txn` 只用于 run 标题与兜底对账关联，**不携带 manifest**。run 标题和 Actions 日志同属公开面，因此 `run-name` 只能引用 `inputs.txn`，绝不能引用 `inputs.task`（OPERATIONS §8）。APP 对已部署 v2 替身不发送 `txn`，重新部署到 v3 后才启用标题关联。
 
 ## 3. manifest
 
@@ -715,6 +720,7 @@ Node 内置 `crypto` 直接支持该算法，不需要 libsodium。密文只对�
 Actions 日志**只允许**出现：任务标识、任务类型、字节数、耗时、错误类别。
 
 - 不打印文件名、路径、提交信息、凭据（哪怕是密文）。
+- run 标题与 Actions 日志同属公开面：`run-name` 只能放任务标识 `txn`，不得引用 manifest。
 - 详细诊断写进结果包。
 - 理由：替身库可能是公开的，日志也公开。
 

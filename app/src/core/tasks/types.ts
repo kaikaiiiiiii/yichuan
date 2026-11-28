@@ -47,6 +47,7 @@ export interface RelayPin {
   owner: string | null
   repo: string | null
   branch: string
+  version: number | null
   configured: boolean
 }
 

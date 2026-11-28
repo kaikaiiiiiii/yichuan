@@ -63,7 +63,7 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 npm run dev          # = app 的 electron-vite dev
 npm run typecheck
 npm test             # 内核单测 + e2e（161 项）
-npm run test:relay   # 替身测试（63 项）
+npm run test:relay   # 替身测试（64 项）
 npm run build        # 三份构建（out/）
 npm run dist         # Windows NSIS 安装包（当前机器打包会卡住；见 docs/ACCEPTANCE.md §4）
 ```
