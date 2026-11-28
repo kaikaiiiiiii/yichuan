@@ -128,3 +128,41 @@ test('accounts: switching to an unknown id is rejected', async () => {
     await h.cleanup()
   }
 })
+
+test('accounts: the persisted last-check time does not change when switching away', async () => {
+  const h = await createE2eHarness()
+  try {
+    const first = (await h.service.listAccounts())[0]
+    assert.ok(first !== undefined)
+    const sixDaysAgo = h.clock.now() - 6 * 24 * 60 * 60_000
+    const config = await h.configStore.load()
+    await h.configStore.save({
+      ...config,
+      github: {
+        ...config.github,
+        accounts: config.github.accounts.map((account) =>
+          account.id === first.id ? { ...account, lastCheckedAt: sixDaysAgo } : account
+        )
+      }
+    })
+
+    // Opening the active account runs/persists the live probe.
+    const firstSnapshot = await h.service.snapshot()
+    const activeFirst = firstSnapshot.github.accounts.find((account) => account.id === first.id)
+    assert.ok(activeFirst?.lastCheckedAt && activeFirst.lastCheckedAt > sixDaysAgo)
+
+    // Switch to another account. The first account must keep the new value,
+    // not fall back to the stale stored one.
+    await h.service.addAccount('second')
+    const secondSnapshot = await h.service.snapshot()
+    const inactiveFirst = secondSnapshot.github.accounts.find((account) => account.id === first.id)
+    assert.equal(inactiveFirst?.lastCheckedAt, activeFirst.lastCheckedAt)
+
+    await h.service.switchAccount(first.id)
+    const switchedBack = await h.service.snapshot()
+    const activeAgain = switchedBack.github.accounts.find((account) => account.id === first.id)
+    assert.equal(activeAgain?.lastCheckedAt, activeFirst.lastCheckedAt)
+  } finally {
+    await h.cleanup()
+  }
+})

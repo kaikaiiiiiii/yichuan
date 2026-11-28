@@ -161,6 +161,7 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 | P40 | 每库替身账号选择（D94） | `ObjectRecord.accountId` + SQLite `objects` 数据字段；`setObjectAccount` / `setObjectAccount` IPC；`accountForObject` 优先显式账号，其次 remote/target owner；`createTask`、`syncObject`、`probeObject`、重试与任务完成探测都走它。抽屉「传输方式」下增加「使用替身」下拉，默认选中 owner 匹配账号，切换即时保存。 |
 | P41 | `HEAD` 哨兵解析（D95） | `prepareFetch` / `prepareExport` 先保留原始 `target.ref`，用原始值判断 `''` / `HEAD`，再 `fullRef` 与 `resolveDefaultBranch`；解析结果同时进 manifest 和 task.target。新增测试断言无分支 clone 的 target 是 `refs/heads/main` 且状态 done。 |
 | P42 | 2026-11-28 审计修复（D96） | 恢复移除菜单、发布目标编辑；dispatch `return_run_details` + run-name txn 匹配 + 假 GitHub 204 路径；retry 补四字段；selfcheck sink 带账号；pollRun 连续失败计数；重启后 deadline；多账号 PAT、radio 同步、批量分支空值、下载超时补登记；Graph 网络重试、空目录空 tar、token single-flight、joinLocalPath、批量账号同步。 |
+| P43 | 账号上次检查持久化（D97） | `buildSnapshot` 把 live PAT report 写回 active account；`switchAccount` 切走前再写一次；`buildAccountViews` 统一读持久化字段。新增账号切换时间回归用例。 |
 
 ---
 

@@ -748,21 +748,19 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
    * The active account shows the **live** probe (the same rows the 账号 section
    * renders); the others show whatever was stored the last time they were active.
    */
-  async function buildAccountViews(liveReport?: PermissionReport): Promise<AccountView[]> {
+  async function buildAccountViews(): Promise<AccountView[]> {
     const activeId = config().github.activeAccountId
     return await Promise.all(
       accounts().map(async (account) => {
         const isActive = account.id === activeId
-        const permissions = isActive && liveReport ? liveReport.states : account.permissions
+        const permissions = account.permissions
         const lastCheckedAt =
-          isActive && liveReport
-            ? liveReport.checkedAt
-            : account.lastCheckedAt ??
-              account.permissions.reduce<number | null>(
-                (latest, state) =>
-                  state.checkedAt === null ? latest : Math.max(latest ?? 0, state.checkedAt),
-                null
-              )
+          account.lastCheckedAt ??
+          account.permissions.reduce<number | null>(
+            (latest, state) =>
+              state.checkedAt === null ? latest : Math.max(latest ?? 0, state.checkedAt),
+            null
+          )
         return {
           id: account.id,
           label: account.label,
@@ -913,15 +911,41 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
   }
 
+  /**
+   * Persist the live PAT probe against the account that was probed. Without
+   * this the account tab only showed "now" while active and then fell back to
+   * the old stored timestamp after switching away.
+   */
+  async function persistLivePermissionReport(report: PermissionReport, accountId?: string): Promise<void> {
+    const account = accountId ? accountById(accountId) : activeAccount()
+    if (!account) return
+    const hasProbe = report.states.some((state) => state.checkedAt !== null) || report.user !== null
+    if (!hasProbe) return
+    const sameStates = JSON.stringify(account.permissions) === JSON.stringify(report.states)
+    const sameUser =
+      report.user === null
+        ? true
+        : account.user?.id === report.user.id && account.user?.login === report.user.login
+    if (account.lastCheckedAt === report.checkedAt && sameStates && sameUser) return
+    await updateAccount(account.id, {
+      permissions: report.states,
+      lastCheckedAt: report.checkedAt,
+      ...(report.user !== null ? { user: report.user } : {})
+    })
+  }
+
   async function buildSnapshot(): Promise<AppSnapshot> {
     const cfg = config()
     const tasks = taskStore.list()
     const objects = index.list()
     const report = await permissionStates()
+    await persistLivePermissionReport(report).catch((error) => {
+      logger.warn('service', '保存 PAT 检查时间失败', { error: describeErrorForLog(error) })
+    })
     const odStatus = await onedriveCredentialStatus()
     const active = activeAccount()
     const key = active ? await secretStore.get(SECRET_KEYS.relayKeyFor(active.id)).catch(() => null) : null
-    const accountViews = await buildAccountViews(report)
+    const accountViews = await buildAccountViews()
 
     const objectViews = objects
       .slice()
@@ -2043,6 +2067,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
           action: 'none',
           detail: `${active.length} active unbound task(s)`
         })
+      }
+      // Persist the outgoing account's live probe before it stops being active;
+      // otherwise its tab would jump back to the last stored timestamp.
+      const previous = activeAccount()
+      if (previous) {
+        const report = await permissionStates().catch(() => null)
+        if (report) await persistLivePermissionReport(report, previous.id).catch(() => undefined)
       }
       await configStore.update({ github: { activeAccountId: id } })
       emit({ type: 'snapshot-changed', reason: 'account-switched' })
