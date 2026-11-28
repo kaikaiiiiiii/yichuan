@@ -50,7 +50,9 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
   const [expanded, setExpanded] = useState(false)
   const tone = stateTone(task.state)
   const elapsed = taskDuration(task, now)
-  const phase = phaseIndex(task.phase)
+  const active = isActiveTask(task)
+  const phase = active ? phaseIndex(task.phase) : PHASE_ORDER.length
+  const phaseLabel = active ? TASK_PHASE_LABELS[task.phase] : TASK_STATE_LABELS[task.state]
   const hasError = task.error !== null && (task.state === 'failed' || task.state === 'invalid')
   const errorAction = task.error && task.error.action !== 'none' ? task.error.action : null
   const canRetry = task.state === 'failed' || task.state === 'invalid' || task.state === 'done'
@@ -144,7 +146,7 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
             ))}
           </span>
           <span className="phase-line">
-            <span className="phase-label">{TASK_PHASE_LABELS[task.phase]}</span>
+            <span className="phase-label">{phaseLabel}</span>
             <span className="phase-elapsed">{elapsed !== null ? formatDuration(elapsed) : '—'}</span>
           </span>
           {task.progress.note ? <span className="phase-note">{task.progress.note}</span> : null}

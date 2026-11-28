@@ -206,6 +206,17 @@
   background: var(--red);
 }
 
+/* Terminal rows have no "current" segment; paint the completed strip by state. */
+.task-row--failed .phase-seg.is-done,
+.task-row--invalid .phase-seg.is-done {
+  background: var(--red);
+}
+
+.task-row--skipped .phase-seg.is-done,
+.task-row--cancelled .phase-seg.is-done {
+  background: var(--surface-3);
+}
+
 .task-row--done .phase-seg {
   background: #b7dcc4;
 }

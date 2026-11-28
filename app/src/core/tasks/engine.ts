@@ -701,10 +701,16 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       runConclusion: run.conclusion,
       lastCheckedAt: clock.now(),
       ...(run.status === 'completed'
-        ? { state: 'finished', phase: 'running' }
+        ? { state: 'finished', phase: isUplink(task.kind) ? 'apply' : 'download' }
         : { state: 'in_flight', phase: 'running' }),
       progress: {
-        note: noteForRunStatus(run) ?? (run.status === 'completed' ? 'run 已结束' : task.progress.note)
+        note:
+          noteForRunStatus(run) ??
+          (run.status === 'completed'
+            ? run.conclusion === 'success'
+              ? 'run 已结束，等待结果包'
+              : 'run 失败，等待失败结果包'
+            : task.progress.note)
       }
     })
 
@@ -895,7 +901,10 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
     }
 
     // Downlink failures still produce a small result package (OPERATIONS.md §6).
-    const downloaded = await tryDownloadResult(task, FAILURE_RESULT_WAIT_MS)
+    // Self-check has no payload to salvage: don't keep it "进行中" for two
+    // minutes when the relay died before writing anything.
+    const failureWaitMs = task.kind === 'doctor' ? 5_000 : FAILURE_RESULT_WAIT_MS
+    const downloaded = await tryDownloadResult(task, failureWaitMs)
     if (downloaded?.status) {
       await settle(task.id, {
         state: 'failed',
