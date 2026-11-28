@@ -381,6 +381,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     })
   }
 
+  let tokenRefreshInFlight: Promise<string> | null = null
+
   async function getAccessToken(): Promise<string> {
     const tokens = await readOdTokens()
     if (!tokens) {
@@ -393,17 +395,33 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     if (!tokens.refreshToken) {
       throw new YichuanError('auth', 'OneDrive 授权已过期，请重新授权。', { action: 'reauthorize' })
     }
-    const refreshed = await oauthClient().refresh(tokens.refreshToken)
-    const merged: ODTokens = {
-      ...refreshed,
-      refreshToken: refreshed.refreshToken ?? tokens.refreshToken,
-      scope: refreshed.scope ?? tokens.scope
+    // C4: MS public-client refresh tokens rotate and may be replay-detected.
+    // Concurrent tasks must share one refresh, not stampede the endpoint.
+    if (tokenRefreshInFlight) return tokenRefreshInFlight
+    const pending = (async (): Promise<string> => {
+      const current = await readOdTokens()
+      if (!current?.refreshToken) {
+        throw new YichuanError('auth', 'OneDrive 授权已过期，请重新授权。', { action: 'reauthorize' })
+      }
+      if (current.expiresAt > clock.now() + TOKEN_REFRESH_SKEW_MS) return current.accessToken
+      const refreshed = await oauthClient().refresh(current.refreshToken)
+      const merged: ODTokens = {
+        ...refreshed,
+        refreshToken: refreshed.refreshToken ?? current.refreshToken,
+        scope: refreshed.scope ?? current.scope
+      }
+      await writeOdTokens(merged)
+      await configStore
+        .update({ onedrive: { scope: merged.scope ?? undefined } })
+        .catch(() => undefined)
+      return merged.accessToken
+    })()
+    tokenRefreshInFlight = pending
+    try {
+      return await pending
+    } finally {
+      if (tokenRefreshInFlight === pending) tokenRefreshInFlight = null
     }
-    await writeOdTokens(merged)
-    await configStore
-      .update({ onedrive: { scope: merged.scope ?? undefined } })
-      .catch(() => undefined)
-    return merged.accessToken
   }
 
   async function graphClient(): Promise<GraphClient> {
@@ -837,8 +855,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         void configStore.save(configStore.get()).catch(() => undefined)
       },
       probes,
-      selfcheckSink: async (result: SelfCheckResult) => {
-        const account = activeAccount()
+      selfcheckSink: async (result: SelfCheckResult, accountId?: string) => {
+        const account = accountId ? accountById(accountId) : activeAccount()
         if (account) await updateAccount(account.id, { relay: { ...account.relay, lastSelfCheck: result } })
       },
       appVersion: deps.appVersion
@@ -1777,7 +1795,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   const remoteBranchCache = new Map<string, { at: number; branches: RemoteBranchView[] }>()
 
   async function fetchRemoteBranchesFromApi(owner: string, repo: string): Promise<RemoteBranchView[]> {
-    const pat = await requirePat('github.read', '读取远端分支列表')
+    const pat = await requirePatFor(
+      accountForOwner(owner)?.id,
+      'github.read',
+      '读取远端分支列表'
+    )
     const client = githubAnonymous(pat)
     const repoInfo = await client.getRepo(owner, repo).catch(() => null)
     const refs = await client.listRefs(owner, repo)
@@ -1799,7 +1821,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     repo: string,
     branches: RemoteBranchView[]
   ): Promise<void> {
-    const account = activeAccount()
+    const account = accountForOwner(owner) ?? activeAccount()
     const cache = account ? readRepoCache(account.id) : null
     if (!account || !cache) return
     const wanted = `${owner}/${repo}`.toLowerCase()
@@ -1823,7 +1845,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       // D76: a short memory cache keeps dialogs from hammering the API.
       const hit = remoteBranchCache.get(cacheKey)
       if (hit && now - hit.at < 30_000) return hit.branches
-      const cacheAccount = activeAccount()
+      const cacheAccount = accountForOwner(owner) ?? activeAccount()
       const cachedRepo = cacheAccount
         ? readRepoCache(cacheAccount.id)?.repos.find(
             (entry) => `${entry.owner}/${entry.name}`.toLowerCase() === cacheKey
@@ -2701,7 +2723,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (!ref) {
         // Empty ref = remote default branch. Resolve it explicitly so the
         // dropdown's `默认分支` option works even before the branch list loads.
-        const readPat = await requirePatFor(request.accountId, 'github.read', '读取默认分支')
+        const readPat = await requirePatFor(
+          request.accountId ?? accountForOwner(request.owner)?.id,
+          'github.read',
+          '读取默认分支'
+        )
         const repoInfo = await githubAnonymous(readPat).getRepo(request.owner, request.repo)
         if (!repoInfo.defaultBranch) {
           throw new YichuanError('target_not_found', '远端仓库没有默认分支。', {
@@ -2710,52 +2736,79 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         }
         ref = `refs/heads/${repoInfo.defaultBranch}`
       }
+      const taskAccountId = request.accountId ?? accountForOwner(request.owner)?.id ?? activeAccount()?.id
       const task = await requireEngine().enqueue({
         kind: 'export',
         target: { url, ref },
         destination,
         label: `${request.owner}/${request.repo}`,
-        ...(request.accountId ?? activeAccount()?.id
-          ? { accountId: request.accountId ?? activeAccount()?.id }
-          : {}),
+        ...(taskAccountId ? { accountId: taskAccountId } : {}),
         ...(request.batchId ? { batchId: request.batchId, batchLabel: request.batchLabel ?? '批量下载' } : {})
       })
-      const settled = await requireEngine().waitFor(task.id, 10 * 60_000)
+      const finalizePulledDirectory = async (): Promise<ObjectRecord> => {
+        const existing = index.findByPath(destination)
+        if (existing) return existing
+        const now = clock.now()
+        // D18/D78: a files-only pull is a publish directory and owns its target
+        // in `.yic/publish`, not only in the APP index.
+        await writePublishFile(destination, {
+          remote: url,
+          branch: ref.replace(/^refs\/heads\//u, '')
+        })
+        const record: ObjectRecord = {
+          id: newObjectId(now),
+          kind: 'dir',
+          name: path.basename(destination) || request.repo,
+          path: destination,
+          remote: null,
+          remoteCount: 0,
+          remotes: [],
+          target: { owner: request.owner, repo: request.repo, url, ref },
+          bases: {},
+          currentBranch: null,
+          addedAt: now,
+          lastActivityAt: now,
+          lastProbe: null,
+          credentialMode: 'account',
+          remoteKey: null
+        }
+        const added = await index.add(record)
+        emit({ type: 'object-updated', object: added })
+        emit({ type: 'snapshot-changed', reason: 'files-pulled' })
+        return added
+      }
+
+      const engineRef = requireEngine()
+      const settled = await engineRef.waitFor(task.id, 10 * 60_000)
       if (settled.state !== 'done') {
+        if (settled.state === 'failed' || settled.state === 'invalid' || settled.state === 'cancelled') {
+          throw new YichuanError(
+            settled.error?.class ?? 'internal',
+            settled.error?.message ?? '拉取文件失败。',
+            { action: settled.error?.action ?? 'retry', detail: settled.error?.detail }
+          )
+        }
+        // B4: the task outlived the HTTP wait but is still healthy. Let it
+        // finish in the background and register the directory itself, instead
+        // of leaving an unregistered half-copy.
+        void engineRef
+          .waitFor(task.id, 7 * 60 * 60_000)
+          .then(async (final) => {
+            if (final.state === 'done') await finalizePulledDirectory()
+          })
+          .catch((error: unknown) => {
+            logger.warn('service', '后台补登记下载目录失败', {
+              taskId: task.id,
+              error: describeErrorForLog(error)
+            })
+          })
         throw new YichuanError(
-          settled.error?.class ?? 'internal',
-          settled.error?.message ?? '拉取文件失败。',
-          { action: settled.error?.action ?? 'retry', detail: settled.error?.detail }
+          'timeout',
+          '下载任务仍在后台执行，完成后会出现在本地库；请到任务中心查看，不要重复提交。',
+          { action: 'none', detail: `task ${task.id} still running` }
         )
       }
-      const now = clock.now()
-      // D18/D78: a files-only pull is a publish directory and owns its target
-      // in `.yic/publish`, not only in the APP index.
-      await writePublishFile(destination, {
-        remote: url,
-        branch: ref.replace(/^refs\/heads\//u, '')
-      })
-      const record: ObjectRecord = {
-        id: newObjectId(now),
-        kind: 'dir',
-        name: path.basename(destination) || request.repo,
-        path: destination,
-        remote: null,
-        remoteCount: 0,
-        remotes: [],
-        target: { owner: request.owner, repo: request.repo, url, ref },
-        bases: {},
-        currentBranch: null,
-        addedAt: now,
-        lastActivityAt: now,
-        lastProbe: null,
-        credentialMode: 'account',
-        remoteKey: null
-      }
-      const added = await index.add(record)
-      emit({ type: 'object-updated', object: added })
-      emit({ type: 'snapshot-changed', reason: 'files-pulled' })
-      return added
+      return finalizePulledDirectory()
     },
     async cloneRemote(request: CloneRequest) {
       if (!request.destination || request.destination.trim().length === 0) {
@@ -2770,18 +2823,21 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       }
       let refs: string[] = []
       if (request.allBranches === true) {
-        const readPat = await requirePat('github.read', '读取远端分支列表')
+        const readPat = await requirePatFor(
+          request.accountId ?? accountForOwner(parsed.owner)?.id,
+          'github.read',
+          '读取远端分支列表'
+        )
         const list = await githubAnonymous(readPat).listRefs(parsed.owner, parsed.repo)
         refs = list.filter((ref) => ref.type === 'branch').map((ref) => ref.ref)
       }
+      const taskAccountId = request.accountId ?? accountForOwner(parsed.owner)?.id ?? activeAccount()?.id
       const task = await requireEngine().enqueue({
         kind: 'fetch',
         target: { url: parsed.url, ref: request.ref ?? '' },
         destination: request.destination,
         label: `${parsed.owner}/${parsed.repo}`,
-        ...(request.accountId ?? activeAccount()?.id
-          ? { accountId: request.accountId ?? activeAccount()?.id }
-          : {}),
+        ...(taskAccountId ? { accountId: taskAccountId } : {}),
         ...(request.batchId ? { batchId: request.batchId, batchLabel: request.batchLabel ?? '批量克隆' } : {}),
         ...(refs.length > 1 ? { refs } : {})
       })
@@ -3170,6 +3226,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const accountId = activeAccount()?.id
       for (const repo of repos) {
         const key = `${repo.owner}/${repo.name}`
+        const repoAccountId = accountForOwner(repo.owner)?.id ?? accountId
         const destination = path.join(root, repo.name)
         const ref = fullRef(repo.defaultBranch ?? 'main') ?? 'refs/heads/main'
         const url = canonicalGitUrl(repo.owner, repo.name)
@@ -3182,7 +3239,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             objectName: repo.name,
             reason,
             target: { owner: repo.owner, repo: repo.name, url, ref },
-            accountId
+            accountId: repoAccountId
           })
           items.push(batchSkipped(key, repo.name, reason))
           continue
@@ -3192,7 +3249,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             url,
             destination,
             ref,
-            ...(accountId ? { accountId } : {}),
+            ...(repoAccountId ? { accountId: repoAccountId } : {}),
             batchId,
             batchLabel
           })
@@ -3206,7 +3263,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             objectName: repo.name,
             reason,
             target: { owner: repo.owner, repo: repo.name, url, ref },
-            accountId
+            accountId: repoAccountId
           })
           items.push(batchSkipped(key, repo.name, reason))
         }
@@ -3225,7 +3282,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const root = path.resolve(destinationRoot)
       await fs.mkdir(root, { recursive: true })
       const items: BatchItemResult[] = []
-      const jobs: Array<{ index: number; key: string; repo: BatchRepoTarget; destination: string; ref: string }> = []
+      const jobs: Array<{ index: number; key: string; repo: BatchRepoTarget; destination: string; ref: string; accountId?: string }> = []
       const plannedNames = new Set<string>()
       const accountId = activeAccount()?.id
       const requestedBranch = branch?.trim() ?? ''
@@ -3233,6 +3290,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const invalidBranch = requestedBranch.length > 0 && requestedRef === null
       for (const [index, repo] of repos.entries()) {
         const key = `${repo.owner}/${repo.name}`
+        const repoAccountId = accountForOwner(repo.owner)?.id ?? accountId
         const destination = path.join(root, repo.name)
         const url = canonicalGitUrl(repo.owner, repo.name)
         const fallbackRef = fullRef(repo.defaultBranch ?? 'main') ?? 'refs/heads/main'
@@ -3246,7 +3304,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             objectName: repo.name,
             reason,
             target: { owner: repo.owner, repo: repo.name, url, ref: fallbackRef },
-            accountId
+            accountId: repoAccountId
           })
           items[index] = batchSkipped(key, repo.name, reason)
           continue
@@ -3260,7 +3318,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             objectName: repo.name,
             reason,
             target: { owner: repo.owner, repo: repo.name, url, ref },
-            accountId
+            accountId: repoAccountId
           })
           items[index] = batchSkipped(key, repo.name, reason)
           continue
@@ -3274,13 +3332,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
             objectName: repo.name,
             reason,
             target: { owner: repo.owner, repo: repo.name, url, ref },
-            accountId
+            accountId: repoAccountId
           })
           items[index] = batchSkipped(key, repo.name, reason)
           continue
         }
         plannedNames.add(repo.name)
-        jobs.push({ index, key, repo, destination, ref })
+        jobs.push({ index, key, repo, destination, ref, ...(repoAccountId ? { accountId: repoAccountId } : {}) })
       }
 
       // D83: download jobs for different repos may run concurrently. Each
@@ -3294,7 +3352,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
               repo: job.repo.name,
               ref: job.ref,
               destination: job.destination,
-              ...(accountId ? { accountId } : {}),
+              ...(job.accountId ? { accountId: job.accountId } : {}),
               batchId,
               batchLabel
             })
@@ -3329,9 +3387,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
     // --- remote management -------------------------------------------------
     async deleteRemoteRepo(owner: string, repo: string) {
-      const pat = await requirePat('repo.delete', '删除仓库所需 PAT')
+      const account = accountForOwner(owner) ?? activeAccount()
+      const pat = await requirePatFor(account?.id, 'repo.delete', '删除仓库所需 PAT')
       await githubAnonymous(pat).deleteRepo(owner, repo)
-      const account = activeAccount()
       const cache = account ? readRepoCache(account.id) : null
       if (account && cache) {
         const repos = cache.repos.filter(
@@ -3349,7 +3407,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const remote = object.remote ?? object.target
       if (!remote) throw new YichuanError('invalid_request', '该对象尚未关联远端仓库。', { action: 'check_target' })
       const full = fullRef(ref) ?? ref
-      const pat = await requirePat('branch.delete', '删除分支所需 PAT')
+      const pat = await requirePatFor(
+        accountForObject(object)?.id,
+        'branch.delete',
+        '删除分支所需 PAT'
+      )
       await githubAnonymous(pat).deleteRef(remote.owner, remote.repo, full)
       const bases = { ...object.bases }
       delete bases[full]

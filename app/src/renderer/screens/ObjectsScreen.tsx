@@ -16,6 +16,7 @@ import { CloneDialog } from '../components/CloneDialog'
 import type { CloneFormResult } from '../components/CloneForm'
 import { ObjectIcon } from '../components/ObjectIcon'
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
+import { Dialog } from '../components/Dialog'
 import { PublishDialog } from '../components/PublishDialog'
 import { useMultiSelect } from '../useMultiSelect'
 
@@ -54,6 +55,7 @@ export function ObjectsScreen() {
   const [menu, setMenu] = useState<{ x: number; y: number; object: ObjectView } | null>(null)
   const [multiMenu, setMultiMenu] = useState<{ x: number; y: number } | null>(null)
   const [publishTarget, setPublishTarget] = useState<ObjectView | null>(null)
+  const [removeTarget, setRemoveTarget] = useState<ObjectView | null>(null)
   const [labels, setLabels] = useState<{ fileManagerLabel: string; terminalLabel: string } | null>(null)
 
   useEffect(() => {
@@ -128,6 +130,11 @@ export function ObjectsScreen() {
         onSelect: () => setPublishTarget(object)
       })
     }
+    items.push({
+      icon: '🗑',
+      label: '移除…',
+      onSelect: () => setRemoveTarget(object)
+    })
     return items
   }
 
@@ -436,6 +443,41 @@ export function ObjectsScreen() {
       ) : null}
       {publishTarget ? (
         <PublishDialog object={publishTarget} onClose={() => setPublishTarget(null)} />
+      ) : null}
+      {removeTarget ? (
+        <Dialog
+          title={`移除「${removeTarget.name}」`}
+          subtitle="只从本地库索引移除，不动磁盘目录，不动远端，也不删 .yic。"
+          onClose={() => setRemoveTarget(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setRemoveTarget(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  const target = removeTarget
+                  void app.run('移除对象', async () => {
+                    await api.removeObject(target.id)
+                    return true
+                  }).then((done) => {
+                    if (!done) return
+                    setRemoveTarget(null)
+                    if (view.kind === 'object' && view.id === target.id) app.setView({ kind: 'objects' })
+                    app.toast(`已从本地库移除「${target.name}」，磁盘目录未改动。`)
+                    void app.reload()
+                  })
+                }}
+              >
+                确认移除
+              </button>
+            </>
+          }
+        >
+          <p className="muted">之后可以重新添加。已经创建的远端分支与仓库不受影响。</p>
+        </Dialog>
       ) : null}
       {cloneOpen ? <CloneDialog onClose={() => setCloneOpen(false)} onDone={onCloned} /> : null}
     </section>

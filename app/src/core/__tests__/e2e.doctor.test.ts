@@ -121,3 +121,49 @@ test('e2e selfcheck: runs in the background per account and never blocks account
     await h.cleanup()
   }
 })
+
+test('e2e selfcheck: result is written to the task account, not the active account', { timeout: 120_000 }, async () => {
+  const h = await createE2eHarness()
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const before = await h.service.snapshot()
+    const originalId = before.github.activeAccountId
+    assert.ok(originalId)
+
+    const job = await h.service.runSelfCheck()
+    assert.equal(job.accountId, originalId)
+
+    let inFlight = false
+    for (let i = 0; i < 100 && !inFlight; i += 1) {
+      const tasks = await h.service.listTasks({ state: 'all' })
+      inFlight = tasks.some(
+        (task) => task.kind === 'doctor' && task.accountId === originalId && task.state !== 'done' && task.state !== 'failed'
+      )
+      if (!inFlight) await sleep(50)
+    }
+    assert.ok(inFlight, 'doctor task should be in flight')
+
+    // Switch to a *different* account before the run finishes. The sink must
+    // still persist the result under the doctor task's account.
+    const views = await h.service.addAccount('other-active')
+    const other = views.find((account) => account.id !== originalId)
+    assert.ok(other)
+    assert.equal((await h.service.snapshot()).github.activeAccountId, other.id)
+
+    let checkJob = (await h.service.snapshot()).relaySelfChecks.find((entry) => entry.accountId === originalId)
+    for (let i = 0; i < 300 && checkJob?.state === 'running'; i += 1) {
+      await sleep(100)
+      checkJob = (await h.service.snapshot()).relaySelfChecks.find((entry) => entry.accountId === originalId)
+    }
+    assert.equal(checkJob?.state, 'done', `selfcheck job: ${JSON.stringify(checkJob)}`)
+    assert.equal(checkJob?.result?.ok, true)
+
+    const config = await h.configStore.load()
+    const original = config.github.accounts.find((account) => account.id === originalId)
+    const activeOther = config.github.accounts.find((account) => account.id === other.id)
+    assert.equal(original?.relay.lastSelfCheck?.ok, true, 'result was not written to the task account')
+    assert.equal(activeOther?.relay.lastSelfCheck, null, 'result leaked onto the active account')
+  } finally {
+    await h.cleanup()
+  }
+})

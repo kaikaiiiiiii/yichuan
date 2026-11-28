@@ -6,7 +6,7 @@
  * tasks, and ineligible ones become `skipped` task records with a reason.
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { BatchOperationResult } from '../../core/api'
 import type { ObjectView } from '../../core/types'
 import { api } from '../api'
@@ -28,6 +28,12 @@ export function BatchLocalDrawer({ objects }: { objects: ObjectView[] }) {
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '')
   const [branch, setBranch] = useState('main')
   const ids = objects.map((object) => object.id)
+
+  useEffect(() => {
+    setAccountId((current) =>
+      accounts.some((account) => account.id === current) ? current : accounts[0]?.id ?? ''
+    )
+  }, [accounts])
 
   const run = (label: string, operation: () => Promise<BatchOperationResult>): void => {
     void app.run(label, async () => {

@@ -60,6 +60,8 @@ export interface E2eHarnessOptions {
   appWorkspaceRoot?: string
   /** PAT written for every permission item; defaults to `test-pat`. */
   pat?: string
+  /** Simulate GitHub returning 204/no run id for workflow_dispatch. */
+  dispatchWithoutRunDetails?: boolean
 }
 
 /** A local git repo with a bare "remote" registered in the fake GitHub. */
@@ -176,6 +178,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
   const fakeGraph = await createFakeGraphServer()
   let relayExecutor!: LocalRelayExecutor
   const fakeGithub = await createFakeGithubServer({
+    dispatchWithoutRunDetails: options.dispatchWithoutRunDetails === true,
     onDispatch: (ctx) => {
       if (!ctx.manifestJson) {
         fakeGithub.state.dispatchErrors.push('dispatch without inputs.task')

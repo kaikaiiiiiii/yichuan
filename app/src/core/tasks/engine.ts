@@ -124,6 +124,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   const runningObjects = new Map<string, string>()
   const remoteRecheck = new Map<string, number>()
   const remoteReadRetries = new Map<string, number>()
+  const runQueryFailures = new Map<string, number>()
   let disposed = false
   let timer: NodeJS.Timeout | null = null
   let activeTasks = 0
@@ -633,7 +634,8 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       claimedRunIds: claimedRunIds(task.id),
       dispatchedAt: task.dispatchedAt,
       now: clock.now(),
-      graceMs: Math.max(0, config().advanced.runLookupGraceMs)
+      graceMs: Math.max(0, config().advanced.runLookupGraceMs),
+      txn: task.id
     })
 
     if (match.run) {
@@ -649,8 +651,31 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
   }
 
   async function pollRun(task: TaskRecord): Promise<void> {
-    const context = await runQueryContext(task)
-    const { run, expired } = await bindRun(task, context)
+    let bound: { run: WorkflowRun | null; expired: boolean }
+    try {
+      const context = await runQueryContext(task)
+      bound = await bindRun(task, context)
+      runQueryFailures.delete(task.id)
+    } catch (error) {
+      // A transient GitHub failure must not kill a run that is still healthy.
+      const attempt = (runQueryFailures.get(task.id) ?? 0) + 1
+      runQueryFailures.set(task.id, attempt)
+      if (attempt < 5) {
+        logger.warn('engine', '查询 run 失败，稍后重试', {
+          taskId: task.id,
+          attempt,
+          error: describeErrorForLog(error)
+        })
+        await patch(task.id, {
+          lastCheckedAt: clock.now(),
+          progress: { note: `查询 run 失败，稍后重试（${attempt}/5）` }
+        })
+        return
+      }
+      runQueryFailures.delete(task.id)
+      throw error
+    }
+    const { run, expired } = bound
 
     if (!run) {
       if (!expired) {
@@ -698,11 +723,37 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
         return
       }
       const reading = await readRemoteSha(kindContext(task.accountId), target)
-      if (reading.ok && task.targetSha && reading.sha === task.targetSha) {
+      if (!reading.ok) {
+        // A transient network failure at the grace deadline is not proof of
+        // failure; retry the remote read like the run-success path does.
+        const attempt = (remoteReadRetries.get(task.id) ?? 0) + 1
+        remoteReadRetries.set(task.id, attempt)
+        if (attempt <= 5) {
+          await patch(task.id, {
+            lastCheckedAt: clock.now(),
+            progress: { note: '正在确认远端 ref…' }
+          })
+          return
+        }
+        await settleFailure(task.id, reading.error ?? new YichuanError('network', '无法读取远端状态。'))
+        return
+      }
+      if (task.targetSha && reading.sha === task.targetSha) {
         await settle(task.id, {
           state: 'done',
           note: '已派发但未查到 run；远端已达到目标提交。',
           bases: { [target.ref]: task.targetSha }
+        })
+        return
+      }
+      // Snapshots build their commit on the runner, so targetSha is null.
+      // A successful snapshot that leaves the ref at base is the idempotent
+      // "same tree" case and must not be reported as invalid.
+      if (task.kind === 'snapshot' && task.base !== null && reading.sha !== null && reading.sha === task.base) {
+        await settle(task.id, {
+          state: 'done',
+          note: '已派发但未查到 run；远端内容未变化，仍停在基点。',
+          bases: { [target.ref]: task.base }
         })
         return
       }
@@ -1050,6 +1101,7 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
 
     remoteRecheck.delete(taskId)
     remoteReadRetries.delete(taskId)
+    runQueryFailures.delete(taskId)
 
     try {
       await store.trim(deps.taskHistoryLimit?.() ?? TASK_HISTORY_LIMIT)
@@ -1140,6 +1192,16 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       try {
         const fresh = store.get(task.id)
         if (!fresh || isTerminalState(fresh.state)) return
+        // A7: the drive-loop deadline is lost across a restart. Re-apply it to
+        // dispatched/in-flight tasks so a queued Actions run cannot keep the
+        // object "同步中" forever.
+        if (fresh.dispatchedAt !== null && clock.now() - fresh.dispatchedAt > MAX_TASK_DURATION_MS) {
+          await settleFailure(
+            fresh.id,
+            new YichuanError('timeout', '任务执行时间超过上限，请重试。', { action: 'retry' })
+          )
+          return
+        }
         await pollRun(fresh)
       } catch (error) {
         logger.warn('engine', '对账查询失败', { taskId: task.id, error: describeErrorForLog(error) })
@@ -1367,6 +1429,10 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       ...(options.force !== undefined ? { force: options.force } : {}),
       ...(options.refs ? { refs: options.refs } : {}),
       ...(options.destination ? { destination: options.destination } : {}),
+      ...(options.url ? { url: options.url } : {}),
+      ...(options.mergeInto ? { mergeInto: options.mergeInto } : {}),
+      ...(options.localRef ? { localRef: options.localRef } : {}),
+      transport: task.transport === 'git' ? 'git' : 'relay',
       ...(task.objectName ? { label: task.objectName } : {}),
       ...(retryAccountId ? { accountId: retryAccountId } : {}),
       ...(task.batchId ? { batchId: task.batchId } : {}),

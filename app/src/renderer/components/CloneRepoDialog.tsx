@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ObjectRecord, TaskRecord } from '../../core/types'
 import type { RemoteBranchView } from '../../core/api'
 import { api } from '../api'
-import { targetFromPickedDirectory } from '../cloneTarget'
+import { joinLocalPath, targetFromPickedDirectory } from '../cloneTarget'
 import { useApp } from '../state'
 import { Dialog } from './Dialog'
 
@@ -35,17 +35,11 @@ const OVERSCAN = 4
 /** D76: fixed retry budget, no user intervention. */
 const MAX_ATTEMPTS = 3
 
-function joinPath(root: string | null, name: string): string {
-  if (!root) return name
-  const trimmed = root.replace(/[\\/]+$/u, '')
-  return `${trimmed}\\${name}`
-}
-
 export function CloneRepoDialog({ owner, repo, onClose, onCloned }: CloneRepoDialogProps) {
   const app = useApp()
   const fullName = `${owner}/${repo}`
   const [mode, setMode] = useState<Mode>('branches')
-  const [destination, setDestination] = useState(joinPath(app.snapshot.workspace.root, repo))
+  const [destination, setDestination] = useState(joinLocalPath(app.snapshot.workspace.root ?? '', repo))
   const [formError, setFormError] = useState<string | null>(null)
 
   const [listState, setListState] = useState<ListState>('loading')

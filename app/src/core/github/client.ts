@@ -473,7 +473,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(
           dispatchOptions.workflowFile
         )}/dispatches`,
-        { method: 'POST', body: { ref, inputs: dispatchOptions.inputs }, context: 'run' }
+        { method: 'POST', body: { ref, inputs: dispatchOptions.inputs, return_run_details: true }, context: 'run' }
       )
       const record = asRecord(body)
       const runId = asNumber(record?.workflow_run_id)

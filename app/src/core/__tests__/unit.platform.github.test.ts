@@ -542,7 +542,11 @@ test('github client: refs list/get/delete and dispatch with run id', async (t) =
   })
   assert.equal(dispatch.runId, 42)
   assert.equal(dispatch.runUrl, 'https://github.com/o/r/actions/runs/42')
-  assert.deepEqual(fake.state.dispatches[0]?.body, { ref: 'refs/heads/main', inputs: { task: '{}' } })
+  assert.deepEqual(fake.state.dispatches[0]?.body, {
+    ref: 'refs/heads/main',
+    inputs: { task: '{}' },
+    return_run_details: true
+  })
 
   const empty = await client.dispatchWorkflow('o', 'r', { workflowFile: 'empty.yml', inputs: {} })
   assert.equal(empty.runId, null)

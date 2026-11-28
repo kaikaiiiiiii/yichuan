@@ -306,7 +306,9 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
             if (!retryable) throw mapHttpError(response.status, text)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           } catch (err) {
-            if (isYichuanError(err)) throw err
+            // Transport-level failures (fetch/abort) carry a cause and are
+            // retryable; HTTP errors mapped above are not.
+            if (isYichuanError(err) && err.cause === undefined) throw err
             lastDetail = err instanceof Error ? err.message : String(err)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           }
@@ -376,7 +378,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
             if (!retryable) throw mapHttpError(response.status, text)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           } catch (err) {
-            if (isYichuanError(err)) throw err
+            if (isYichuanError(err) && err.cause === undefined) throw err
             lastDetail = err instanceof Error ? err.message : String(err)
             if (attempt < RETRY_ATTEMPTS - 1) await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt)
           }

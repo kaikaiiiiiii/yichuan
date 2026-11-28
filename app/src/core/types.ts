@@ -265,6 +265,16 @@ export interface TaskOptions {
   createdAt?: string
   /** Extra branches for multi-ref orchestration. */
   refs?: string[]
+  /** F15/F21: absolute destination directory for fetch/clone/export. */
+  destination?: string
+  /** F15: true when the engine created the clone placeholder directory. */
+  createdPlaceholder?: boolean
+  /** D68: absolute https URL for a download task. */
+  url?: string
+  /** D70: local branch a fetched remote branch should be merged into. */
+  mergeInto?: string
+  /** D70: local ref to package for a differently-named mapping. */
+  localRef?: string
 }
 
 export interface TaskProgress {

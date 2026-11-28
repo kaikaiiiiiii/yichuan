@@ -145,6 +145,8 @@ export interface FakeGithubOptions {
    * then `setRun(runId, { status: 'completed', … })`.
    */
   onDispatch?: (ctx: FakeDispatchContext) => void | Promise<void>
+  /** Simulate the pre-2026 GitHub behaviour: 204 with no workflow_run_id. */
+  dispatchWithoutRunDetails?: boolean
 }
 
 export interface FakeGithubServer {
@@ -1044,6 +1046,13 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
             state.nextRunId += 1
             const ref = typeof parsed.ref === 'string' ? parsed.ref : `refs/heads/${repo.defaultBranch}`
             const dispatchFile = rest[2] as string
+            let txn: string | null = null
+            try {
+              const parsedTask = inputs.task ? (JSON.parse(inputs.task) as { txn?: unknown }) : null
+              txn = typeof parsedTask?.txn === 'string' ? parsedTask.txn : null
+            } catch {
+              txn = null
+            }
             const run: FakeRun = {
               id: runId,
               owner,
@@ -1056,7 +1065,7 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
               runStartedAt: null,
               event: 'workflow_dispatch',
               name: dispatchFile,
-              displayTitle: `run ${runId}`,
+              displayTitle: txn ? `yic ${txn}` : `run ${runId}`,
               headBranch: ref.replace(/^refs\/heads\//, ''),
               htmlUrl: `https://github.com/${owner}/${repoName}/actions/runs/${runId}`,
               manifestJson: inputs.task ?? null,
@@ -1084,12 +1093,17 @@ export async function createFakeGithubServer(options: FakeGithubOptions = {}): P
               at: Date.now()
             }
             state.registrations.push(registration)
-            sendJson(res, 201, {
-              workflow_run_id: runId,
-              run_url: `${baseUrl}/repos/${owner}/${repoName}/actions/runs/${runId}`,
-              id: runId,
-              url: `${baseUrl}/repos/${owner}/${repoName}/actions/runs/${runId}`
-            })
+            if (options.dispatchWithoutRunDetails === true) {
+              res.writeHead(204)
+              res.end()
+            } else {
+              sendJson(res, 201, {
+                workflow_run_id: runId,
+                run_url: `${baseUrl}/repos/${owner}/${repoName}/actions/runs/${runId}`,
+                id: runId,
+                url: `${baseUrl}/repos/${owner}/${repoName}/actions/runs/${runId}`
+              })
+            }
             res.on('finish', () => {
               if (!options.onDispatch) return
               const ctx: FakeDispatchContext = {

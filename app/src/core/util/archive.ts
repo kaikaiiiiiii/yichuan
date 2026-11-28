@@ -8,6 +8,7 @@
  */
 
 import * as path from 'node:path'
+import { promises as fs } from 'node:fs'
 import { YichuanError } from '../errors'
 import type { ArchiveTool, CommandResult, CommandRunner } from '../ports'
 import { ensureDir } from './json'
@@ -26,6 +27,12 @@ export function createArchiveTool(runner: CommandRunner): ArchiveTool {
   return {
     async pack(dir: string, outFile: string, entries?: string[]): Promise<void> {
       await ensureDir(path.dirname(outFile))
+      // An explicitly empty entry list means "publish an empty tree", not
+      // "archive the whole directory" (which would leak .git / .yic).
+      if (entries !== undefined && entries.length === 0) {
+        await fs.writeFile(outFile, Buffer.alloc(1024))
+        return
+      }
       const members = entries && entries.length > 0 ? entries : ['.']
       await tar(['-cf', outFile, '-C', dir, ...members], '打包')
     },

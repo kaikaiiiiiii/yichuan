@@ -89,8 +89,8 @@ export interface TaskEngineDeps {
   onTaskSettled?(task: TaskRecord): void | Promise<void>
   /** F23 probe service used for the D46 "task completion = one refresh". */
   probes?: ProbeService
-  /** F29 self-check result sink (doctor task). */
-  selfcheckSink?(result: SelfCheckResult): void | Promise<void>
+  /** F29 self-check result sink (doctor task); accountId = task owner. */
+  selfcheckSink?(result: SelfCheckResult, accountId?: string): void | Promise<void>
   /** D59: current completed-task retention (defaults to the store constant). */
   taskHistoryLimit?(): number
   /** D93: prefer the account owning the task target when retrying. */

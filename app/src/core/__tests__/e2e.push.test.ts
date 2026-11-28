@@ -220,3 +220,59 @@ test('e2e push: sync uses the account owning the target, not the active account'
     await h.cleanup()
   }
 })
+
+test('e2e push: dispatch 204 without run id falls back to run matching', { timeout: 120_000 }, async () => {
+  const h = await createE2eHarness({ dispatchWithoutRunDetails: true })
+  try {
+    const repo = await h.makeLocalRepo('dispatch-204')
+    const headSha = await h.makeCommit(repo, 'push after a 204 dispatch')
+    const object = await h.service.addRepo({ path: repo.dir })
+    const task = await h.service.createTask({ kind: 'push', objectId: object.id })
+    const final = await h.waitForTask(task.id)
+    assert.equal(final.state, 'done', `push failed: ${JSON.stringify(final.error)}`)
+    assert.ok(final.runId !== null && final.runId !== undefined, 'fallback never bound a run')
+    assert.ok(h.fakeGithub.state.runs.has(final.runId), 'bound run does not exist')
+    assert.equal(await bareRef(repo.bare, 'refs/heads/main'), headSha)
+  } finally {
+    await h.cleanup()
+  }
+})
+
+test('e2e retry: preserves url / localRef / mergeInto / transport', { timeout: 60_000 }, async () => {
+  const h = await createE2eHarness()
+  try {
+    const repo = await h.makeLocalRepo('retry-fields')
+    const object = await h.service.addRepo({ path: repo.dir })
+
+    const download = await h.service.createTask({
+      kind: 'download',
+      url: 'https://example.invalid/yichuan-retry.bin',
+      destination: path.join(h.root, 'retry-download.bin')
+    })
+    const retriedDownload = await h.service.retryTask(download.id)
+    assert.equal(retriedDownload.options.url, 'https://example.invalid/yichuan-retry.bin')
+
+    const push = await h.service.createTask({
+      kind: 'push',
+      objectId: object.id,
+      target: { url: repo.url, ref: 'refs/heads/master' },
+      localRef: 'refs/heads/main',
+      transport: 'git'
+    })
+    const retriedPush = await h.service.retryTask(push.id)
+    assert.equal(retriedPush.transport, 'git')
+    assert.equal(retriedPush.options.localRef, 'refs/heads/main')
+
+    const fetch = await h.service.createTask({
+      kind: 'fetch',
+      objectId: object.id,
+      target: { url: repo.url, ref: 'refs/heads/main' },
+      mergeInto: 'main',
+      transport: 'relay'
+    })
+    const retriedFetch = await h.service.retryTask(fetch.id)
+    assert.equal(retriedFetch.options.mergeInto, 'main')
+  } finally {
+    await h.cleanup()
+  }
+})

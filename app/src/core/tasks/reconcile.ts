@@ -152,6 +152,8 @@ export interface RunMatchInput {
   now: number
   graceMs?: number
   windowMs?: number
+  /** A3: run title correlation key (the task txn), when the relay provides it. */
+  txn?: string
 }
 
 export interface RunMatchResult {
@@ -173,7 +175,15 @@ export function selectRunForTask(input: RunMatchInput): RunMatchResult {
     .filter((run) => run.createdAt >= threshold)
     .sort((a, b) => a.createdAt - b.createdAt)
 
-  const run = candidates[0] ?? null
+  // New relay templates put the txn in the run title; prefer that exact
+  // correlation over the oldest-unclaimed heuristic. Old templates have no
+  // txn in the title, so we keep the fallback.
+  const titled = input.txn
+    ? candidates.filter(
+        (run) => typeof run.displayTitle === 'string' && run.displayTitle.includes(input.txn as string)
+      )
+    : []
+  const run = titled[0] ?? candidates[0] ?? null
   const expired = run === null && input.now - input.dispatchedAt > graceMs
   return { run, expired }
 }

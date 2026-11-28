@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **155 tests / 155 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **161 tests / 161 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **155/155**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **161/161**；`npm run test:relay` **63/63**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -269,7 +269,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 多账号同时自检 | A 自检中切到 B 再自检 | 两个 doctor 任务并发，各自更新自己的 `relay.lastSelfCheck` |
 | 任务账号绑定 | 查看任务中心 | 自检 doctor 任务带发起时的 `accountId`，不再是无账号任务 |
 | 结果展示 | 自检完成 | 当前账号显示通过/失败结果；失败显示原因 |
-| 自动化覆盖 | `e2e.doctor` 后台自检用例 | 立即返回、任务带账号、运行中可切账号、结果写到原账号（155/155） |
+| 自动化覆盖 | `e2e.doctor` 后台自检用例 | 立即返回、任务带账号、运行中可切账号、结果写到原账号（161/161） |
 
 ## 15. 设置页清理与任务保留（D92）
 
@@ -282,7 +282,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 非法保留数量 | 输入 0 或 10001 | 提示必须是 1–10000，不保存 |
 | 清空已完成 | 任务中心 → 清空已完成任务记录 | 弹二次确认；确认后只删除 done，进行中/失败/失效/已跳过/已取消保留 |
 | OneDrive 容量 | 授权后或首次打开设置 | 自动拉取并显示「已用 / 总量」；无需手动刷新 |
-| 自动化覆盖 | `unit.engine.store` retention 用例 | trim 自定义上限与 clearCompleted 只删 done（155/155） |
+| 自动化覆盖 | `unit.engine.store` retention 用例 | trim 自定义上限与 clearCompleted 只删 done（161/161） |
 
 ## 16. 多账号同步账号选择（D93）
 
@@ -291,7 +291,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 当前账号不拥有目标仓库 | 激活 k6i，同步 `kaikaiiiiiii/zcode-helper` | 任务自动绑定 owner 账号 `kaikaiiiiiii`，替身 push 成功，而不是用 k6i 的 PAT 失败 |
 | 探测远端 | 对象 owner 与当前账号不同 | 使用 owner 账号的 read/pull PAT 探测 |
 | 重试失败任务 | 旧任务绑错账号 | 重试时按目标 owner 重新绑定账号 |
-| 自动化覆盖 | `e2e.push.test.ts` 新用例 | 当前账号非 owner 时 sync 仍成功（155/155） |
+| 自动化覆盖 | `e2e.push.test.ts` 新用例 | 当前账号非 owner 时 sync 仍成功（161/161） |
 
 ## 17. 每库替身账号（D94）
 
@@ -301,7 +301,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 独立保存 | 切换到另一个账号 | `objects.accountId` 写入该 repo，不影响其他 repo |
 | 后续任务 | 切换后 push/fetch/sync | 任务使用所选账号的 PAT 与替身 |
 | 显式覆盖 | 账号与 owner 不同 | 优先使用显式选择，而不是 D93 的 owner 默认 |
-| 自动化覆盖 | `e2e.push.test.ts` 新增断言 | setObjectAccount 持久化，随后 createTask 绑定该账号（155/155） |
+| 自动化覆盖 | `e2e.push.test.ts` 新增断言 | setObjectAccount 持久化，随后 createTask 绑定该账号（161/161） |
 
 ## 18. `HEAD` 哨兵克隆修复（D95）
 
@@ -311,4 +311,20 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 失败提示 | 旧版本 | 替身拒绝裸 `HEAD`，APP 误报 internal / 提示导出日志 |
 | 任务记录 | 成功后查看任务 | `target.ref` 已是完整 ref，不再停留在 `HEAD` |
 | 实际验证 | 克隆 `wilkcraft/stikly` | 任务 done，`D:\Coding\stikly` 出现 `.git` 与 `commit 1.4.8` |
-| 自动化覆盖 | `unit.engine.remoteBranches.test.ts` | 无 ref clone 断言 done + target `refs/heads/main`（155/155） |
+| 自动化覆盖 | `unit.engine.remoteBranches.test.ts` | 无 ref clone 断言 done + target `refs/heads/main`（161/161） |
+
+## 19. 2026-11-28 审计修复回归（D96）
+
+| 问题 | 验证 |
+|---|---|
+| A1 移除入口 | 本地库卡片右键菜单出现「移除…」，确认框只移除索引 |
+| A2 改发布目标 | 已有目标的目录打开「修改发布设置」，URL/分支表单可见 |
+| A3 dispatch run id | 请求体带 `return_run_details`；fake 204 用例仍能时间窗绑定 run |
+| A4 retry 字段 | e2e retry 保留 url / localRef / mergeInto / transport |
+| A5 自检账号 | e2e：任务账号收结果，切换后的激活账号不被污染 |
+| A6 轮询容错 | 单测：连续 3 次 run 查询失败后仍 done |
+| A7 重启 deadline | runTick 对 dispatchedAt 超 7h 的任务结算 timeout |
+| B1 传输 radio | 交接对象时显示值跟随 `object.transport` |
+| B2/B3/B4 | owner PAT、批量分支默认空、下载超时后台补登记 |
+| C1/C2 | Graph 网络错误重试；空 entry 产生合法空 tar，不打包 `.git`/`.yic` |
+| C3/C4/C5/C6/C7 | 宽限远端重试、token single-flight、snapshot 基点短路、跨平台路径、批量账号同步 |

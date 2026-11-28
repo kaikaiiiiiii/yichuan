@@ -566,6 +566,10 @@ function TransportPanel({ object }: { object: ObjectView }) {
   const [accountId, setAccountId] = useState(defaultAccountId)
 
   useEffect(() => {
+    setMode(object.transport === 'git' ? 'git' : 'relay')
+  }, [object.id, object.transport])
+
+  useEffect(() => {
     setAccountId(defaultAccountId)
   }, [defaultAccountId])
 

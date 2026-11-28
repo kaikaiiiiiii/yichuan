@@ -78,7 +78,7 @@ export async function applyDoctor(ctx: KindContext, task: TaskRecord, result: Re
   }
 
   try {
-    await ctx.deps.selfcheckSink?.(selfCheck)
+    await ctx.deps.selfcheckSink?.(selfCheck, task.accountId)
   } catch (error) {
     ctx.logger.warn('engine', '自检结果写入回调失败', { error: error instanceof Error ? error.message : String(error) })
   }

@@ -26,7 +26,7 @@ export function BatchRemoteDrawer({ repos }: { repos: GithubRepo[] }) {
   const app = useApp()
   const defaultRoot = app.snapshot.workspace.root ?? ''
   const [destinationRoot, setDestinationRoot] = useState(defaultRoot)
-  const [downloadBranch, setDownloadBranch] = useState(repos[0]?.defaultBranch ?? 'main')
+  const [downloadBranch, setDownloadBranch] = useState('')
   const targets = repos.map((repo) => ({
     owner: repo.owner,
     name: repo.name,

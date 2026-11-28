@@ -382,3 +382,20 @@ test('git: bundleCreate / fetchBundle / fetchBundleIntoNewRepo / merge', async (
   })
   assert.equal(await git.lsRemote('not-a-url'), null)
 })
+
+test('archive: an explicitly empty entry list produces a valid empty tar', async () => {
+  const dir = await tempDir('bh-tar-empty')
+  const src = path.join(dir, 'src')
+  await ensureDir(path.join(src, '.git'))
+  await fs.writeFile(path.join(src, '.git', 'secret'), 'must not leak', 'utf8')
+  await fs.writeFile(path.join(src, '.yic'), 'must not leak either', 'utf8')
+  const archive = path.join(dir, 'empty.tar')
+  const tool = createArchiveTool(createCommandRunner())
+
+  await tool.pack(src, archive, [])
+  const entries = await tool.list(archive)
+  assert.deepEqual(entries, [])
+  const dest = path.join(dir, 'dest')
+  await tool.extract(archive, dest)
+  assert.deepEqual(await fs.readdir(dest), [])
+})

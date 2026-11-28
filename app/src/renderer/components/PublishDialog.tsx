@@ -32,28 +32,30 @@ export function PublishDialog({ object, onClose }: PublishDialogProps) {
     : '尚未关联发布远端'
 
   const submit = async (): Promise<void> => {
-    if (!target) {
-      if (!remote.trim() || !ref.trim()) {
-        setFormError('请填写发布远端 URL 和目标分支。')
-        return
-      }
+    if (!remote.trim() || !ref.trim()) {
+      setFormError('请填写发布远端 URL 和目标分支。')
+      return
     }
+    const changed =
+      target === null ||
+      remote.trim() !== target.url ||
+      ref.trim() !== target.ref.replace(/^refs\/heads\//, '')
     const result = await app.run('创建发布任务', () =>
       api.publishDirectory(object.id, {
-        ...(target
-          ? {}
-          : {
+        ...(changed
+          ? {
               remote: remote.trim(),
               ref: ref.trim(),
-              createIfMissing,
+              createIfMissing: target ? false : createIfMissing,
               visibility: isPublic ? ('public' as const) : ('private' as const)
-            }),
+            }
+          : {}),
         mode,
         ...(target ? { createIfMissing: false } : {})
       })
     )
     if (!result) return
-    app.toast(target ? '发布任务已创建。' : '发布远端就绪，发布任务已创建。')
+    app.toast(target ? (changed ? '发布目标已更新，发布任务已创建。' : '发布任务已创建。') : '发布远端就绪，发布任务已创建。')
     void app.reload()
     app.openTaskCenter()
     onClose()
@@ -61,7 +63,7 @@ export function PublishDialog({ object, onClose }: PublishDialogProps) {
 
   return (
     <Dialog
-      title={`发布「${object.name}」`}
+      title={`${target ? '修改发布设置' : '发布'}「${object.name}」`}
       subtitle={`目标：${targetText}`}
       onClose={onClose}
       footer={
@@ -70,63 +72,66 @@ export function PublishDialog({ object, onClose }: PublishDialogProps) {
             关闭
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void submit()}>
-            发布
+            {target ? '保存并发布' : '发布'}
           </button>
         </>
       }
     >
-      {target ? null : (
-        <div className="form">
-          <div className="field">
-            <label className="form-label" htmlFor="publish-remote">
-              发布远端 URL
-            </label>
-            <input
-              id="publish-remote"
-              className="input"
-              type="text"
-              value={remote}
-              placeholder="https://github.com/me/blog.git"
-              spellCheck={false}
-              onChange={(event) => {
-                setRemote(event.target.value)
-                setFormError(null)
-              }}
-            />
-          </div>
-          <div className="field">
-            <label className="form-label" htmlFor="publish-ref">
-              目标分支
-            </label>
-            <input
-              id="publish-ref"
-              className="input"
-              type="text"
-              value={ref}
-              placeholder="main"
-              spellCheck={false}
-              onChange={(event) => {
-                setRef(event.target.value)
-                setFormError(null)
-              }}
-            />
-          </div>
-          <label className="switch-row">
-            <input
-              type="checkbox"
-              checked={createIfMissing}
-              onChange={(event) => setCreateIfMissing(event.target.checked)}
-            />
-            <span>目标仓库不存在时创建（根据远端 URL 推导 owner/repo）</span>
+      <div className="form">
+        <div className="field">
+          <label className="form-label" htmlFor="publish-remote">
+            发布远端 URL
           </label>
-          {createIfMissing ? (
-            <label className="switch-row">
-              <input type="checkbox" checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} />
-              <span>新建为公开仓库（默认私有）</span>
-            </label>
-          ) : null}
+          <input
+            id="publish-remote"
+            className="input"
+            type="text"
+            value={remote}
+            placeholder="https://github.com/me/blog.git"
+            spellCheck={false}
+            onChange={(event) => {
+              setRemote(event.target.value)
+              setFormError(null)
+            }}
+          />
         </div>
-      )}
+        <div className="field">
+          <label className="form-label" htmlFor="publish-ref">
+            目标分支
+          </label>
+          <input
+            id="publish-ref"
+            className="input"
+            type="text"
+            value={ref}
+            placeholder="main"
+            spellCheck={false}
+            onChange={(event) => {
+              setRef(event.target.value)
+              setFormError(null)
+            }}
+          />
+        </div>
+        {target ? null : (
+          <>
+            <label className="switch-row">
+              <input
+                type="checkbox"
+                checked={createIfMissing}
+                onChange={(event) => setCreateIfMissing(event.target.checked)}
+              />
+              <span>目标仓库不存在时创建（根据远端 URL 推导 owner/repo）</span>
+            </label>
+            {createIfMissing ? (
+              <label className="switch-row">
+                <input type="checkbox" checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} />
+                <span>新建为公开仓库（默认私有）</span>
+              </label>
+            ) : null}
+          </>
+        )}
+      </div>
+      {formError ? <p className="form-error">{formError}</p> : null}
 
       <div className="publish-modes">
         <button

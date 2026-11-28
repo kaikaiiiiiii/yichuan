@@ -197,3 +197,19 @@ test('reconcile module keeps its public surface', () => {
   assert.equal(runSucceeded({ id: 1, status: 'completed', conclusion: 'success' } as WorkflowRun), true)
   assert.equal(runSucceeded({ id: 1, status: 'completed', conclusion: 'failure' } as WorkflowRun), false)
 })
+
+test('run matching: a run title carrying the task txn wins over the oldest window run', () => {
+  const dispatchedAt = 1_000_000
+  const matched = selectRunForTask({
+    runs: [
+      run(1, dispatchedAt + 1_000, { displayTitle: 'yic other-task' }),
+      run(2, dispatchedAt + 2_000, { displayTitle: 'yic wanted-task' }),
+      run(3, dispatchedAt + 3_000, { displayTitle: 'yic wanted-task' })
+    ],
+    claimedRunIds: new Set(),
+    dispatchedAt,
+    now: dispatchedAt + 5_000,
+    txn: 'wanted-task'
+  })
+  assert.equal(matched.run?.id, 2)
+})

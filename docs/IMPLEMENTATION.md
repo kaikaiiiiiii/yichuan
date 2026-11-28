@@ -160,6 +160,7 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 | P39 | 按目标仓库选账号（D93） | `syncObject` 对每个分支解析 route 后，用 `accountForOwner(route.github.owner)` 取任务账号；`probes.probe(object, accountId)` 支持按 remote/target owner 选择 PAT；失败任务重试通过 `TaskEngineDeps.accountIdForTarget` 重新绑定 owner 账号。新增 e2e push 用例：当前账号无权限时，sync 仍用目标 owner 账号完成任务。 |
 | P40 | 每库替身账号选择（D94） | `ObjectRecord.accountId` + SQLite `objects` 数据字段；`setObjectAccount` / `setObjectAccount` IPC；`accountForObject` 优先显式账号，其次 remote/target owner；`createTask`、`syncObject`、`probeObject`、重试与任务完成探测都走它。抽屉「传输方式」下增加「使用替身」下拉，默认选中 owner 匹配账号，切换即时保存。 |
 | P41 | `HEAD` 哨兵解析（D95） | `prepareFetch` / `prepareExport` 先保留原始 `target.ref`，用原始值判断 `''` / `HEAD`，再 `fullRef` 与 `resolveDefaultBranch`；解析结果同时进 manifest 和 task.target。新增测试断言无分支 clone 的 target 是 `refs/heads/main` 且状态 done。 |
+| P42 | 2026-11-28 审计修复（D96） | 恢复移除菜单、发布目标编辑；dispatch `return_run_details` + run-name txn 匹配 + 假 GitHub 204 路径；retry 补四字段；selfcheck sink 带账号；pollRun 连续失败计数；重启后 deadline；多账号 PAT、radio 同步、批量分支空值、下载超时补登记；Graph 网络重试、空目录空 tar、token single-flight、joinLocalPath、批量账号同步。 |
 
 ---
 

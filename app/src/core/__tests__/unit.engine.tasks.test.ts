@@ -72,6 +72,8 @@ interface FakeGithubState {
   uploads: Array<{ path: string; src: string }>
   deletes: string[]
   moveRemoteOnDispatch: boolean
+  /** Throw this many run-query failures before answering. */
+  runQueryFailures: number
 }
 
 interface Harness {
@@ -215,7 +217,8 @@ async function createHarness(): Promise<Harness> {
     dispatchCalls: 0,
     uploads: [],
     deletes: [],
-    moveRemoteOnDispatch: true
+    moveRemoteOnDispatch: true,
+    runQueryFailures: 0
   }
 
   const githubApi = {
@@ -253,6 +256,10 @@ async function createHarness(): Promise<Harness> {
     },
     listWorkflowRuns: async () => gh.runs,
     getWorkflowRun: async (_owner: string, _repo: string, runId: number) => {
+      if (gh.runQueryFailures > 0) {
+        gh.runQueryFailures -= 1
+        throw new Error('transient GitHub run query failure')
+      }
       const run = gh.workflowRuns.get(runId)
       if (!run) throw new Error(`unknown run ${runId}`)
       return run
@@ -674,6 +681,25 @@ test('engine D89: only queued drafts can be cancelled; started tasks stay non-ca
     assert.deepEqual(all.map((task) => task.id), [third.id])
     await waitForTerminal(harness, first.id, 10_000)
     assert.equal(harness.taskStore.get(first.id)?.state, 'done')
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('poll: a transient run-query failure does not fail a healthy task', async () => {
+  const harness = await createHarness()
+  try {
+    harness.gitState.known.add(BASE)
+    harness.gitState.ancestry.push([BASE, HEAD])
+    harness.gitState.counts[`${BASE}..${HEAD}`] = 2
+    harness.object.bases['refs/heads/main'] = BASE
+    harness.gh.remoteRefs['refs/heads/main'] = BASE
+    harness.gh.runQueryFailures = 3
+
+    const task = await harness.engine.enqueue({ kind: 'push', objectId: harness.object.id })
+    const settled = await waitForTerminal(harness, task.id)
+    assert.equal(settled.state, 'done', JSON.stringify(settled.error))
+    assert.equal(settled.error, null)
   } finally {
     await harness.dispose()
   }
