@@ -72,13 +72,13 @@ test('config store: load creates defaults, save is atomic, update deep-merges', 
 
   const updated = await store.update({
     advanced: { pollIntervalMs: 1234, maxConcurrentTasks: 4 },
-    workspace: { root: 'C:\\work' }
+    workspace: { roots: ['C:\\work'] }
   })
   assert.equal(updated.advanced.pollIntervalMs, 1234)
   assert.equal(updated.advanced.maxConcurrentTasks, 4)
   // Untouched siblings survive the deep merge.
   assert.equal(updated.advanced.uploadChunkSize, ADVANCED_DEFAULTS.uploadChunkSize)
-  assert.equal(updated.workspace.root, 'C:\\work')
+  assert.deepEqual(updated.workspace.roots, ['C:\\work'])
   assert.equal(store.get().advanced.pollIntervalMs, 1234)
   const onDisk = JSON.parse(await fs.readFile(file, 'utf8')) as { advanced: { pollIntervalMs: number } }
   assert.equal(onDisk.advanced.pollIntervalMs, 1234)
@@ -198,19 +198,19 @@ test('config store: concurrent updates are serialised (no lost updates)', async 
       if (index % 2 === 0) {
         await store.update({ github: { apiBase: `http://api-${index}` } })
       } else {
-        await store.update({ workspace: { root: `C:\\work-${index}` } })
+        await store.update({ workspace: { roots: [`C:\\work-${index}`] } })
       }
     })
   )
   const config = store.get()
   assert.equal(config.github.apiBase, 'http://api-38')
-  assert.equal(config.workspace.root, 'C:\\work-39')
+  assert.deepEqual(config.workspace.roots, ['C:\\work-39'])
   const onDisk = JSON.parse(await fs.readFile(file, 'utf8')) as {
     github: { apiBase: string }
-    workspace: { root: string | null }
+    workspace: { roots: string[] }
   }
   assert.equal(onDisk.github.apiBase, 'http://api-38')
-  assert.equal(onDisk.workspace.root, 'C:\\work-39')
+  assert.deepEqual(onDisk.workspace.roots, ['C:\\work-39'])
   const leftovers = (await fs.readdir(dir)).filter((name) => name.endsWith('.tmp') || name.endsWith('.bad'))
   assert.deepEqual(leftovers, [])
 })

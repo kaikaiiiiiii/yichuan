@@ -96,7 +96,7 @@ function fakeSnapshot(state: FakeServiceState): AppSnapshot {
     },
     relayDeployments: [],
     relaySelfChecks: [],
-    workspace: { root: null },
+    workspace: { roots: [], validRoots: [] },
     objects: state.objects as AppSnapshot['objects'],
     tasks: state.tasks,
     quota: null,

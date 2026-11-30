@@ -35,7 +35,8 @@ const SKIP_DIR_NAMES = new Set([
 ])
 
 export interface ScanWorkspaceOptions {
-  root: string | null
+  /** D99: one or more workspace directories. Missing entries are skipped. */
+  roots: string[]
   runner: CommandRunner
   index: ObjectIndex
   clock: Clock
@@ -45,55 +46,69 @@ async function exists(target: string): Promise<boolean> {
   return (await fs.stat(target).catch(() => null)) !== null
 }
 
+/** Case-insensitive identity on Windows so `D:\Code` and `d:\code` dedupe. */
+function pathKey(target: string): string {
+  return process.platform === 'win32' ? target.toLowerCase() : target
+}
+
 /**
- * Scan `root` for first-level directories. Returns [] when the workspace is
- * not set or does not exist (F13: 未设置工作目录 → 结果为空).
+ * Scan every workspace root for its first-level directories. Missing or empty
+ * roots are silently ignored (F13: 未设置工作目录 → 结果为空).
  */
 export async function scanWorkspace(options: ScanWorkspaceOptions): Promise<ScanCandidate[]> {
-  const { root, runner, index } = options
-  if (!root || root.trim().length === 0) return []
-
-  const rootStat = await fs.stat(root).catch(() => null)
-  if (!rootStat || !rootStat.isDirectory()) return []
+  const { roots, runner, index } = options
+  if (!Array.isArray(roots) || roots.length === 0) return []
 
   const git = createGit(runner)
-  const entries = await fs.readdir(path.resolve(root), { withFileTypes: true }).catch(() => [])
   const candidates: ScanCandidate[] = []
+  const seen = new Set<string>()
 
-  for (const entry of entries.slice(0, SCAN_MAX_ENTRIES)) {
-    if (!entry.isDirectory()) continue
-    if (entry.name.startsWith('.') || SKIP_DIR_NAMES.has(entry.name)) continue
+  for (const root of roots) {
+    if (typeof root !== 'string' || root.trim().length === 0) continue
+    const resolvedRoot = path.resolve(root)
+    const rootStat = await fs.stat(resolvedRoot).catch(() => null)
+    if (!rootStat || !rootStat.isDirectory()) continue
 
-    const dir = path.join(path.resolve(root), entry.name)
-    const hasGit = await exists(path.join(dir, '.git'))
-    const hasPublish = await exists(path.join(dir, '.yic', 'publish'))
-    const kind: ScanCandidate['kind'] = hasGit ? 'repo' : hasPublish ? 'publish' : 'plain'
+    const entries = await fs.readdir(resolvedRoot, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries.slice(0, SCAN_MAX_ENTRIES)) {
+      if (!entry.isDirectory()) continue
+      if (entry.name.startsWith('.') || SKIP_DIR_NAMES.has(entry.name)) continue
 
-    let currentBranch: string | null = null
-    let remote: RemoteInfo | null = null
-    if (kind === 'repo') {
-      try {
-        currentBranch = await git.currentBranch(dir)
-        const remotes = await git.remotes(dir)
-        const origin = remotes.find((item) => item.name === 'origin') ?? remotes[0]
-        if (origin) remote = parseGithubRemote(origin.url)
-      } catch {
-        // A directory with a broken `.git` is still shown as a repo candidate;
-        // registering it will surface the concrete git error.
+      const dir = path.resolve(path.join(resolvedRoot, entry.name))
+      const key = pathKey(dir)
+      if (seen.has(key)) continue
+      seen.add(key)
+
+      const hasGit = await exists(path.join(dir, '.git'))
+      const hasPublish = await exists(path.join(dir, '.yic', 'publish'))
+      const kind: ScanCandidate['kind'] = hasGit ? 'repo' : hasPublish ? 'publish' : 'plain'
+
+      let currentBranch: string | null = null
+      let remote: RemoteInfo | null = null
+      if (kind === 'repo') {
+        try {
+          currentBranch = await git.currentBranch(dir)
+          const remotes = await git.remotes(dir)
+          const origin = remotes.find((item) => item.name === 'origin') ?? remotes[0]
+          if (origin) remote = parseGithubRemote(origin.url)
+        } catch {
+          // A directory with a broken `.git` is still shown as a repo candidate;
+          // registering it will surface the concrete git error.
+        }
       }
-    }
 
-    candidates.push({
-      path: path.resolve(dir),
-      name: entry.name,
-      kind,
-      currentBranch,
-      remote,
-      alreadyKnown: Boolean(index.findByPath(dir)),
-      skippedReason: null
-    })
+      candidates.push({
+        path: dir,
+        name: entry.name,
+        kind,
+        currentBranch,
+        remote,
+        alreadyKnown: Boolean(index.findByPath(dir)),
+        skippedReason: null
+      })
+    }
   }
 
-  candidates.sort((a, b) => a.name.localeCompare(b.name))
+  candidates.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
   return candidates
 }

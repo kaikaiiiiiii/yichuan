@@ -496,3 +496,12 @@
 .settings-panel--account .account-tabs {
   margin-bottom: 0;
 }
+
+.settings-textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.55;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+}
+

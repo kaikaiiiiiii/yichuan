@@ -31,7 +31,7 @@ test('scanner: every first-level subdirectory is classified (D86)', async () => 
     } as unknown as ObjectIndex
 
     const candidates = await scanWorkspace({
-      root,
+      roots: [root],
       runner: createCommandRunner(),
       index,
       clock: createClock()
@@ -53,5 +53,34 @@ test('scanner: every first-level subdirectory is classified (D86)', async () => 
     )
   } finally {
     await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+test('scanner: multiple roots are scanned together and missing roots are ignored (D99)', async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-scan-multi-'))
+  const rootA = path.join(base, 'alpha')
+  const rootB = path.join(base, 'beta')
+  const missing = path.join(base, 'missing')
+  try {
+    await fs.mkdir(path.join(rootA, 'a-repo', '.git'), { recursive: true })
+    await fs.mkdir(path.join(rootB, 'b-dir'), { recursive: true })
+
+    const candidates = await scanWorkspace({
+      roots: [rootA, missing, rootB, rootA],
+      runner: createCommandRunner(),
+      index: { findByPath: () => null, list: () => [] } as unknown as ObjectIndex,
+      clock: createClock()
+    })
+
+    assert.deepEqual(
+      candidates.map((candidate) => [candidate.name, candidate.kind]),
+      [
+        ['a-repo', 'repo'],
+        ['b-dir', 'plain']
+      ],
+      'both roots are scanned, the missing root is skipped and a duplicate root dedupes'
+    )
+  } finally {
+    await fs.rm(base, { recursive: true, force: true })
   }
 })

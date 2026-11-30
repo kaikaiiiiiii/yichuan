@@ -19,6 +19,7 @@ import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
 import { Dialog } from '../components/Dialog'
 import { PublishDialog } from '../components/PublishDialog'
 import { useMultiSelect } from '../useMultiSelect'
+import { ALL_WORKSPACES, workspaceLabel, workspaceOfPath } from '../workspace'
 
 function SortIcon({ byName }: { byName: boolean }) {
   return (
@@ -70,6 +71,15 @@ export function ObjectsScreen() {
   const [cloneOpen, setCloneOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<'activity' | 'name'>('activity')
+  /** D99: `ALL_WORKSPACES` shows everything; otherwise a valid workspace root. */
+  const [workspaceFilter, setWorkspaceFilter] = useState<string>(ALL_WORKSPACES)
+  const validRoots = snapshot.workspace.validRoots
+
+  useEffect(() => {
+    if (workspaceFilter !== ALL_WORKSPACES && !validRoots.includes(workspaceFilter)) {
+      setWorkspaceFilter(ALL_WORKSPACES)
+    }
+  }, [workspaceFilter, validRoots])
 
   const selectedId = view.kind === 'object' ? view.id : null
 
@@ -145,8 +155,16 @@ export function ObjectsScreen() {
     // local paths start with `D:\...`, so including `path` here made a single
     // letter look like it did nothing.
     const nameOnly = needle.length === 1
+    // D99: the workspace filter is applied before search, so search and
+    // multi-select only ever operate on the visible workspace's objects.
+    const scoped =
+      workspaceFilter === ALL_WORKSPACES
+        ? snapshot.objects
+        : snapshot.objects.filter(
+            (object) => workspaceOfPath(object.path, [workspaceFilter]) !== null
+          )
     const filtered = needle
-      ? snapshot.objects.filter((object) => {
+      ? scoped.filter((object) => {
           if (object.name.toLowerCase().includes(needle)) return true
           if (nameOnly) return false
           const remote = object.remote ? `${object.remote.owner}/${object.remote.repo}` : ''
@@ -157,16 +175,23 @@ export function ObjectsScreen() {
             object.path.toLowerCase().includes(needle)
           )
         })
-      : snapshot.objects.slice()
+      : scoped.slice()
     filtered.sort((a, b) => {
       if (sort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN')
       return b.lastActivityAt - a.lastActivityAt
     })
     return filtered
-  }, [snapshot.objects, search, sort])
+  }, [snapshot.objects, search, sort, workspaceFilter])
 
   const visibleIds = useMemo(() => objects.map((object) => object.id), [objects])
   const multi = useMultiSelect('objects', visibleIds)
+
+  // D99: a selection that is no longer visible must not survive a workspace
+  // switch, otherwise the batch drawer would act on hidden libraries.
+  const multiExit = multi.exit
+  useEffect(() => {
+    multiExit()
+  }, [workspaceFilter, multiExit])
 
   // --- Drag & drop from the OS (D72) ---------------------------------------
   const [dropCount, setDropCount] = useState(0)
@@ -310,13 +335,30 @@ export function ObjectsScreen() {
     )
   }
 
-  const repoCount = snapshot.objects.filter((object) => object.kind === 'repo').length
-  const dirCount = snapshot.objects.length - repoCount
+  const repoCount = objects.filter((object) => object.kind === 'repo').length
+  const dirCount = objects.length - repoCount
 
   return (
     <section className="library" ref={sectionRef} {...dragProps}>
       <header className="library-head">
         <div>
+          {/* D99: workspace selector — top-left of the library panel. */}
+          <div className="library-workspace">
+            <label htmlFor="library-workspace-select">工作区：</label>
+            <select
+              id="library-workspace-select"
+              className="input library-workspace-select"
+              value={workspaceFilter}
+              onChange={(event) => setWorkspaceFilter(event.target.value)}
+            >
+              <option value={ALL_WORKSPACES}>所有工作区</option>
+              {validRoots.map((root) => (
+                <option key={root} value={root} title={root}>
+                  {workspaceLabel(root)}（{root}）
+                </option>
+              ))}
+            </select>
+          </div>
           <h1 className="screen-title">本地库</h1>
           <p className="screen-subtitle">
             {repoCount} 个 git 仓库 · {dirCount} 个普通目录

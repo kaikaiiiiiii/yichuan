@@ -476,3 +476,28 @@
   font-size: 11.5px;
   font-weight: 600;
 }
+
+/* D99: workspace selector above the library title. */
+.library-workspace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.library-workspace > label {
+  flex: none;
+  white-space: nowrap;
+}
+
+.library-workspace-select {
+  height: 28px;
+  width: 340px;
+  max-width: 55vw;
+  padding: 0 8px;
+  font-size: 12px;
+}
+

@@ -945,6 +945,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     const odStatus = await onedriveCredentialStatus()
     const active = activeAccount()
     const key = active ? await secretStore.get(SECRET_KEYS.relayKeyFor(active.id)).catch(() => null) : null
+    const validRoots = await validWorkspaceRoots()
     const accountViews = await buildAccountViews()
 
     const objectViews = objects
@@ -968,7 +969,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         github: active !== null && active.user !== null,
         onedrive: odStatus.authorized,
         relay: active !== null && active.relay.deployedAt !== null && active.user !== null,
-        workspace: cfg.workspace.root !== null
+        workspace: validRoots.length > 0
       },
       github: {
         accounts: accountViews,
@@ -981,7 +982,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       relay: relaySummary(),
       relayDeployments: [...relayDeployJobs.values()].map((job) => ({ ...job })),
       relaySelfChecks: [...relaySelfCheckJobs.values()].map((job) => ({ ...job })),
-      workspace: { root: cfg.workspace.root },
+      workspace: { roots: cfg.workspace.roots, validRoots },
       notifications: { enabled: cfg.notifications.enabled },
       taskConcurrency: cfg.advanced.maxConcurrentTasks,
       taskHistoryLimit: cfg.advanced.completedTaskRetention,
@@ -1032,7 +1033,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         visibility: account?.relay.visibility ?? 'public',
         repoUrl: relaySummary().repoUrl
       },
-      workspace: { root: cfg.workspace.root },
+      workspace: { roots: cfg.workspace.roots, validRoots: await validWorkspaceRoots() },
       notifications: { enabled: cfg.notifications.enabled },
       advanced: cfg.advanced,
       dataDir: paths.dataDir,
@@ -1491,18 +1492,49 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   }
 
   /**
+   * D99: workspace roots are a list. Trim, resolve and dedupe (case-insensitive
+   * on Windows); the result is what gets persisted, so a temporarily missing
+   * drive keeps its entry instead of silently dropping out of the config.
+   */
+  function normalizeWorkspaceRoots(values: readonly string[]): string[] {
+    const seen = new Set<string>()
+    const roots: string[] = []
+    for (const value of values) {
+      if (typeof value !== 'string') continue
+      const trimmed = value.trim()
+      if (trimmed.length === 0) continue
+      const resolved = path.resolve(trimmed)
+      const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved
+      if (seen.has(key)) continue
+      seen.add(key)
+      roots.push(resolved)
+    }
+    return roots
+  }
+
+  /** Roots that exist as directories right now; missing ones are ignored. */
+  async function validWorkspaceRoots(): Promise<string[]> {
+    const valid: string[] = []
+    for (const root of config().workspace.roots) {
+      const stat = await fs.stat(root).catch(() => null)
+      if (stat?.isDirectory()) valid.push(root)
+    }
+    return valid
+  }
+
+  /**
    * D88: scan every first-level workspace directory and silently register the
    * new ones. Runs once during startup and then on a timer; missing paths are
    * left to the explicit local refresh (D82), and errors are logged per path.
    */
   async function autoScanWorkspace(): Promise<void> {
     if (disposed || workspaceScanBusy) return
-    const root = config().workspace.root
-    if (!root) return
+    const roots = config().workspace.roots
+    if (roots.length === 0) return
     workspaceScanBusy = true
     let added = 0
     try {
-      const candidates = await scanWorkspace({ root, runner, index, clock })
+      const candidates = await scanWorkspace({ roots, runner, index, clock })
       for (const candidate of candidates) {
         if (candidate.alreadyKnown) continue
         try {
@@ -1517,7 +1549,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         }
       }
       if (added > 0) {
-        logger.info('service', '自动扫描新增本地库', { count: added, root })
+        logger.info('service', '自动扫描新增本地库', { count: added, roots: roots.length })
         emit({ type: 'snapshot-changed', reason: 'workspace-scan-added' })
       }
     } catch (error) {
@@ -2582,9 +2614,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     },
 
     async scanWorkspace(): Promise<ScanCandidate[]> {
-      const root = config().workspace.root
-      if (!root) return []
-      return scanWorkspace({ root, runner, index, clock })
+      const roots = config().workspace.roots
+      if (roots.length === 0) return []
+      return scanWorkspace({ roots, runner, index, clock })
     },
 
     /** D74: `inherit` follows the global transport; `relay`/`git` override it. */
@@ -2615,17 +2647,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       emit({ type: 'snapshot-changed', reason: 'transport' })
       return updated
     },
-    async setWorkspace(root: string | null) {
-      if (root !== null) {
-        const resolved = path.resolve(root)
-        const stat = await fs.stat(resolved).catch(() => null)
-        if (!stat || !stat.isDirectory()) {
-          throw new YichuanError('invalid_request', '工作目录不存在或不是目录。', { action: 'fix_workspace' })
-        }
-        await configStore.update({ workspace: { root: resolved } })
-      } else {
-        await configStore.update({ workspace: { root: null } })
-      }
+    async setWorkspace(roots: string[]) {
+      // D99: missing paths are tolerated (a drive can be offline for a while);
+      // the scanner and the library dropdown only use roots that exist.
+      const next = normalizeWorkspaceRoots(roots)
+      await configStore.update({ workspace: { roots: next } })
       // D48: changing the workspace never touches registered objects.
       emit({ type: 'snapshot-changed', reason: 'workspace' })
     },
@@ -3535,14 +3561,21 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       )
 
       sections.push(
-        await checkSection('工作目录', 'fix_workspace', async () => {
-          const root = config().workspace.root
-          if (!root) return '未设置（可选）'
-          const stat = await fs.stat(root).catch(() => null)
-          if (!stat || !stat.isDirectory()) {
-            throw new YichuanError('invalid_request', '工作目录不存在。', { action: 'fix_workspace' })
+        await checkSection('工作区', 'fix_workspace', async () => {
+          const roots = config().workspace.roots
+          if (roots.length === 0) return '未设置（可选）'
+          const missing: string[] = []
+          for (const root of roots) {
+            const stat = await fs.stat(root).catch(() => null)
+            if (!stat?.isDirectory()) missing.push(root)
           }
-          return root
+          if (missing.length > 0) {
+            throw new YichuanError('invalid_request', '部分工作区路径不存在（会被静默忽略）。', {
+              action: 'fix_workspace',
+              detail: missing.join(' | ')
+            })
+          }
+          return roots.join(' | ')
         })
       )
 

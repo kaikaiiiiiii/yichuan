@@ -645,7 +645,8 @@ export interface RelayConfig {
 }
 
 export interface WorkspaceConfig {
-  root: string | null
+  /** D99: absolute workspace directories; each maps to one workspace filter. */
+  roots: string[]
 }
 
 export interface NotificationConfig {
@@ -825,7 +826,12 @@ export interface AppSnapshot {
   relayDeployments: RelayDeployJob[]
   /** D91: all accounts' latest background self-check jobs. */
   relaySelfChecks: RelaySelfCheckJob[]
-  workspace: { root: string | null }
+  /**
+   * D99: `roots` is what the user typed (kept even when a drive is missing so
+   * a typo can be fixed); `validRoots` are the ones that exist right now and
+   * drive scanning / the library workspace dropdown.
+   */
+  workspace: { roots: string[]; validRoots: string[] }
   notifications: { enabled: boolean }
   /** D83: max tasks the engine may drive concurrently (same object is serialized). */
   taskConcurrency: number
@@ -867,7 +873,7 @@ export type TransportMode = 'relay' | 'git'
 export type ObjectTransport = 'inherit' | TransportMode
 
 export interface SettingsPatch {
-  workspace?: { root: string | null }
+  workspace?: { roots: string[] }
   notifications?: { enabled: boolean }
   advanced?: Partial<AdvancedConfig>
   /** Per-account switches; applied to the active account when present. */

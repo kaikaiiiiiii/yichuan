@@ -171,7 +171,7 @@ export interface IpcMethodMap {
   removeObject: { params: [id: string]; result: void }
   pruneMissingObjects: { params: []; result: import('../core/api').PruneMissingObjectsResult }
   scanWorkspace: { params: []; result: ScanCandidate[] }
-  setWorkspace: { params: [root: string | null]; result: void }
+  setWorkspace: { params: [roots: string[]]; result: void }
   probeObject: { params: [id: string]; result: ProbeResponse }
   inspectBranches: { params: [id: string]; result: BranchStatus[] }
   listObjectRemotes: { params: [id: string]; result: import('../core/types').RemoteView[] }

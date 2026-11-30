@@ -42,7 +42,7 @@ export interface SettingsView {
     visibility: 'public' | 'private'
     repoUrl: string | null
   }
-  workspace: { root: string | null }
+  workspace: { roots: string[]; validRoots: string[] }
   notifications: { enabled: boolean }
   advanced: import('./types').AdvancedConfig
   dataDir: string
@@ -258,7 +258,8 @@ export interface YichuanService {
   /** D82: remove index entries whose local path no longer exists. */
   pruneMissingObjects(): Promise<PruneMissingObjectsResult>
   scanWorkspace(): Promise<ScanCandidate[]>
-  setWorkspace(root: string | null): Promise<void>
+  /** D99: replace the workspace directory list (missing paths are tolerated). */
+  setWorkspace(roots: string[]): Promise<void>
   /** F23: manual probe (D46); also refreshes the object's cached bases. */
   probeObject(id: string): Promise<ProbeResponse>
   /** Local-only branch view (no network); for the object detail screen. */

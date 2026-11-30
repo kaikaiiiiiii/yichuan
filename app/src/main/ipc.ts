@@ -175,7 +175,7 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
     case 'scanWorkspace':
       return service.scanWorkspace()
     case 'setWorkspace':
-      return service.setWorkspace(args[0] as string | null)
+      return service.setWorkspace(args[0] as string[])
     case 'probeObject':
       return service.probeObject(args[0] as string)
     case 'inspectBranches':

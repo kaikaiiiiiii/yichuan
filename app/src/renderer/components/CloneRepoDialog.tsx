@@ -16,6 +16,7 @@ import type { RemoteBranchView } from '../../core/api'
 import { api } from '../api'
 import { joinLocalPath, targetFromPickedDirectory } from '../cloneTarget'
 import { useApp } from '../state'
+import { primaryWorkspaceRoot } from '../workspace'
 import { Dialog } from './Dialog'
 
 export interface CloneRepoDialogProps {
@@ -39,7 +40,7 @@ export function CloneRepoDialog({ owner, repo, onClose, onCloned }: CloneRepoDia
   const app = useApp()
   const fullName = `${owner}/${repo}`
   const [mode, setMode] = useState<Mode>('branches')
-  const [destination, setDestination] = useState(joinLocalPath(app.snapshot.workspace.root ?? '', repo))
+  const [destination, setDestination] = useState(joinLocalPath(primaryWorkspaceRoot(app.snapshot.workspace) ?? '', repo))
   const [formError, setFormError] = useState<string | null>(null)
 
   const [listState, setListState] = useState<ListState>('loading')
@@ -111,7 +112,7 @@ export function CloneRepoDialog({ owner, repo, onClose, onCloned }: CloneRepoDia
   const pick = async (): Promise<void> => {
     const picked = await api.pickDirectory({
       title: '选择克隆父目录',
-      defaultPath: app.snapshot.workspace.root ?? undefined
+      defaultPath: primaryWorkspaceRoot(app.snapshot.workspace) ?? undefined
     })
     if (picked) setDestination(targetFromPickedDirectory(picked, repo))
   }

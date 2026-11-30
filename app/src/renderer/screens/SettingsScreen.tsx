@@ -1,8 +1,8 @@
 /**
  * Screen 5 — 设置 (GUI.md §6).
  *
- * Sections in this order: 账号 / Github 代码库 / OneDrive / 替身 / 工作目录 /
- * 通知 / 诊断 / 危险区域. One-time configuration lives here (no wizard, D57);
+ * Sections in this order: 账号 / Github 代码库 / OneDrive / 替身 / 任务并发 / 任务中心 /
+ * 工作区 / 通知 / 诊断 / 危险区域. One-time configuration lives here (no wizard, D57);
  * every failure is surfaced in the global error banner and points at the section
  * that owns it.
  *
@@ -41,7 +41,7 @@ export function SettingsScreen() {
   const [patTarget, setPatTarget] = useState<{ item?: PermissionItem } | null>(null)
   const [removePatOpen, setRemovePatOpen] = useState(false)
   const [permissionsOpen, setPermissionsOpen] = useState(false)
-  const [workspaceDraft, setWorkspaceDraft] = useState(snapshot.workspace.root ?? '')
+  const [workspaceDraft, setWorkspaceDraft] = useState(snapshot.workspace.roots.join('\n'))
   const [concurrencyDraft, setConcurrencyDraft] = useState(String(snapshot.taskConcurrency))
   const [concurrencyError, setConcurrencyError] = useState<string | null>(null)
   const [retentionDraft, setRetentionDraft] = useState(String(snapshot.taskHistoryLimit))
@@ -57,8 +57,8 @@ export function SettingsScreen() {
   const [renameDraft, setRenameDraft] = useState('')
 
   useEffect(() => {
-    setWorkspaceDraft(snapshot.workspace.root ?? '')
-  }, [snapshot.workspace.root])
+    setWorkspaceDraft(snapshot.workspace.roots.join('\n'))
+  }, [snapshot.workspace.roots.join('\n')])
 
   useEffect(() => {
     setConcurrencyDraft(String(snapshot.taskConcurrency))
@@ -224,18 +224,34 @@ export function SettingsScreen() {
     })
   }
   const chooseWorkspace = async (): Promise<void> => {
-    const picked = await api.pickDirectory({ title: '选择工作目录', defaultPath: workspaceDraft || undefined })
-    if (picked) setWorkspaceDraft(picked)
+    const first = workspaceDraft
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0)
+    const picked = await api.pickDirectory({ title: '选择工作区', defaultPath: first ?? undefined })
+    if (!picked) return
+    // D99: the picker appends a line; the textarea stays the source of truth.
+    setWorkspaceDraft((current) => {
+      const lines = current
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0)
+      if (lines.some((line) => line.toLowerCase() === picked.toLowerCase())) return lines.join('\n')
+      return [...lines, picked].join('\n')
+    })
   }
 
   const saveWorkspace = (): void => {
-    const value = workspaceDraft.trim()
-    void app.run('保存工作目录', async () => {
-      await api.setWorkspace(value.length > 0 ? value : null)
+    const roots = workspaceDraft
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+    void app.run('保存工作区', async () => {
+      await api.setWorkspace(roots)
       return true
     }).then((done) => {
       if (done) {
-        app.toast('工作目录已保存。')
+        app.toast('工作区已保存。')
         void app.reload()
       }
     })
@@ -653,26 +669,28 @@ export function SettingsScreen() {
           </button>
         </div>
       </SettingsSection>
-      {/* 工作目录 ------------------------------------------------------------ */}
+      {/* 工作区 ------------------------------------------------------------ */}
       <SettingsSection
-        title="工作目录"
-        desc="只是位置信息：克隆的默认落点，以及扫描「已有 .git 目录」的范围。改变它不影响已登记对象。"
+        title="工作区"
+        desc="每行一个目录。存在的目录会扫描其一级子目录加入本地库；不存在的路径会被静默忽略。"
       >
-        <div className="form-row">
-          <input
-            className="input"
-            type="text"
+        <div className="form">
+          <textarea
+            className="input settings-textarea"
+            rows={4}
             value={workspaceDraft}
-            placeholder="例如 D:\code"
+            placeholder={'D:\\code\nD:\\work'}
             spellCheck={false}
             onChange={(event) => setWorkspaceDraft(event.target.value)}
           />
-          <button type="button" className="btn" onClick={() => void chooseWorkspace()}>
-            选择…
-          </button>
-          <button type="button" className="btn btn-primary" onClick={saveWorkspace}>
-            保存
-          </button>
+          <div className="form-row">
+            <button type="button" className="btn" onClick={() => void chooseWorkspace()}>
+              选择…
+            </button>
+            <button type="button" className="btn btn-primary" onClick={saveWorkspace}>
+              保存
+            </button>
+          </div>
         </div>
       </SettingsSection>
 

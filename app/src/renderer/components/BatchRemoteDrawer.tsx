@@ -11,6 +11,7 @@ import type { BatchOperationResult } from '../../core/api'
 import type { GithubRepo } from '../../core/types'
 import { api } from '../api'
 import { useApp } from '../state'
+import { primaryWorkspaceRoot } from '../workspace'
 
 function summarize(result: BatchOperationResult): string {
   const queued = result.items.filter((item) => item.state === 'queued').length
@@ -24,7 +25,7 @@ function summarize(result: BatchOperationResult): string {
 
 export function BatchRemoteDrawer({ repos }: { repos: GithubRepo[] }) {
   const app = useApp()
-  const defaultRoot = app.snapshot.workspace.root ?? ''
+  const defaultRoot = primaryWorkspaceRoot(app.snapshot.workspace) ?? ''
   const [destinationRoot, setDestinationRoot] = useState(defaultRoot)
   const [downloadBranch, setDownloadBranch] = useState('')
   const targets = repos.map((repo) => ({

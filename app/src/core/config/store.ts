@@ -86,6 +86,20 @@ function normalizePermissions(value: unknown): PermissionState[] {
 }
 
 /**
+ * D99: the workspace used to be a single `root`. Normalise both shapes to
+ * `roots: string[]`; an old `root` becomes the first entry. Paths are kept
+ * verbatim (validated later, since a missing drive must not be an error).
+ */
+function migrateWorkspace(raw: Record<string, unknown>): unknown {
+  const workspace = isPlainObject(raw.workspace) ? raw.workspace : null
+  if (workspace === null || Array.isArray(workspace.roots)) return raw
+  const roots: string[] = []
+  const legacyRoot = workspace.root
+  if (typeof legacyRoot === 'string' && legacyRoot.trim().length > 0) roots.push(legacyRoot)
+  return { ...raw, workspace: { roots } }
+}
+
+/**
  * Schema migration hook. Only schema 1 is supported today; when the shape
  * changes, add `if (schema === 1) { ...; schema = 2 }` steps here instead of
  * scattering version checks through the loaders.
@@ -107,7 +121,8 @@ function migrate(raw: unknown): AppConfig {
     })
   }
   const legacy = migrateSingleAccountToAccounts(raw)
-  const merged = mergeConfig(defaultConfig(), legacy)
+  const normalised = migrateWorkspace(legacy as Record<string, unknown>)
+  const merged = mergeConfig(defaultConfig(), normalised)
   merged.schema = CONFIG_SCHEMA
   // D74: the app-level transport setting was removed; always start from relay
   // (with automatic git fallback) and keep only per-object choices.
@@ -210,6 +225,10 @@ export function validateConfig(config: AppConfig): void {
   }
   if (config.github.activeAccountId !== null && !seen.has(config.github.activeAccountId)) {
     fail('activeAccountId 指向不存在的账号')
+  }
+  if (!Array.isArray(config.workspace.roots)) fail('workspace.roots 必须是数组')
+  for (const root of config.workspace.roots) {
+    if (typeof root !== 'string' || root.trim().length === 0) fail('workspace.roots 只能包含非空字符串')
   }
   const advanced = config.advanced
   for (const key of [

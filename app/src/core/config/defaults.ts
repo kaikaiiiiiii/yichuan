@@ -85,7 +85,7 @@ export function defaultConfig(overrides: DefaultConfigOverrides = {}): AppConfig
       scope: null,
       quota: null
     },
-    workspace: { root: null },
+    workspace: { roots: [] },
     notifications: { enabled: true },
     advanced: { ...ADVANCED_DEFAULTS }
   }

@@ -18,6 +18,7 @@ import type { RemoteBranchView } from '../../core/api'
 import { api } from '../api'
 import { joinLocalPath, parseGithubTarget, targetFromPickedDirectory } from '../cloneTarget'
 import { useApp } from '../state'
+import { primaryWorkspaceRoot } from '../workspace'
 
 type CloneMode = 'clone' | 'download'
 type BranchListState = 'idle' | 'loading' | 'ready' | 'failed'
@@ -80,7 +81,7 @@ export function CloneForm({ onDone }: CloneFormProps) {
   const pick = async (): Promise<void> => {
     const picked = await api.pickDirectory({
       title: '选择克隆父目录',
-      defaultPath: app.snapshot.workspace.root ?? undefined
+      defaultPath: primaryWorkspaceRoot(app.snapshot.workspace) ?? undefined
     })
     if (picked) {
       setDestination(targetFromPickedDirectory(picked, parsed?.repo ?? null))
@@ -158,7 +159,7 @@ export function CloneForm({ onDone }: CloneFormProps) {
           setFormError(null)
           if (!destinationTouched) {
             const repoName = parseGithubTarget(next)?.repo
-            const root = app.snapshot.workspace.root
+            const root = primaryWorkspaceRoot(app.snapshot.workspace)
             setDestination(repoName && root ? joinLocalPath(root, repoName) : '')
           }
         }}
@@ -173,7 +174,7 @@ export function CloneForm({ onDone }: CloneFormProps) {
           className="input"
           type="text"
           value={destination}
-          placeholder={app.snapshot.workspace.root ?? 'D:\\code\\repo'}
+          placeholder={primaryWorkspaceRoot(app.snapshot.workspace) ?? 'D:\\code\\repo'}
           spellCheck={false}
           onChange={(event) => {
             setDestination(event.target.value)

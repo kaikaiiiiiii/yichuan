@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../state'
+import { primaryWorkspaceRoot } from '../workspace'
 import { CloneForm } from './CloneForm'
 import { Dialog } from './Dialog'
 export interface AddObjectDialogProps {
@@ -23,7 +24,7 @@ export function AddObjectDialog({ onClose, onAdded }: AddObjectDialogProps) {
   const [formError, setFormError] = useState<string | null>(null)
 
   const pick = async (): Promise<void> => {
-    const picked = await api.pickDirectory({ title: '选择目录', defaultPath: app.snapshot.workspace.root ?? undefined })
+    const picked = await api.pickDirectory({ title: '选择目录', defaultPath: primaryWorkspaceRoot(app.snapshot.workspace) ?? undefined })
     if (picked) setPath(picked)
   }
 

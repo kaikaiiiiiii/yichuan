@@ -46,3 +46,31 @@ test('workspace auto-scan: adds new first-level dirs with a persistent 新增 fl
     await fs.rm(root, { recursive: true, force: true })
   }
 })
+
+test('workspace roots: every existing root is scanned, missing roots are ignored (D99)', async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-multi-workspace-'))
+  const rootA = path.join(base, 'alpha')
+  const rootB = path.join(base, 'beta')
+  const missing = path.join(base, 'missing')
+  let h: Awaited<ReturnType<typeof createE2eHarness>> | null = null
+  try {
+    await fs.mkdir(path.join(rootA, 'first-lib'), { recursive: true })
+    await fs.mkdir(path.join(rootB, 'second-lib'), { recursive: true })
+
+    h = await createE2eHarness({ appWorkspaceRoots: [rootA, missing, rootB] })
+    const snapshot = await h.service.snapshot()
+    assert.ok(snapshot.objects.some((object) => object.name === 'first-lib'), 'root A was scanned')
+    assert.ok(snapshot.objects.some((object) => object.name === 'second-lib'), 'root B was scanned')
+    assert.deepEqual(snapshot.workspace.roots, [rootA, missing, rootB], 'configured roots are kept verbatim')
+    assert.deepEqual(snapshot.workspace.validRoots, [rootA, rootB], 'missing roots are ignored')
+
+    // Saving a new list replaces the old one; the missing path is tolerated.
+    await h.service.setWorkspace([rootB, missing])
+    const updated = await h.service.snapshot()
+    assert.deepEqual(updated.workspace.roots, [rootB, missing])
+    assert.deepEqual(updated.workspace.validRoots, [rootB])
+  } finally {
+    await h?.cleanup()
+    await fs.rm(base, { recursive: true, force: true })
+  }
+})

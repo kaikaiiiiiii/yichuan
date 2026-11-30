@@ -58,6 +58,8 @@ export interface E2eHarnessOptions {
   workspaceRoot?: string
   /** D88: app workspace directory used by the automatic first-level scan. */
   appWorkspaceRoot?: string
+  /** D99: several workspace roots; takes precedence over `appWorkspaceRoot`. */
+  appWorkspaceRoots?: string[]
   /** PAT written for every permission item; defaults to `test-pat`. */
   pat?: string
   /** Simulate GitHub returning 204/no run id for workflow_dispatch. */
@@ -241,8 +243,10 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
     }
   ]
   config.github.activeAccountId = accountId
-  if (options.appWorkspaceRoot !== undefined) {
-    config.workspace = { root: path.resolve(options.appWorkspaceRoot) }
+  if (options.appWorkspaceRoots !== undefined) {
+    config.workspace = { roots: options.appWorkspaceRoots.map((root) => path.resolve(root)) }
+  } else if (options.appWorkspaceRoot !== undefined) {
+    config.workspace = { roots: [path.resolve(options.appWorkspaceRoot)] }
   }
   config.advanced = {
     ...config.advanced,

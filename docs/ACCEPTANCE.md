@@ -132,7 +132,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **162 tests / 162 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 内核单测 + 端到端 | `cd app && npm test` | **164 tests / 164 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
 | 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **162/162**；`npm run test:relay` **64/64**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **164/164**；`npm run test:relay` **64/64**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -269,7 +269,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 多账号同时自检 | A 自检中切到 B 再自检 | 两个 doctor 任务并发，各自更新自己的 `relay.lastSelfCheck` |
 | 任务账号绑定 | 查看任务中心 | 自检 doctor 任务带发起时的 `accountId`，不再是无账号任务 |
 | 结果展示 | 自检完成 | 当前账号显示通过/失败结果；失败显示原因 |
-| 自动化覆盖 | `e2e.doctor` 后台自检用例 | 立即返回、任务带账号、运行中可切账号、结果写到原账号（162/162） |
+| 自动化覆盖 | `e2e.doctor` 后台自检用例 | 立即返回、任务带账号、运行中可切账号、结果写到原账号（164/164） |
 
 ## 15. 设置页清理与任务保留（D92）
 
@@ -282,7 +282,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 非法保留数量 | 输入 0 或 10001 | 提示必须是 1–10000，不保存 |
 | 清空已完成 | 任务中心 → 清空已完成任务记录 | 弹二次确认；确认后只删除 done，进行中/失败/失效/已跳过/已取消保留 |
 | OneDrive 容量 | 授权后或首次打开设置 | 自动拉取并显示「已用 / 总量」；无需手动刷新 |
-| 自动化覆盖 | `unit.engine.store` retention 用例 | trim 自定义上限与 clearCompleted 只删 done（162/162） |
+| 自动化覆盖 | `unit.engine.store` retention 用例 | trim 自定义上限与 clearCompleted 只删 done（164/164） |
 
 ## 16. 多账号同步账号选择（D93）
 
@@ -291,7 +291,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 当前账号不拥有目标仓库 | 激活 k6i，同步 `kaikaiiiiiii/zcode-helper` | 任务自动绑定 owner 账号 `kaikaiiiiiii`，替身 push 成功，而不是用 k6i 的 PAT 失败 |
 | 探测远端 | 对象 owner 与当前账号不同 | 使用 owner 账号的 read/pull PAT 探测 |
 | 重试失败任务 | 旧任务绑错账号 | 重试时按目标 owner 重新绑定账号 |
-| 自动化覆盖 | `e2e.push.test.ts` 新用例 | 当前账号非 owner 时 sync 仍成功（162/162） |
+| 自动化覆盖 | `e2e.push.test.ts` 新用例 | 当前账号非 owner 时 sync 仍成功（164/164） |
 
 ## 17. 每库替身账号（D94）
 
@@ -301,7 +301,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 独立保存 | 切换到另一个账号 | `objects.accountId` 写入该 repo，不影响其他 repo |
 | 后续任务 | 切换后 push/fetch/sync | 任务使用所选账号的 PAT 与替身 |
 | 显式覆盖 | 账号与 owner 不同 | 优先使用显式选择，而不是 D93 的 owner 默认 |
-| 自动化覆盖 | `e2e.push.test.ts` 新增断言 | setObjectAccount 持久化，随后 createTask 绑定该账号（162/162） |
+| 自动化覆盖 | `e2e.push.test.ts` 新增断言 | setObjectAccount 持久化，随后 createTask 绑定该账号（164/164） |
 
 ## 18. `HEAD` 哨兵克隆修复（D95）
 
@@ -311,7 +311,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 失败提示 | 旧版本 | 替身拒绝裸 `HEAD`，APP 误报 internal / 提示导出日志 |
 | 任务记录 | 成功后查看任务 | `target.ref` 已是完整 ref，不再停留在 `HEAD` |
 | 实际验证 | 克隆 `wilkcraft/stikly` | 任务 done，`D:\Coding\stikly` 出现 `.git` 与 `commit 1.4.8` |
-| 自动化覆盖 | `unit.engine.remoteBranches.test.ts` | 无 ref clone 断言 done + target `refs/heads/main`（162/162） |
+| 自动化覆盖 | `unit.engine.remoteBranches.test.ts` | 无 ref clone 断言 done + target `refs/heads/main`（164/164） |
 
 ## 19. 2026-11-28 审计修复回归（D96）
 
@@ -337,7 +337,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 切走后 | 切到另一个账号 | 原账号保持同一时间，不再回落到旧的 6 天前 |
 | 切回 | 再切回原账号 | 时间仍为持久化值，不出现两个值 |
 | 切换瞬间 | 切换账号 | 先把 outgoing 账号的 live report 写回再切 |
-| 自动化覆盖 | `unit.engine.accounts.test.ts` | 先把账号时间改成 6 天前，snapshot 后切走/切回，时间不回归（162/162） |
+| 自动化覆盖 | `unit.engine.accounts.test.ts` | 先把账号时间改成 6 天前，snapshot 后切走/切回，时间不回归（164/164） |
 
 ## 21. 终态任务进度条（D98）
 
@@ -349,3 +349,16 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | run 结束等待结果 | 自检 / 下行任务 | 阶段切到「回传」，期间不再显示「执行」 |
 | 自检失败 | doctor run failure | 最多等 5 秒失败结果包，随后进入失败组 |
 | 实机检查 | 任务中心 | `进行中 0`，失败自检任务全段红色、阶段「失败」 |
+
+## 22. 多根工作区与本地库筛选（D99）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 旧配置迁移 | 启动带 `workspace.root` 的 config.json | 自动变成 `workspace.roots: [root]`，无需用户操作 |
+| 多行编辑 | 设置 → 工作区，输入 3 行并保存 | 每行一个目录；`roots` 保留全部，`validRoots` 只含存在的目录 |
+| 缺失路径 | 输入不存在的盘符 | 保存不报错；扫描与下拉忽略该路径 |
+| 多根扫描 | 两个存在根各有一个子目录 | 两个子目录都登记进本地库（`scanner` 与 e2e 用例） |
+| 下拉筛选 | 本地库左上角选择某个工作区 | 只显示该工作区下的库；搜索与多选只作用于可见列表 |
+| 所有工作区 | 选择「所有工作区」 | 恢复全部库 |
+| 批量安全 | 多选后切换工作区 | 自动退出批量选择，不会误操作隐藏的库 |
+| 实机检查 | 本地库 | 下拉显示「所有工作区」+「Coding（D:\\Coding）」；切到空工作区显示「没有匹配的代码库。」 |
