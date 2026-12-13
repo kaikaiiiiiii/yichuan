@@ -827,6 +827,10 @@ export interface WorkspaceRefreshResult {
   added: number
   updated: number
   missing: number
+  /** D110: repositories whose local↔remote relation was probed. */
+  probed: number
+  /** D110: probes that failed (badge becomes 未知; the card still updates). */
+  failed: number
 }
 
 export interface AppSnapshot {
@@ -880,7 +884,11 @@ export interface AppSnapshot {
 
 export type ServiceEvent =
   | { type: 'snapshot-changed'; reason: string }
-  | { type: 'object-updated'; object: ObjectRecord }
+  /**
+   * D110: `badge` lets a card update as soon as its probe lands, without
+   * rebuilding the whole snapshot. Other producers may omit it.
+   */
+  | { type: 'object-updated'; object: ObjectRecord; badge?: SyncBadge }
   | { type: 'task-updated'; task: TaskRecord }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; message: string; taskId?: string }
 

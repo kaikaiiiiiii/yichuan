@@ -285,10 +285,14 @@ export function ObjectsScreen() {
   const refreshLibrary = (): void => {
     void app.run('刷新本地库', async () => {
       // D104: the manual refresh is a deep scan of the workspace on screen.
+      // D110: it also probes every GitHub-backed repo in that scope, so each
+      // card's badge updates as soon as its own probe lands.
       const result = await api.refreshWorkspace(libraryScope.kind === 'workspace' ? libraryScope.root : null)
       const parts: string[] = []
       if (result.added > 0) parts.push(`新增 ${result.added} 个`)
       if (result.updated > 0) parts.push(`更新 ${result.updated} 个`)
+      if (result.probed > 0) parts.push(`已检查远端 ${result.probed} 个`)
+      if (result.failed > 0) parts.push(`${result.failed} 个远端检查失败`)
       if (result.missing > 0) parts.push(`${result.missing} 个目录缺失`)
       app.toast(parts.length > 0 ? `${parts.join('，')}。` : '已是最新。')
       await app.reload()
@@ -390,7 +394,7 @@ export function ObjectsScreen() {
           <button
             type="button"
             className="library-refresh"
-            title="检查登记的本地库目录是否还存在；不存在的条目会从列表移除"
+            title="重新扫描本地库，并检查每个 git 库与远端是否一致（只读远端，不改任何东西）"
             aria-label="刷新本地库"
             disabled={refreshingLibrary}
             onClick={refreshLibrary}

@@ -123,7 +123,14 @@ export function App() {
             ...prev,
             objects: prev.objects.map((item) =>
               item.id === object.id
-                ? { ...object, badge: item.badge, activeTaskIds: item.activeTaskIds, missing: item.missing }
+                ? {
+                    ...object,
+                    // D110: a probe carries the freshly derived badge; other
+                    // producers keep the one from the last snapshot.
+                    badge: event.badge ?? item.badge,
+                    activeTaskIds: item.activeTaskIds,
+                    missing: item.missing
+                  }
                 : item
             )
           }

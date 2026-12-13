@@ -1741,6 +1741,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     return child === parent || child.startsWith(`${parent}${path.sep}`) || child.startsWith(`${parent}/`)
   }
 
+  /** D110: run at most `limit` workers; used for per-repo remote probes. */
+  async function mapLimit<T>(items: readonly T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+    let cursor = 0
+    const runners = new Array(Math.min(Math.max(1, limit), Math.max(1, items.length))).fill(null).map(async () => {
+      for (;;) {
+        const position = cursor
+        cursor += 1
+        if (position >= items.length) return
+        await worker(items[position] as T)
+      }
+    })
+    await Promise.all(runners)
+  }
+
   /** D105: true when at least one stored object predates the metadata cache. */
   function objectRowsLackMetadata(): boolean {
     try {
@@ -2796,13 +2810,14 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
      */
     async refreshWorkspace(root: string | null): Promise<WorkspaceRefreshResult> {
       return withBusy('刷新本地库', async () => {
-        const result: WorkspaceRefreshResult = { added: 0, updated: 0, missing: 0 }
+        const result: WorkspaceRefreshResult = { added: 0, updated: 0, missing: 0, probed: 0, failed: 0 }
         const configured = config().workspace.roots
         const scoped = root !== null
+        const present = new Set<string>()
 
         if (scoped) {
           const discovered = await discoverWorkspaceEntries([root])
-          const present = new Set(discovered.entries.map((entry) => localPathKey(entry.path)))
+          for (const entry of discovered.entries) present.add(localPathKey(entry.path))
           for (const entry of discovered.entries) {
             const record = index.findByPath(entry.path)
             if (!record) {
@@ -2858,6 +2873,43 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
           }
         }
 
+        // D110: the library refresh also runs the drawer's "刷新" (probe) for
+        // every GitHub-backed repo in this scope. Each probe emits its own
+        // object-updated with the fresh badge, so cards update one by one.
+        const probeTargets: ObjectRecord[] = []
+        for (const record of index.list()) {
+          if (record.kind !== 'repo' || record.remote === null) continue
+          if (record.path.startsWith('remote://')) continue
+          if (root !== null) {
+            if (!present.has(localPathKey(record.path))) continue
+            if (!isUnderPath(record.path, root)) continue
+          } else if (configured.some((item) => isUnderPath(record.path, item))) {
+            continue
+          }
+          probeTargets.push(record)
+        }
+        await mapLimit(probeTargets, 4, async (record) => {
+          try {
+            const fresh = index.get(record.id) ?? record
+            const probe = await probes.probe(fresh, accountForObject(fresh)?.id ?? undefined)
+            const updated = index.get(record.id) ?? fresh
+            // A repo with an in-flight task must keep saying 同步中 while the
+            // background refresh runs (the final reload would fix it anyway).
+            const activeTaskIds = taskStore
+              .list()
+              .filter((task) => task.objectId === updated.id && !isTerminalState(task.state))
+              .map((task) => task.id)
+            emit({ type: 'object-updated', object: updated, badge: deriveBadge(updated, probe, activeTaskIds) })
+            result.probed += 1
+          } catch (error) {
+            result.failed += 1
+            logger.warn('service', '刷新本地库时探测远端失败', {
+              objectId: record.id,
+              error: describeErrorForLog(error)
+            })
+          }
+        })
+
         workspaceRootsCache = null
         emit({ type: 'snapshot-changed', reason: 'workspace-refresh' })
         return result
@@ -2909,8 +2961,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const object = await refreshObjectById(id)
       return withBusy('探测中', async () => {
         const result = await probes.probe(object, accountForObject(object)?.id ?? undefined)
+        const updated = index.get(id) ?? object
+        // D110: update the card immediately, then refresh the rest of the snapshot.
+        emit({ type: 'object-updated', object: updated, badge: deriveBadge(updated, result) })
         emit({ type: 'snapshot-changed', reason: 'probe' })
-        return { object: index.get(id) ?? object, probe: result }
+        return { object: updated, probe: result }
       })
     },
 

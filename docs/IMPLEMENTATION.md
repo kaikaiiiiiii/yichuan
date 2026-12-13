@@ -216,3 +216,4 @@ SQLite 的 `tasks`/`objects` 行内保存完整 JSON 载荷（便于无损沿用
 `yic` CLI（P2：消费本机 HTTP API 即可）、并发（引擎已按多任务建模）、多账号（凭据键可加前缀）、
 LFS/submodule/partial clone（明确不支持并报错）、通知进阶、深色模式等（GUI.md §10 已明确不做）。
 | P46 | API 代理（D109） | 代理三模式存 `config.proxy`；`core/config/proxy.ts` 纯映射到 Chromium `{mode,proxyRules}`，`main/proxy.ts` 用 `session.setProxy` 应用并 `closeAllConnections`；main 把 `net.fetch` 注入 `ServiceDeps.fetch`，再传入 GitHub / Graph / OAuth 客户端，因此只有 API 走代理；git 子进程不注入代理环境变量。manual 不完整时运行时回退 system，保存时校验地址与 1–65535 端口 |
+| P47 | 本地库刷新含远端一致性（D110） | `refreshWorkspace` 深度扫描后，对范围内每个 GitHub git 库执行 `probes.probe`（并发 4，跳过无远端/remote:///非 git），每个库完成即 `emit` 带 `badge` 的 `object-updated`；`WorkspaceRefreshResult` 增加 `probed`/`failed`，`ServiceEvent.object-updated` 增加可选 `badge` |

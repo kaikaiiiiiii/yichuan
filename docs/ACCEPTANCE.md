@@ -463,3 +463,19 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 > 1) `session.setProxy({ mode: 'fixed_servers', proxyRules: '127.0.0.1:<port>' })` 后 `net.fetch('http://proxy-smoke.invalid/ping')` 返回 200 `PROXIED`，本机代理记录到 `GET http://proxy-smoke.invalid/ping` —— **手动代理对 net.fetch 生效**；
 > 2) 切到 `{ mode: 'direct' }` 后访问本机 HTTP 服务返回 `LOCAL`，代理未再收到请求 —— **直连模式生效且回环绕过代理**。
 > 未做的部分：真实 Clash/PAC 环境下的「跟随系统」、以及带鉴权的代理（当前只支持无鉴权 host:port）。
+
+
+## 29. 本地库刷新包含远端一致性检查（D110）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 手动刷新 | 本地库工具栏点刷新（某工作区） | 深度扫描该工作区的一级子目录；随后对范围内每个 GitHub git 库执行一次探测（同抽屉「刷新」，只读远端 ref） |
+| 卡片逐张更新 | 刷新期间观察网格 | 每完成一个库，该库卡片的 badge 立即变化（object-updated 携带新 badge），不需要等整轮结束 |
+| 范围 | 在某个工作区点刷新；再在「其他」点刷新 | 只处理该工作区的库；「其他」作为独立范围，只处理不属于任何工作区的库（仅用于范围划分） |
+| 跳过项 | 无 GitHub 远端的库 / remote:// / 普通目录 | 不探测，保持原状态 |
+| 失败 | 某个库探测失败（断网/无权限） | 该库 badge 变「未知」，计入「N 个远端检查失败」，其它库继续 |
+| 汇总 | 刷新结束 | toast 显示：新增 / 更新 / 已检查远端 N 个 / N 个远端检查失败 / N 个目录缺失 |
+| 自动化覆盖 | e2e.libraryRefresh.test.ts | 2 项：其他范围逐库探测并发出带 badge 的 object-updated；工作区范围只探测该根下的库（177/177） |
+
+> 手工观感（卡片动画、大库量下的并发耗时）未在本环境验证；探测并发为 4，GitHub API 速率限制下大量库可能耗时较长。
+
