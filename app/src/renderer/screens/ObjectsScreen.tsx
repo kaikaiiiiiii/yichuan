@@ -19,7 +19,7 @@ import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu'
 import { Dialog } from '../components/Dialog'
 import { PublishDialog } from '../components/PublishDialog'
 import { useMultiSelect } from '../useMultiSelect'
-import { ALL_WORKSPACES, workspaceLabel, workspaceOfPath } from '../workspace'
+import { isInScope, isWorkspaceRoot, workspaceLabel } from '../workspace'
 
 function SortIcon({ byName }: { byName: boolean }) {
   return (
@@ -71,15 +71,10 @@ export function ObjectsScreen() {
   const [cloneOpen, setCloneOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<'activity' | 'name'>('activity')
-  /** D99: `ALL_WORKSPACES` shows everything; otherwise a valid workspace root. */
-  const [workspaceFilter, setWorkspaceFilter] = useState<string>(ALL_WORKSPACES)
-  const validRoots = snapshot.workspace.validRoots
-
-  useEffect(() => {
-    if (workspaceFilter !== ALL_WORKSPACES && !validRoots.includes(workspaceFilter)) {
-      setWorkspaceFilter(ALL_WORKSPACES)
-    }
-  }, [workspaceFilter, validRoots])
+  /** D100: the sidebar owns the scope; this screen only renders it. */
+  const { libraryScope } = app
+  const workspaceRoots = snapshot.workspace.validRoots
+  const scopeKey = libraryScope.kind === 'workspace' ? libraryScope.root : 'other'
 
   const selectedId = view.kind === 'object' ? view.id : null
 
@@ -155,14 +150,13 @@ export function ObjectsScreen() {
     // local paths start with `D:\...`, so including `path` here made a single
     // letter look like it did nothing.
     const nameOnly = needle.length === 1
-    // D99: the workspace filter is applied before search, so search and
-    // multi-select only ever operate on the visible workspace's objects.
-    const scoped =
-      workspaceFilter === ALL_WORKSPACES
-        ? snapshot.objects
-        : snapshot.objects.filter(
-            (object) => workspaceOfPath(object.path, [workspaceFilter]) !== null
-          )
+    // D100: a workspace root is a container, never a library — and the sidebar
+    // scope is applied before search, so search and multi-select only ever
+    // operate on the visible workspace's objects.
+    const scoped = snapshot.objects.filter(
+      (object) =>
+        !isWorkspaceRoot(object.path, workspaceRoots) && isInScope(object.path, libraryScope, workspaceRoots)
+    )
     const filtered = needle
       ? scoped.filter((object) => {
           if (object.name.toLowerCase().includes(needle)) return true
@@ -181,17 +175,17 @@ export function ObjectsScreen() {
       return b.lastActivityAt - a.lastActivityAt
     })
     return filtered
-  }, [snapshot.objects, search, sort, workspaceFilter])
+  }, [snapshot.objects, search, sort, libraryScope, workspaceRoots])
 
   const visibleIds = useMemo(() => objects.map((object) => object.id), [objects])
   const multi = useMultiSelect('objects', visibleIds)
 
-  // D99: a selection that is no longer visible must not survive a workspace
+  // D100: a selection that is no longer visible must not survive a workspace
   // switch, otherwise the batch drawer would act on hidden libraries.
   const multiExit = multi.exit
   useEffect(() => {
     multiExit()
-  }, [workspaceFilter, multiExit])
+  }, [scopeKey, multiExit])
 
   // --- Drag & drop from the OS (D72) ---------------------------------------
   const [dropCount, setDropCount] = useState(0)
@@ -301,7 +295,7 @@ export function ObjectsScreen() {
           </div>
           <h2 className="empty-title">还没有本地库</h2>
           <p className="empty-subtitle">
-            工作目录下的一级子目录会自动加入本地库；也可以从远端克隆，或手动添加一个目录。
+            工作区下的一级子目录会自动加入本地库；也可以从远端克隆，或手动添加一个目录。
           </p>
           <div className="entry-row">
             <button type="button" className="entry-card" onClick={() => setCloneOpen(true)}>
@@ -337,27 +331,21 @@ export function ObjectsScreen() {
 
   const repoCount = objects.filter((object) => object.kind === 'repo').length
   const dirCount = objects.length - repoCount
+  const scopeTitle = libraryScope.kind === 'workspace' ? libraryScope.root : '不属于任何工作区的本地库'
 
   return (
     <section className="library" ref={sectionRef} {...dragProps}>
       <header className="library-head">
         <div>
-          {/* D99: workspace selector — top-left of the library panel. */}
+          {/* D100: the sidebar picks the scope; this line only names it. */}
           <div className="library-workspace">
-            <label htmlFor="library-workspace-select">工作区：</label>
-            <select
-              id="library-workspace-select"
-              className="input library-workspace-select"
-              value={workspaceFilter}
-              onChange={(event) => setWorkspaceFilter(event.target.value)}
-            >
-              <option value={ALL_WORKSPACES}>所有工作区</option>
-              {validRoots.map((root) => (
-                <option key={root} value={root} title={root}>
-                  {workspaceLabel(root)}（{root}）
-                </option>
-              ))}
-            </select>
+            <span className="library-workspace-label">工作区</span>
+            <span className="library-workspace-name" title={scopeTitle}>
+              {libraryScope.kind === 'workspace' ? workspaceLabel(libraryScope.root) : '其他'}
+            </span>
+            <span className="library-workspace-path" title={scopeTitle}>
+              {libraryScope.kind === 'workspace' ? libraryScope.root : '不属于任何工作区的本地库'}
+            </span>
           </div>
           <h1 className="screen-title">本地库</h1>
           <p className="screen-subtitle">
@@ -425,7 +413,13 @@ export function ObjectsScreen() {
       </header>
 
       {objects.length === 0 ? (
-        <p className="library-empty">没有匹配的代码库。</p>
+        <p className="library-empty">
+          {search.trim().length > 0
+            ? '没有匹配的代码库。'
+            : libraryScope.kind === 'workspace'
+              ? '这个工作区还没有本地库。'
+              : '没有工作区之外的本地库。'}
+        </p>
       ) : (
         <div className="library-grid">
           {objects.map((object) => (

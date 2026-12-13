@@ -1,20 +1,29 @@
 /**
  * Sidebar — permanent left rail (GUI.md §1/§2.1).
  *
- * The object list lives in the main "代码库" panel now; the rail only carries
- * destinations: 代码库 / 任务中心 / 设置.
+ * The object list lives in the main panel; the rail only carries destinations:
+ * 工作区 (D100: one row per workspace, plus 其他) / Github 账号 / 任务中心 / 设置.
  */
 
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../state'
 import { isActiveTask } from '../format'
+import { scopeObjectCount, workspaceLabel } from '../workspace'
 
 function LibraryIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M2.2 4.4a1.4 1.4 0 0 1 1.4-1.4h3l1.5 1.8h4.3a1.4 1.4 0 0 1 1.4 1.4v6.4a1.4 1.4 0 0 1-1.4 1.4H3.6a1.4 1.4 0 0 1-1.4-1.4z" />
       <path d="M2.4 7.2h11.2" />
+    </svg>
+  )
+}
+
+function WorkspaceIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.2 4.4a1.4 1.4 0 0 1 1.4-1.4h3l1.5 1.8h4.3a1.4 1.4 0 0 1 1.4 1.4v6.4a1.4 1.4 0 0 1-1.4 1.4H3.6a1.4 1.4 0 0 1-1.4-1.4z" />
     </svg>
   )
 }
@@ -46,12 +55,14 @@ function SettingsIcon() {
 }
 
 export function Sidebar() {
-  const { snapshot, view, setView, switchAccount } = useApp()
+  const { snapshot, view, setView, switchAccount, libraryScope, setLibraryScope } = useApp()
   const libraryActive = view.kind === 'objects' || view.kind === 'object'
   const githubActive = view.kind === 'github'
   const activeTasks = snapshot.tasks.filter(isActiveTask).length
   const githubRepoCount = snapshot.github.remoteRepos?.repos.length ?? 0
   const accounts = snapshot.github.accounts
+  const workspaceRoots = snapshot.workspace.validRoots
+  const others = scopeObjectCount(snapshot.objects, { kind: 'other' }, workspaceRoots)
   // Avatars cannot be loaded from the network here (D68): the relay downloads
   // them into the app cache and the main process hands them over as data URLs.
   const [avatars, setAvatars] = useState<Record<string, string>>({})
@@ -82,16 +93,65 @@ export function Sidebar() {
       </div>
 
       <nav className="sidebar-nav sidebar-nav--primary" aria-label="工作区">
-        <button
-          type="button"
-          className={`sidebar-nav-btn${libraryActive ? ' is-active' : ''}`}
-          onClick={() => setView({ kind: 'objects' })}
-          aria-current={libraryActive ? 'page' : undefined}
-        >
-          <LibraryIcon />
-          <span className="sidebar-nav-label">本地库</span>
-          <span className="sidebar-nav-count sidebar-nav-count--objects">{snapshot.objects.length}</span>
-        </button>
+        {/* 工作区是分组标题；每个工作区一行，点击即切换本地库的显示范围（D100）。 */}
+        <div className="sidebar-group">
+          <div className="sidebar-nav-btn sidebar-nav-btn--static" aria-hidden="true">
+            <LibraryIcon />
+            <span className="sidebar-nav-label">工作区</span>
+          </div>
+          {workspaceRoots.length === 0 ? (
+            <div className="sidebar-workspace-empty">
+              {snapshot.workspace.roots.length === 0 ? '未添加工作区' : '工作区当前不可用'}
+            </div>
+          ) : (
+            workspaceRoots.map((root) => {
+              const active = libraryActive && libraryScope.kind === 'workspace' && libraryScope.root === root
+              return (
+                <button
+                  key={root}
+                  type="button"
+                  className={`sidebar-nav-btn sidebar-workspace${active ? ' is-active' : ''}`}
+                  onClick={() => {
+                    setLibraryScope({ kind: 'workspace', root })
+                    setView({ kind: 'objects' })
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  title={root}
+                >
+                  <span className="sidebar-workspace-mark" aria-hidden="true">
+                    <WorkspaceIcon />
+                  </span>
+                  <span className="sidebar-nav-label sidebar-nav-label--account">{workspaceLabel(root)}</span>
+                  <span className="sidebar-nav-count sidebar-nav-count--objects">
+                    {scopeObjectCount(snapshot.objects, { kind: 'workspace', root }, workspaceRoots)}
+                  </span>
+                </button>
+              )
+            })
+          )}
+          {workspaceRoots.length === 0 || others > 0 ? (
+            <button
+              type="button"
+              className={`sidebar-nav-btn sidebar-workspace${
+                libraryActive && libraryScope.kind === 'other' ? ' is-active' : ''
+              }`}
+              onClick={() => {
+                setLibraryScope({ kind: 'other' })
+                setView({ kind: 'objects' })
+              }}
+              aria-current={libraryActive && libraryScope.kind === 'other' ? 'page' : undefined}
+              title="不属于任何工作区的本地库"
+            >
+              <span className="sidebar-workspace-mark" aria-hidden="true">
+                <WorkspaceIcon />
+              </span>
+              <span className="sidebar-nav-label sidebar-nav-label--account">其他</span>
+              {others > 0 ? (
+                <span className="sidebar-nav-count sidebar-nav-count--objects">{others}</span>
+              ) : null}
+            </button>
+          ) : null}
+        </div>
 
         {/* Github 只是分组标题；真正的入口是下面每个账号（D66）。 */}
         <div className="sidebar-group">

@@ -10,6 +10,7 @@
 import { createContext, useContext } from 'react'
 import type { AppSnapshot } from '../core/types'
 import type { RendererError } from './api'
+import type { LibraryScope } from './workspace'
 
 /** Exactly one screen is visible at a time (GUI.md §1: 侧栏 + 主屏). */
 export type View =
@@ -45,6 +46,9 @@ export interface AppContextValue {
   snapshot: AppSnapshot
   view: View
   setView(view: View): void
+  /** D100: which workspace the library grid is scoped to (`其他` = outside all). */
+  libraryScope: LibraryScope
+  setLibraryScope(scope: LibraryScope): void
   /** D81: current multi-selection; empty/no selection means no batch drawer. */
   batchSelection: BatchSelection | null
   setBatchSelection(selection: BatchSelection | null): void

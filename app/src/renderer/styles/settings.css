@@ -497,11 +497,38 @@
   margin-bottom: 0;
 }
 
-.settings-textarea {
-  width: 100%;
-  min-height: 92px;
-  resize: vertical;
-  line-height: 1.55;
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+/* D100: workspaces are a label list, edited only through the directory picker. */
+.workspace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
+.workspace-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-label {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border-1, rgba(255, 255, 255, 0.12));
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface-2);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.workspace-remove {
+  flex: none;
+}
+
+.workspace-empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+}

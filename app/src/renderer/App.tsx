@@ -23,6 +23,7 @@ import { TaskCenterScreen } from './screens/TaskCenterScreen'
 import { AppContext, type AppContextValue, type BatchSelection, type NotifyErrorOptions, type UiError, type View } from './state'
 import { BatchLocalDrawer } from './components/BatchLocalDrawer'
 import { BatchRemoteDrawer } from './components/BatchRemoteDrawer'
+import type { LibraryScope } from './workspace'
 
 const RELOAD_DEBOUNCE_MS = 300
 const TOAST_MS = 4500
@@ -41,6 +42,8 @@ export function App() {
   const [error, setError] = useState<UiError | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [addObjectOpen, setAddObjectOpen] = useState(false)
+  /** D100: null means "not chosen yet" — resolved to the first valid workspace. */
+  const [libraryScope, setLibraryScope] = useState<LibraryScope | null>(null)
 
   const reloadTimer = useRef<number | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -209,12 +212,27 @@ export function App() {
     return set
   }, [localBusy, snapshot])
 
+  /**
+   * D100: the sidebar always points at exactly one scope. A workspace that
+   * disappeared (unplugged drive) falls back to the first existing one; `其他`
+   * stays put because it never becomes invalid.
+   */
+  const resolvedLibraryScope = useMemo<LibraryScope>(() => {
+    const validRoots = snapshot?.workspace.validRoots ?? []
+    if (libraryScope?.kind === 'other') return libraryScope
+    if (libraryScope !== null && validRoots.includes(libraryScope.root)) return libraryScope
+    const first = validRoots[0]
+    return first === undefined ? { kind: 'other' } : { kind: 'workspace', root: first }
+  }, [libraryScope, snapshot?.workspace.validRoots])
+
   const contextValue = useMemo<AppContextValue | null>(() => {
     if (!snapshot) return null
     return {
       snapshot,
       view,
       setView,
+      libraryScope: resolvedLibraryScope,
+      setLibraryScope,
       batchSelection,
       setBatchSelection,
       error,
@@ -234,6 +252,7 @@ export function App() {
   }, [
     snapshot,
     view,
+    resolvedLibraryScope,
     batchSelection,
     setBatchSelection,
     error,

@@ -21,6 +21,7 @@ import { useNow } from '../useNow'
 import { StateChip } from '../components/Badge'
 import { Dialog } from '../components/Dialog'
 import { PatDialog } from '../components/PatDialog'
+import { isWorkspaceRoot } from '../workspace'
 
 export function SettingsScreen() {
   const app = useApp()
@@ -41,7 +42,6 @@ export function SettingsScreen() {
   const [patTarget, setPatTarget] = useState<{ item?: PermissionItem } | null>(null)
   const [removePatOpen, setRemovePatOpen] = useState(false)
   const [permissionsOpen, setPermissionsOpen] = useState(false)
-  const [workspaceDraft, setWorkspaceDraft] = useState(snapshot.workspace.roots.join('\n'))
   const [concurrencyDraft, setConcurrencyDraft] = useState(String(snapshot.taskConcurrency))
   const [concurrencyError, setConcurrencyError] = useState<string | null>(null)
   const [retentionDraft, setRetentionDraft] = useState(String(snapshot.taskHistoryLimit))
@@ -55,10 +55,6 @@ export function SettingsScreen() {
   const accounts = snapshot.github.accounts
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
-
-  useEffect(() => {
-    setWorkspaceDraft(snapshot.workspace.roots.join('\n'))
-  }, [snapshot.workspace.roots.join('\n')])
 
   useEffect(() => {
     setConcurrencyDraft(String(snapshot.taskConcurrency))
@@ -223,38 +219,42 @@ export function SettingsScreen() {
       app.toast(`已清空 ${removed} 条已完成任务记录。`)
     })
   }
-  const chooseWorkspace = async (): Promise<void> => {
-    const first = workspaceDraft
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .find((line) => line.length > 0)
-    const picked = await api.pickDirectory({ title: '选择工作区', defaultPath: first ?? undefined })
-    if (!picked) return
-    // D99: the picker appends a line; the textarea stays the source of truth.
-    setWorkspaceDraft((current) => {
-      const lines = current
-        .split(/\r?\n/u)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0)
-      if (lines.some((line) => line.toLowerCase() === picked.toLowerCase())) return lines.join('\n')
-      return [...lines, picked].join('\n')
-    })
+  /**
+   * D100: workspaces are added and removed through the directory picker only —
+   * no free-text path entry, so a typo can no longer become a silent root.
+   * Every change is saved immediately (there is nothing to "confirm").
+   */
+  const workspaceRoots = snapshot.workspace.roots
+  const saveWorkspaceRoots = (roots: string[], message: string): void => {
+    void app
+      .run('保存工作区', async () => {
+        await api.setWorkspace(roots)
+        return true
+      })
+      .then((done) => {
+        if (done) {
+          app.toast(message)
+          void app.reload()
+        }
+      })
   }
-
-  const saveWorkspace = (): void => {
-    const roots = workspaceDraft
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-    void app.run('保存工作区', async () => {
-      await api.setWorkspace(roots)
-      return true
-    }).then((done) => {
-      if (done) {
-        app.toast('工作区已保存。')
-        void app.reload()
-      }
+  const addWorkspace = async (): Promise<void> => {
+    const picked = await api.pickDirectory({
+      title: '选择工作区',
+      defaultPath: workspaceRoots[0] ?? undefined
     })
+    if (!picked) return
+    if (isWorkspaceRoot(picked, workspaceRoots)) {
+      app.toast('这个目录已经在工作区列表里。')
+      return
+    }
+    saveWorkspaceRoots([...workspaceRoots, picked], '已添加工作区。')
+  }
+  const removeWorkspace = (root: string): void => {
+    saveWorkspaceRoots(
+      workspaceRoots.filter((item) => item !== root),
+      '已移除工作区。'
+    )
   }
 
   const toggleNotifications = (enabled: boolean): void => {
@@ -672,23 +672,33 @@ export function SettingsScreen() {
       {/* 工作区 ------------------------------------------------------------ */}
       <SettingsSection
         title="工作区"
-        desc="每行一个目录。存在的目录会扫描其一级子目录加入本地库；不存在的路径会被静默忽略。"
+        desc="每个工作区是一个目录：它的一级子目录会成为本地库。工作区本身不会出现在父工作区的本地库里。"
       >
         <div className="form">
-          <textarea
-            className="input settings-textarea"
-            rows={4}
-            value={workspaceDraft}
-            placeholder={'D:\\code\nD:\\work'}
-            spellCheck={false}
-            onChange={(event) => setWorkspaceDraft(event.target.value)}
-          />
+          <div className="workspace-list">
+            {workspaceRoots.length === 0 ? (
+              <p className="workspace-empty">还没有工作区。</p>
+            ) : (
+              workspaceRoots.map((root) => (
+                <div className="workspace-row" key={root}>
+                  <span className="workspace-label" title={root}>
+                    {root}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm workspace-remove"
+                    onClick={() => removeWorkspace(root)}
+                    title="从工作区列表移除（不删除目录，也不影响已登记的本地库）"
+                  >
+                    移除
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
           <div className="form-row">
-            <button type="button" className="btn" onClick={() => void chooseWorkspace()}>
-              选择…
-            </button>
-            <button type="button" className="btn btn-primary" onClick={saveWorkspace}>
-              保存
+            <button type="button" className="btn" onClick={() => void addWorkspace()}>
+              选择目录…
             </button>
           </div>
         </div>
