@@ -240,6 +240,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   let lastRefreshAt: number | null = null
   let localInfo: LocalServiceInfo | null = null
   let engine: ReturnType<typeof createTaskEngine> | null = null
+  /** D108: the task list and engine are created after the window exists. */
+  let enginePromise: Promise<ReturnType<typeof createTaskEngine>> | null = null
   let httpServer: LocalHttpServer | null = null
   let autoRepoRefreshTimer: NodeJS.Timeout | null = null
   let workspaceScanTimer: NodeJS.Timeout | null = null
@@ -709,7 +711,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (await pathExists(avatarCachePath(key))) continue
       avatarRequests.add(key)
       try {
-        await requireEngine().enqueue({
+        await (await requireEngine()).enqueue({
           kind: 'download',
           url,
           destination: avatarCachePath(key),
@@ -789,11 +791,26 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
   // --- Engine --------------------------------------------------------------
 
-  function requireEngine(): NonNullable<typeof engine> {
-    if (!engine) {
-      throw new YichuanError('internal', '服务尚未初始化完成。', { action: 'retry' })
+  /**
+   * D108: tasks are not read before the UI exists. The first caller loads the
+   * task table, trims history and creates the engine; everybody else awaits the
+   * same promise. Snapshots do **not** await this — the task centre fills in
+   * when `tasks-loaded` arrives.
+   */
+  function requireEngine(): Promise<ReturnType<typeof createTaskEngine>> {
+    if (enginePromise === null) {
+      enginePromise = (async () => {
+        await taskStore.load().catch((error) => {
+          logger.warn('service', '加载任务记录失败', { error: describeErrorForLog(error) })
+        })
+        if (disposed) throw new YichuanError('internal', '服务正在关闭。', { action: 'none' })
+        await taskStore.trim(config().advanced.completedTaskRetention).catch(() => undefined)
+        if (engine === null) engine = createTaskEngine(engineDeps())
+        emit({ type: 'snapshot-changed', reason: 'tasks-loaded' })
+        return engine
+      })()
     }
-    return engine
+    return enginePromise
   }
 
   /**
@@ -965,6 +982,17 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
   async function buildSnapshot(): Promise<AppSnapshot> {
     const cfg = config()
+    // D108: the first snapshot (which only happens once the window exists)
+    // starts loading the task table in the background; this snapshot keeps the
+    // tasks it has and `tasks-loaded` refreshes the UI afterwards.
+    if (enginePromise === null) {
+      setImmediate(() => {
+        if (disposed) return
+        void requireEngine().catch((error) =>
+          logger.warn('service', '后台加载任务记录失败', { error: describeErrorForLog(error) })
+        )
+      })
+    }
     const tasks = taskStore.list()
     const objects = index.list()
     // D106: the first snapshot returns the **persisted** PAT report and probes
@@ -1152,8 +1180,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     try {
       await ensureTransferFolders()
       logger.info('service', '替身自检：派发 doctor 任务', { owner: address.owner, repo: address.repo })
-      const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检', accountId })
-      const settled = await requireEngine().waitFor(task.id, 180_000)
+      const task = await (await requireEngine()).enqueue({ kind: 'doctor', label: '自检', accountId })
+      const settled = await (await requireEngine()).waitFor(task.id, 180_000)
       logger.info('service', '替身自检：结束', { state: settled.state, ok: settled.error === null })
     } catch (error) {
       logger.warn('service', '部署后自检任务失败', { error: describeErrorForLog(error) })
@@ -1185,8 +1213,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     try {
       logger.info('service', '替身自检：开始', { accountId })
       await ensureTransferFolders()
-      const task = await requireEngine().enqueue({ kind: 'doctor', label: '自检', accountId })
-      const settled = await requireEngine().waitFor(task.id, 180_000)
+      const task = await (await requireEngine()).enqueue({ kind: 'doctor', label: '自检', accountId })
+      const settled = await (await requireEngine()).waitFor(task.id, 180_000)
       const account = accountById(accountId)
       const stored = account?.relay.lastSelfCheck ?? null
       if (settled.state === 'done' && stored) {
@@ -2022,11 +2050,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
           )
       })
       await index.save().catch(() => undefined)
-      await taskStore.load()
-      await taskStore.trim(config().advanced.completedTaskRetention).catch(() => undefined)
 
       serviceFile = await loadServiceFile()
-      engine = createTaskEngine(engineDeps())
 
       const port = config().advanced.httpPort
       const server = createLocalHttpServer({
@@ -2093,6 +2118,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       }
       await httpServer?.stop().catch(() => undefined)
       httpServer = null
+      // D108: let an in-flight lazy task load settle before the database closes.
+      await enginePromise?.catch(() => undefined)
       await engine?.dispose().catch(() => undefined)
       engine = null
       await taskStore.save().catch(() => undefined)
@@ -2601,7 +2628,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         lastActivityAt: clock.now()
       })
       emit({ type: 'object-updated', object: updated })
-      const task = await requireEngine().enqueue({
+      const task = await (await requireEngine()).enqueue({
         kind: 'snapshot',
         objectId: object.id,
         mode: request.mode === 'overlay' ? 'overlay' : 'mirror',
@@ -2903,7 +2930,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         : null
       const accountId = next.accountId ?? objectAccountId ?? activeAccount()?.id
       if (accountId) next = { ...next, accountId }
-      const task = await requireEngine().enqueue(next)
+      const task = await (await requireEngine()).enqueue(next)
       emit({ type: 'snapshot-changed', reason: 'task-created' })
       return task
     },
@@ -2958,7 +2985,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         ref = `refs/heads/${repoInfo.defaultBranch}`
       }
       const taskAccountId = request.accountId ?? accountForOwner(request.owner)?.id ?? activeAccount()?.id
-      const task = await requireEngine().enqueue({
+      const task = await (await requireEngine()).enqueue({
         kind: 'export',
         target: { url, ref },
         destination,
@@ -2999,7 +3026,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         return added
       }
 
-      const engineRef = requireEngine()
+      const engineRef = await requireEngine()
       const settled = await engineRef.waitFor(task.id, 10 * 60_000)
       if (settled.state !== 'done') {
         if (settled.state === 'failed' || settled.state === 'invalid' || settled.state === 'cancelled') {
@@ -3053,7 +3080,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         refs = list.filter((ref) => ref.type === 'branch').map((ref) => ref.ref)
       }
       const taskAccountId = request.accountId ?? accountForOwner(parsed.owner)?.id ?? activeAccount()?.id
-      const task = await requireEngine().enqueue({
+      const task = await (await requireEngine()).enqueue({
         kind: 'fetch',
         target: { url: parsed.url, ref: request.ref ?? '' },
         destination: request.destination,
@@ -3067,37 +3094,40 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     },
 
     async retryTask(id: string) {
-      const task = await requireEngine().retry(id)
+      const task = await (await requireEngine()).retry(id)
       emit({ type: 'snapshot-changed', reason: 'task-retry' })
       return task
     },
 
     /** D89: cancel one queued draft (not yet started/dispatched). */
     async cancelTask(id: string) {
-      const task = await requireEngine().cancel(id)
+      const task = await (await requireEngine()).cancel(id)
       emit({ type: 'snapshot-changed', reason: 'task-cancelled' })
       return task
     },
 
     /** D89: cancel every queued draft. */
     async cancelDraftTasks() {
-      const tasks = await requireEngine().cancelDrafts()
+      const tasks = await (await requireEngine()).cancelDrafts()
       emit({ type: 'snapshot-changed', reason: 'drafts-cancelled' })
       return tasks
     },
 
     /** D59: remove completed (done) history; in-flight/failed records remain. */
     async clearCompletedTasks() {
+      await requireEngine()
       const removed = await taskStore.clearCompleted()
       emit({ type: 'snapshot-changed', reason: 'completed-cleared' })
       return removed
     },
 
     async getTask(id: string) {
-      return requireEngine().get(id)
+      return (await requireEngine()).get(id)
     },
 
     async listTasks(filter?: TaskListFilter) {
+      // D108: the task table is loaded lazily; a direct query waits for it.
+      await requireEngine()
       return filterTasks(filter)
     },
 
@@ -3106,7 +3136,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         // D104: the explicit "检查/对账" action is a deep pass over every
         // library; the automatic path only does light scans.
         await refreshAllObjectMetadata()
-        await requireEngine().refreshAll()
+        await (await requireEngine()).refreshAll()
         lastRefreshAt = clock.now()
       })
       emit({ type: 'snapshot-changed', reason: 'refresh' })
@@ -3169,7 +3199,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (wanted) branches = branches.filter((branch) => wanted.has(branch.ref))
       branches = branches.slice().sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent))
 
-      const engineRef = requireEngine()
+      const engineRef = await requireEngine()
       const tasks: TaskRecord[] = []
       const defaultAccountId = activeAccount()?.id
 

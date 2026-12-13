@@ -433,3 +433,14 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 懒加载界面 | 首次打开设置 / 任务中心 / Github / 属性抽屉 | 只加载对应 chunk；首块 JS 346 KB → **282 KB** |
 | 后台迁移 | 冷启动 | `.yic/publish` 迁移与 D105 升级检查在 `setImmediate` 里执行，不阻塞 init |
 | 自动化覆盖 | `e2e.workspaceScan.test.ts` | 「startup: the workspace is not traversed until the library page asks (D107)」（168/168） |
+
+## 27. 任务表按需加载（D108）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 启动不读任务 | 冷启动（真实数据 611 条任务） | `init()` 不读 tasks；首个快照 `tasks = 0`、payload 205 KB（原 700 KB） |
+| 任务随后出现 | 首帧之后约 5 ms | `requireEngine()` 加载任务表、裁剪历史、建引擎并发 `tasks-loaded`，UI 自动刷新到 611 条 |
+| 首个任务操作 | 打开任务中心 / 新建任务 / 重发 / 取消 | 入口都 `await requireEngine()`，不会因任务尚未加载而报错或丢任务 |
+| 恢复在途任务 | 上次有未结束任务 | 任务表加载后引擎照常调度（原有 D22/A7 行为不变） |
+| 关闭时序 | 启动后立即退出 | `dispose` 等惰性加载落定再关库，不产生半读状态 |
+| 自动化覆盖 | `npm test` | 168/168（任务相关 e2e 全部通过） |
