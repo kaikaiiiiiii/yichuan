@@ -60,7 +60,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 对象索引读写（`yichuan.db` 的 `objects` 表） | 添加目录 → 重启 → 列表仍在；`unit.engine.store` | 已验证（单测；SQLite 按行写入 + 旧 JSON 迁移） |
 | 添加本地仓库 | 本地库右下角「＋ 添加目录」→ 选择含 `.git` 的目录 → 自动按 git 仓库出现；`e2e.push` 前置步骤 | 已验证（gui-dev 实机 addDirectory；e2e 覆盖） |
 | 添加目录自动识别 `.git` | 添加对话框只填路径：普通目录 → 无 target；含 `.git` → git 仓库；详情里可 `git init` 转为 repo | 已验证（`e2e.publish` add-directory 测试 + 真实临时目录 UI 添加/初始化） |
-| 目录属性现场重建 | 删除 `.git` 后刷新/5s watcher：对象从 repo 变为普通目录；索引 schema 2 不含 `kind/name/target/remote` | 已验证（e2e metadata 测试 + UI 卡片变为「普通目录」） |
+| 目录属性重建 | 删除 `.git` 后手动刷新（深度扫描）：对象从 repo 变为普通目录；索引里的 `kind/name/target/remote` 是缓存（D105），由深度扫描重写 | 已验证（e2e metadata 测试 + UI 卡片变为「普通目录」） |
 | 发布目标 `.yic/publish` | 已有发布目标迁移到目录内 `.yic/publish`；文件为 `remote/branch/lastUpdate` 三行文本；`.yic/.gitignore` 为 `*`；snapshot 不含 `.yic` | 已验证（真实 `D:\Coding\test` 迁移 + e2e） |
 | 本地库卡片网格 + 属性抽屉 | 左侧「本地库」→ 圆角卡片网格（名称大字、图标+远端小字、多个 remote 显示“多个远端”）；点击卡片 → 右侧抽屉；`Esc` / `×` 关闭；≤1080px 覆盖式 | 已验证（1440/2560 截图 + CDP 交互：选择、关闭、切换任务中心/设置；检测到 booklet/Yichuan 的多个 remote） |
 | Github 代码库缓存 + 每日自动更新 | 左侧「Github 代码库」→ 首次无缓存显示获取入口 → 刷新 icon 拉取 34 个仓库 → 重启后直接显示缓存；设置勾选每日自动更新；点击仓库打开属性抽屉删除远端仓库 | 已验证（真实 PAT 拉取 34 个仓库并写入 config；刷新/缓存/详情抽屉截图；删除按钮确认文字校验） |
@@ -127,13 +127,13 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 
 ---
 
-## 5. 交付验证记录（最新 2026-11-22）
+## 5. 交付验证记录（最新 2026-12-13）
 
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 类型检查 | `cd app && npm run typecheck` | **0 错误**（node + web 两套 tsconfig） |
-| 内核单测 + 端到端 | `cd app && npm test` | **164 tests / 164 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
-| 替身测试 | `cd app && npm run test:relay` | **63 tests / 63 pass / 0 fail**（零依赖 node:test） |
+| 内核单测 + 端到端 | `cd app && npm test` | **166 tests / 166 pass / 0 fail**（含真 relay 子进程 + 真 git 裸库 + 假 GitHub/Graph） |
+| 替身测试 | `cd app && npm run test:relay` | **64 tests / 64 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
 | 未打包运行 | `electron .`（或 `yichuan.bat`） | 进程常驻；`/api/ping` 返回版本；GUI 已重启到最新构建 |
@@ -169,7 +169,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 传输路径 · GitHub 非默认 remote | 同一仓库把 `gh-route-live-test` 映射到非默认 GitHub remote，保存 relay 后只同步该分支 | 生成一个 **relay push** 任务并 done；GitHub 远端分支 SHA 与本地一致；随后删除远端测试分支 |
 | 传输路径 · Bighub UI | 抽屉里切换「使用全局」→「独立设置」→ relay / git；检查红字提示和顶部横幅 | 切换与保存均成功；选项不再置灰；非 GitHub remote 提示为红色 `form-error`；全程无顶部 error banner |
 
-回归结果：`npm run typecheck` 通过；`npm test` **164/164**；`npm run test:relay` **64/64**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
+回归结果：`npm run typecheck` 通过；`npm test` **166/166**；`npm run test:relay` **64/64**。测试产生的临时对象、`D:\Coding\test-branch`、`D:\Coding\test-verify`、本地传输测试仓库/裸库均已清理。
 
 ## 7. 多选与批量操作验收（D81）
 
@@ -337,7 +337,8 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 切走后 | 切到另一个账号 | 原账号保持同一时间，不再回落到旧的 6 天前 |
 | 切回 | 再切回原账号 | 时间仍为持久化值，不出现两个值 |
 | 切换瞬间 | 切换账号 | 先把 outgoing 账号的 live report 写回再切 |
-| 自动化覆盖 | `unit.engine.accounts.test.ts` | 先把账号时间改成 6 天前，snapshot 后切走/切回，时间不回归（164/164） |
+| 自动化覆盖 | `unit.engine.accounts.test.ts` | 先把账号时间改成 6 天前，snapshot 后切走/切回，时间不回归（166/166） |
+| 探测竞态（2026-12-13 修复） | 冷探测窗口内并发 `snapshot()` 与 `addAccount()` | 新账号的 `login` / `lastCheckedAt` / `permissions` 全部保持空，`configured.github` 仍为 false，磁盘 `config.json` 同上；用例 `unit.engine.accounts.test.ts`（166/166）。修复：快照在 await 之前固定被探测账号，`persistLivePermissionReport` 不再按「当前 active」推断归属 |
 
 ## 21. 终态任务进度条（D98）
 
@@ -349,8 +350,11 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | run 结束等待结果 | 自检 / 下行任务 | 阶段切到「回传」，期间不再显示「执行」 |
 | 自检失败 | doctor run failure | 最多等 5 秒失败结果包，随后进入失败组 |
 | 实机检查 | 任务中心 | `进行中 0`，失败自检任务全段红色、阶段「失败」 |
+| 失败任务文案 | 让 run 以失败结束 | 失败任务行不再显示「等待失败结果包」；详情「状态」只显示「失败」 |
 
 ## 22. 多根工作区与本地库筛选（D99）
+
+> D100 已把「多行编辑 + 左上角下拉 + 所有工作区」换成「目录选择器 + 侧栏工作区行 + 其他」；D101 让工作区根不再作为库登记。下表是 D99 时期的记录，**当前验收见 §23**。
 
 | 场景 | 操作 | 结果 |
 |---|---|---|
@@ -362,3 +366,39 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 所有工作区 | 选择「所有工作区」 | 恢复全部库 |
 | 批量安全 | 多选后切换工作区 | 自动退出批量选择，不会误操作隐藏的库 |
 | 实机检查 | 本地库 | 下拉显示「所有工作区」+「Coding（D:\\Coding）」；切到空工作区显示「没有匹配的代码库。」 |
+
+## 23. 工作区侧栏入口与只可选路径（D100/D101/D102）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 路径只能选不能输 | 设置 → 工作区 | 每个工作区一行：行内是完整路径 + [移除]，下方 [选择目录…]；没有文本框，选中目录即保存 |
+| 重复添加 | 再次选择同一目录 | 提示「这个目录已经在工作区列表里」，列表不变 |
+| 移除工作区 | 点某行 [移除] | 只从 `workspace.roots` 移除；目录、已登记对象都不动 |
+| 侧栏分组 | 打开 APP | 侧栏第一组是「工作区」：每个存在的工作区一行（目录名 + 库数，悬停显示完整路径）；没有「所有工作区」 |
+| 切换范围 | 点另一个工作区行 | 本地库面板只显示该工作区下的库；页面上方显示「工作区 / 名称 / 完整路径」 |
+| 工作区掉线 | 拔掉工作区所在的盘后再点 | 选中项回退到第一个存在的工作区；该行从侧栏消失，配置里仍保留条目 |
+| 其他 | 手动添加一个不在任何工作区下的目录 | 侧栏出现「其他」行，该库只在这里显示；没有这类库时「其他」不出现 |
+| 嵌套工作区 | 配置 `D:\code` 与 `D:\code\work` 两个工作区 | `work` 不再作为 `D:\code` 下的库出现；`work` 自己的子目录在它自己那行显示（`scanner` 用例：`unit.engine.scanner.test.ts`） |
+| 已登记的嵌套根 | 旧版本已把 `work` 登记成库 | 列表里隐藏它（索引不删），30 秒自动扫描不会重新登记 |
+| 工作区为空 | 清空全部工作区 | 侧栏只显示「其他」；本地库页显示「没有工作区之外的本地库。」 |
+| 批量安全 | 多选后切换工作区行 | 自动退出批量选择，不会误操作隐藏的库 |
+| 探测竞态 | 冷探测窗口内并发 `snapshot()` 与 `addAccount()` | 新账号 `login/lastCheckedAt/permissions` 保持空（`unit.engine.accounts.test.ts`） |
+
+> 自动化覆盖：嵌套根排除（`unit.engine.scanner.test.ts`）、探测竞态（`unit.engine.accounts.test.ts`）已进 `npm test`；侧栏、其他、设置页行为是渲染层，当前无自动化测试，按上表手工验收。
+
+## 24. 轻度扫描 / 深度扫描（D104）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 启动 | 已有 N 个库，重启 APP | 只读 SQLite + 一次 `readdir`（已登记库不 stat、不跑 git）；类型/远端/分支/发布目标直接来自持久化缓存，窗口立刻可用 |
+| 重启后的显示 | 重启 APP 打开本地库 | 卡片仍显示 repo/普通目录、`owner/repo` 远端、当前分支与发布目标（`unit.engine.store` 覆盖持久化回读） |
+| 旧库升级 | 从旧版本（索引里没有 kind/remote）升级后启动 | 先按缓存渲染（可能短暂显示普通目录），后台一次性重建全部库信息并回写；之后启动不再重建 |
+| 新目录 | 在工作区里新建一个普通目录 | 30 秒内自动登记并标「新增」；该目录才做深度扫描 |
+| 嵌套根 | 工作区里出现另一个工作区的目录 | 不作为库登记（D101） |
+| 目录消失 | 在资源管理器里删除某个库 | 30 秒内卡片标「本地缺失」，索引保留（D48） |
+| 目录恢复 | 把目录放回去 | 下一次轻度扫描清除「本地缺失」标记 |
+| 手动刷新 | 点本地库工具栏刷新（某工作区） | **深度扫描**：重新分类、重读类型/远端/当前分支；新增与缺失计数进 toast |
+| 手动刷新（其他） | 在「其他」范围点刷新 | 只对不在任何工作区的库做存在性检查 |
+| 外部改属性 | 在外部 `git init` 或删 `.git` | 自动路径**不**检测；点手动刷新后更新（D104 的取舍） |
+| 快照开销 | 连续触发多次快照 | 不再 stat 工作区根（读缓存），断线盘不会拖住界面 |
+| 自动化覆盖 | `e2e.workspaceScan.test.ts` | 轻度扫描登记新目录、标记消失、`refreshWorkspace` 深度扫描计数（167/167） |

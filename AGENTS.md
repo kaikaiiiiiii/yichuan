@@ -37,7 +37,7 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 
 `relay/`：`.github/workflows/yic.yml` + `relay/{main,crypto,od,git,archive,log}.mjs` + `relay/kinds/*` + `relay/test/*`。
 
-## 3. 文档入口
+## 3. 文档归属
 
 | 文档 | 用途 |
 |---|---|
@@ -53,35 +53,14 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 | [`docs/TOKENS.md`](docs/TOKENS.md) | GitHub 令牌与权限事实：classic / fine-grained 对照、scope 映射、五个坑 |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | 验收记录、e2e 矩阵、已知限制 |
 
-**不要**在根目录新增 `.md`；新文档放 `docs/` 并在 `docs/README.md` / 本文补链接。
+**写作约定：**
 
-## 4. 常用命令
+- **不要自行新建独立文档，新的内容按如下归类追加或到现有文档中。** 确有必要新增文档，需要明确征询用户。
+- 决策或修正结论必须回到旧结论所在的位置改写或删除；禁止只在新文档或新章节声明旧结论作废，禁止为记录新结论而新建文档。
+- **事实按主题归位**：`AGENTS.md` 只放原则/文档地图；具体事实进对应专题文档。
+- 不允许将同一内容写在多处。
 
-在**仓库根目录**（推荐）：
-
-```powershell
-npm run dev          # = app 的 electron-vite dev
-npm run typecheck
-npm test             # 内核单测 + e2e（164 项）
-npm run test:relay   # 替身测试（64 项）
-npm run build        # 三份构建（out/）
-npm run dist         # Windows NSIS 安装包（当前机器打包会卡住；见 docs/ACCEPTANCE.md §4）
-```
-
-直接进 app 亦可：`cd app && npm test` 等。首次 `npm install` 在 `app/` 下执行（根目录没有依赖）。
-
-Windows 启动器：
-
-```powershell
-.\yichuan.bat              # 构建未打包 GUI 并启动
-.\yichuan.bat --minimized  # 托盘启动
-.\yichuan.bat debug        # 前台运行（控制台日志）
-.\yichuan.bat dev          # 开发模式（Vite HMR）
-```
-
-**环境坑**：某些工具（含 DSH）会导出 `ELECTRON_RUN_AS_NODE=1`，此时 Electron 变成纯 Node，GUI 报 `electron.app is undefined`。`yichuan.bat` 已清除；手动跑 `npm run dev` 前确认 `$env:ELECTRON_RUN_AS_NODE = $null`。
-
-## 5. 不可破坏的约束
+## 4. 不可破坏的约束
 
 1. **内核无 Electron**：`app/src/core/**` 不得 import `electron`；外部能力通过 `ports.ts` 注入（safeStorage、openExternal、fetch 客户端等）。这样 `tsconfig.test.json` 才能把内核编译成 CJS 给 `node --test`。
 2. **依赖政策**：main/core **不引入运行时 npm 依赖**（Node 内置 + Electron 足够）；renderer 只允许 React 生态；`relay/` 必须**零依赖**（只用 `node:*` + 全局 `fetch`）。
@@ -95,7 +74,7 @@ Windows 启动器：
 9. **持久化**：高增长/高写入数据（任务、本地库对象、远程仓库缓存）存 SQLite `<dataDir>/yichuan.db`（内置 `node:sqlite`，WAL），小型设置仍用 JSON（`config.json` 必须原子写：`util/json.ts` 按路径串行 + rename 重试）；schema 变更走迁移钩子，不能静默重写未来版本。默认数据目录是 `%APPDATA%/Yichuan`；仅当用户在程序目录手动创建 `data/` 子目录时切到便携模式，两个位置之间不自动复制/迁移。
 10. **安全**：本地 HTTP 只监听 `127.0.0.1`，除 `/api/ping` 外必须校验 `x-yichuan-token`；preload 只暴露白名单方法；`contextIsolation: true`、`nodeIntegration: false`。
 
-## 6. 改动流程（提交前门禁）
+## 5. 改动流程（提交前门禁）
 
 ```powershell
 npm run typecheck
@@ -106,14 +85,13 @@ npm run build
 
 - 触及 `core/types.ts` / `protocol.ts` / `ports.ts` 的改动，先确认 `core/__tests__/` 与 e2e 全部通过，并同步 `docs/IMPLEMENTATION.md`。
 - 新增功能：先改 `docs/OPERATIONS.md`（操作/对象/任务定义），再更新 `docs/FUNCTIONS.md` 编号、`docs/GUI.md`（若涉及界面）、`docs/ACCEPTANCE.md` 验证矩阵。
-- 用户可见文案用中文；代码注释用英文；不要引入新依赖（`relay/` 尤其禁止）。
-- 不要改写 `docs/DECISIONS.md` 的历史决策；新决策追加编号并说明理由。
+- 用户可见文案用中文；代码注释用英文；尽量不要引入新依赖（`relay/` 尤其禁止）。
 
-## 7. 数据位置（运行期）
+## 6. 数据位置（运行期）
 
 **默认** `%APPDATA%\Yichuan\`：`yichuan.db`（SQLite：任务/本地库对象/远程仓库缓存）、`config.json`（仅小型设置）、`secrets.json`（密文）、`service.json`（本地端口/令牌）、`logs/app.jsonl`、`packages/<txn>/`、`runtime/`（Chromium userData）。用户在程序目录手动创建 `data/` 子目录后，以上内容全部改到该便携目录，且**不**从 appdata 复制。测试使用 `os.tmpdir()`，结束后必须清理。
 
-## 8. 代码风格
+## 7. 代码风格
 
 - TypeScript strict（含 `noUncheckedIndexedAccess`）；相对 import 不带扩展名；main/preload/shared/core 用 `tsconfig.node.json`，renderer 用 `tsconfig.web.json`。
 - 错误统一 `YichuanError(class, message, { action, detail })`；用户动作取自错误分类表；不要吞错或返回裸字符串。
@@ -121,6 +99,10 @@ npm run build
 - 新增测试优先放进 `core/__tests__/`（命名 `unit.<域>.*.test.ts` / `e2e.<场景>.test.ts`），测试替身在 `core/testing/`。
 - 不要在 UI 功能附近添加该功能的说明文字，除非开发者直接要求。
 
----
 
-有疑问优先读 [`docs/OPERATIONS.md`](docs/OPERATIONS.md) 与 [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md)；仍未覆盖时，**先在 `OPERATIONS.md` 记录操作定义，再实现**。
+## 8. 行动准则
+
+* 每次改动前都查询并更新对应文档，确保文档先行，代码跟随文档并保持一致。
+* 收到命令应当判断是模糊的探索与提供还是明确的实现需求，回答保持简洁。
+
+
