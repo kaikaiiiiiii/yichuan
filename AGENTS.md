@@ -17,7 +17,7 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 ├── AGENTS.md            本文（根目录唯一文档）
 ├── package.json         工作区脚本（委托到 app/）
 ├── .gitignore
-├── yichuan.bat           Windows 启动器：构建未打包 GUI / dev / debug
+├── yichuan.bat           Windows 启动器：默认 dev；run = 构建未打包 GUI；debug
 ├── docs/                全部规格与说明文档
 ├── app/                 Electron 应用（见下）
 └── relay/               替身模板（零依赖 ESM，整目录注入用户仓库）

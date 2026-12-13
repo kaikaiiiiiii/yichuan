@@ -17,7 +17,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 ```
 
 构建产物：`app/out/main/index.js`、`app/out/preload/index.js`、`app/out/renderer/index.html`。
-安装包：`cd app && npm run dist`（electron-builder NSIS，输出 `app/release/`）。**当前机器打包会卡住，暂无可用安装包**；日常使用 `yichuan.bat`。
+安装包：`cd app && npm run dist`（electron-builder NSIS，输出 `app/release/`）。**当前机器打包会卡住，暂无可用安装包**；日常开发用 `yichuan.bat`（默认 dev），运行未打包版本用 `yichuan.bat run`。
 
 ---
 
@@ -122,7 +122,7 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 - 真实 OD 吞吐/配额、Actions 排队延迟未做实测（D61：先做 APP）。
 - 首次全量 clone 未做体积预警（U11）。
 - `yic` CLI 属 P2（本地 HTTP 契约已就绪）。
-- **安装包当前不可用**：`npm run dist` 在本机 electron-builder 打包阶段卡住；`app/release/` 已清理，目前通过 `yichuan.bat` 运行未打包版本。
+- **安装包当前不可用**：`npm run dist` 在本机 electron-builder 打包阶段卡住；`app/release/` 已清理，目前通过 `yichuan.bat run` 运行未打包版本。
 - 仅 Windows 目标。
 
 ---
@@ -136,12 +136,12 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 替身测试 | `cd app && npm run test:relay` | **64 tests / 64 pass / 0 fail**（零依赖 node:test） |
 | 构建 | `cd app && npm run build` | main 332.89 kB / preload 1.82 kB / renderer 811.30 kB JS + 58.34 kB CSS，全部成功 |
 | 安装包 | `cd app && npm run dist` | **未产出**：electron-builder 打包阶段在本机卡住；`app/release/` 已清理 |
-| 未打包运行 | `electron .`（或 `yichuan.bat`） | 进程常驻；`/api/ping` 返回版本；GUI 已重启到最新构建 |
+| 未打包运行 | `electron .`（或 `yichuan.bat run`） | 进程常驻；`/api/ping` 返回版本；GUI 已重启到最新构建 |
 | 单实例锁 | 启动第二个实例 | 第二实例 0 退出，首实例存活 |
 | 稳定性复跑 | e2e 全套 ×3、publish×10 | 全绿（Windows 并发原子写 EPERM 已回归覆盖） |
 | 清理 | 验证后删除临时目录 | 无残留测试对象/临时目录 |
 
-> 历史记录：2026-11-20 曾用 electron-builder 产出 NSIS 安装包并通过打包产物 ping 验证；该产物已随 `app/release/` 清理，当前交付方式为 `yichuan.bat`。
+> 历史记录：2026-11-20 曾用 electron-builder 产出 NSIS 安装包并通过打包产物 ping 验证；该产物已随 `app/release/` 清理，当前交付方式为 `yichuan.bat run`（默认的 `yichuan.bat` 是 dev 模式）。
 
 | 多账号（D66） | 侧栏 `Github` 为分组标题 + 每账号一行；设置页顶部标签页可切换 / 改名 / `+` | `unit.engine.accounts`（5 项：新增/切换/改名/移除/未知 id）+ `unit.platform.accountsMigration`（3 项：旧凭据迁移） | **已实测**（2026-11-24，真实数据）：迁移后 `github.acc-legacy.pat.*` 共 9 项、`relay.acc-legacy.yicKey` 就位；CDP 读到侧栏 `Github / kaikaiiiiiii`，标签页 `GitHub 账号：kaikaiiiiiii · 凭据：默认 PAT（全部权限项） · 上次检查：刚刚`；改名后侧栏与标签页同步为「主力号」，清空后回退登录名 |
 | 空仓库首推（409） | 新建的 `<login>/yichuan-relay` 在**零提交**状态下部署不应失败 | `unit.platform.github`：`empty repo answers 409 on ref reads`、`replace mode sends no base_tree` | **已实测**（2026-11-24）：k6i 账号部署成功，`k6i/yichuan-relay` 版本 1、自检通过（19 ms）。修复点：Git Data API 在空库上连 blob 都返回 409，改用 Contents API 建第一个提交（`.yichuan-bootstrap`），随后被 `replace` 整树覆盖掉 |

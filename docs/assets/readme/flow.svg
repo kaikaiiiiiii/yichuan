@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 280" width="1280" height="280" role="img" aria-labelledby="flowTitle flowDesc">
+  <title id="flowTitle">驿传的数据路径</title>
+  <desc id="flowDesc">从左到右四步：本机 APP 打包上传，OneDrive 中转任务包与结果包，GitHub Actions 上的替身执行，最后到达目标 GitHub 仓库。全程由 APP 调度，替身跑完即走。</desc>
+
+  <defs>
+    <marker id="flowArrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="280" rx="16" fill="#f7f9fc"/>
+  <rect x="0.5" y="0.5" width="1279" height="279" rx="15.5" fill="none" stroke="#e3e6ec"/>
+
+  <circle cx="40" cy="32" r="5" fill="#2563eb"/>
+  <text x="56" y="38" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="16" font-weight="600" fill="#1c2330">数据怎么走</text>
+
+  <g stroke-width="1.2">
+    <rect x="60" y="84" width="230" height="100" rx="12" fill="#eff6ff" stroke="#c7dcfb"/>
+    <rect x="370" y="84" width="230" height="100" rx="12" fill="#f1faf4" stroke="#c9e6d2"/>
+    <rect x="680" y="84" width="230" height="100" rx="12" fill="#eff6ff" stroke="#c7dcfb"/>
+    <rect x="990" y="84" width="230" height="100" rx="12" fill="#f8fafc" stroke="#dbe2ec"/>
+  </g>
+
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif">
+    <circle cx="80" cy="108" r="12" fill="#2563eb"/>
+    <text x="80" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+    <text x="102" y="116" font-size="18" font-weight="600" fill="#1c2330">本机 APP</text>
+    <text x="102" y="144" font-size="14" fill="#5a6474">打包 · 上传 · 检查</text>
+
+    <circle cx="390" cy="108" r="12" fill="#2563eb"/>
+    <text x="390" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+    <text x="412" y="116" font-size="18" font-weight="600" fill="#1c2330">OneDrive</text>
+    <text x="412" y="144" font-size="14" fill="#5a6474">AppFolder · 中转</text>
+
+    <circle cx="700" cy="108" r="12" fill="#2563eb"/>
+    <text x="700" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+    <text x="722" y="116" font-size="18" font-weight="600" fill="#1c2330">替身</text>
+    <text x="722" y="144" font-size="14" fill="#5a6474">GitHub Actions</text>
+
+    <circle cx="1010" cy="108" r="12" fill="#2563eb"/>
+    <text x="1010" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+    <text x="1032" y="116" font-size="18" font-weight="600" fill="#1c2330">GitHub 仓库</text>
+    <text x="1032" y="144" font-size="14" fill="#5a6474">你的代码</text>
+  </g>
+
+  <g stroke="#2563eb" stroke-width="1.8" fill="none">
+    <path d="M291 134 H358" marker-end="url(#flowArrow)"/>
+    <path d="M601 134 H668" marker-end="url(#flowArrow)"/>
+    <path d="M911 134 H978" marker-end="url(#flowArrow)"/>
+  </g>
+
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="13.5" fill="#1d4ed8" text-anchor="middle">
+    <text x="325" y="124">任务包</text>
+    <text x="635" y="124">替身取包</text>
+    <text x="945" y="124">推送 / 拉取</text>
+  </g>
+
+  <line x1="60" y1="214" x2="1220" y2="214" stroke="#e3e6ec" stroke-width="1"/>
+  <text x="640" y="246" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="13.5" fill="#5a6474" text-anchor="middle">任务包和结果包都走你的 OneDrive；替身是你自己的 GitHub 仓库，跑完即走。</text>
+</svg>

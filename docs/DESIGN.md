@@ -78,6 +78,8 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
           ↑ 端口不通时，yic 唤起 APP
 ```
 
+![驿传系统结构：本机 APP、OneDrive AppFolder、替身与目标仓库](assets/readme/architecture.svg)
+
 ---
 
 ## 3. 角色与职责
@@ -219,16 +221,52 @@ APP 维护一份索引，回答"我登记了哪些目录"（D27 / D28 / D29 / D7
                                     ↘ 失效
 ```
 
+![一个任务的一生：草稿、打包、上传、已派发、在飞、已结束、已应用、完成，以及未发出、跑败、失效三条分支](assets/readme/relay-flow.svg)
+
 ### 5.2 push（上行）
 
 1. APP 从本地索引取基点，生成"基点..HEAD"的 bundle。
 2. 组装任务包：bundle + manifest（含目标、基点、凭据密文）。
 3. 上传到 `in/`，确认远端可见（不是"写进本地"就算数）。
-4. dispatch，payload 只放任务标识与包哈希。
+4. dispatch：`task` 输入承载整份 manifest（JSON），`txn` 只做 run 标题与兜底关联。
 5. 替身取包、校验哈希、解包、解封凭据。
 6. 替身以**基点**为租约条件推送——远端若已被人推进，这次推送失败，而不是覆盖。
 7. 替身写状态（不写结果包——结果就是远端 ref）。
 8. APP 核对远端 ref 是否已是目标值，更新本地基点，清理。
+
+**一次 push 的完整时序：**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant APP as 本机 APP
+    participant OD as OneDrive AppFolder
+    participant R as 替身 · GitHub Actions
+    participant T as 目标仓库
+
+    APP->>T: 预检：只读远端 ref
+    alt 远端已是本地 HEAD
+        APP-->>APP: 直接完成，不派发
+    else 分叉，或基点已不在本地
+        APP-->>APP: 停下：先拉取
+    else 可以推送
+        APP->>APP: 生成区间 bundle，算 depth
+        APP->>OD: 上传 in/{txn}.tar
+        APP->>OD: 确认云端可见
+        APP->>R: workflow_dispatch（manifest JSON）
+        R->>OD: 下载并校验 sha256
+        R->>OD: 取走即删（只删自己的 txn）
+        R->>R: 用 YIC_KEY 解封凭据
+        R->>T: 浅取到基点，再 fetch bundle
+        R->>T: git push（force-with-lease）
+        Note over R,OD: 上行不写结果包
+        APP->>R: 轮询 run 结论
+        APP->>T: 比对远端 ref 是否已是目标 SHA
+        APP->>APP: 更新基点，状态变「一致」
+    end
+```
+
+预检只读远端 ref：远端已是本地 HEAD 就直接完成，分叉或基点不在本地就提示先拉取。预检省掉一次注定失败的传输；正确性由替身的 `--force-with-lease=<ref>:<base>` 兜底——远端若在预检后又被推过，这次推送失败而不是覆盖。
 
 ### 5.3 pull（下行）
 

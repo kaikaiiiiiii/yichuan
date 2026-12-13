@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" width="1200" height="240" role="img" aria-labelledby="statesTitle statesDesc">
+  <title id="statesTitle">六个状态词</title>
+  <desc id="statesDesc">界面统一使用的六个状态词及其语义色：一致（绿）、领先 N（蓝）、远端有更新（琥珀）、分叉（紫）、未知（灰）、同步中（实心蓝）。</desc>
+
+  <rect width="1200" height="240" rx="16" fill="#f7f9fc"/>
+  <rect x="0.5" y="0.5" width="1199" height="239" rx="15.5" fill="none" stroke="#e3e6ec"/>
+
+  <circle cx="40" cy="30" r="5" fill="#2563eb"/>
+  <text x="56" y="36" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="15" font-weight="600" fill="#1c2330">六个状态词 · 界面统一口径</text>
+  <text x="1160" y="36" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11.5" fill="#667082" text-anchor="end">任何界面不得自造新词</text>
+
+  <g stroke-width="1.2">
+    <rect x="32" y="60" width="176" height="124" rx="12" fill="#ffffff" stroke="#dbe2ec"/>
+    <rect x="224" y="60" width="176" height="124" rx="12" fill="#ffffff" stroke="#dbe2ec"/>
+    <rect x="416" y="60" width="176" height="124" rx="12" fill="#ffffff" stroke="#dbe2ec"/>
+    <rect x="608" y="60" width="176" height="124" rx="12" fill="#ffffff" stroke="#dbe2ec"/>
+    <rect x="800" y="60" width="176" height="124" rx="12" fill="#ffffff" stroke="#dbe2ec"/>
+    <rect x="992" y="60" width="176" height="124" rx="12" fill="#ffffff" stroke="#dbe2ec"/>
+  </g>
+
+  <!-- badges -->
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">
+    <rect x="46" y="76" width="52" height="26" rx="13" fill="#e7f6ec" stroke="#a7d3b7"/>
+    <text x="72" y="94" fill="#107a38">一致</text>
+    <rect x="238" y="76" width="64" height="26" rx="13" fill="#eff6ff" stroke="#bfd6f8"/>
+    <text x="270" y="94" fill="#1d4ed8">领先 N</text>
+    <rect x="430" y="76" width="86" height="26" rx="13" fill="#fdf3d8" stroke="#f0d9a8"/>
+    <text x="473" y="94" fill="#92400e">远端有更新</text>
+    <rect x="622" y="76" width="52" height="26" rx="13" fill="#f1eaff" stroke="#d6c4f7"/>
+    <text x="648" y="94" fill="#6d28d9">分叉</text>
+    <rect x="814" y="76" width="52" height="26" rx="13" fill="#f0f2f6" stroke="#d5dae3"/>
+    <text x="840" y="94" fill="#5a6474">未知</text>
+    <rect x="1006" y="76" width="62" height="26" rx="13" fill="#2563eb" stroke="#2563eb"/>
+    <text x="1037" y="94" fill="#ffffff">同步中</text>
+  </g>
+
+  <!-- definitions -->
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10" fill="#5a6474">
+    <text x="46" y="140">本地与远端指向同一提交</text>
+    <text x="46" y="158" fill="#667082">探测后出现</text>
+
+    <text x="238" y="140">本地有 N 个提交远端没有</text>
+    <text x="238" y="158" fill="#667082">只统计当前分支</text>
+
+    <text x="430" y="140">远端有本地没有的提交</text>
+    <text x="430" y="158" fill="#667082">数量无法计算</text>
+
+    <text x="622" y="140">两边各有对方没有的提交</text>
+    <text x="622" y="158" fill="#667082">fetch 之后才能判定</text>
+
+    <text x="814" y="140">从未探测，或探测失败</text>
+    <text x="814" y="158" fill="#667082">初始状态</text>
+
+    <text x="1006" y="140">该对象有在飞任务</text>
+    <text x="1006" y="158" fill="#667082">有任务时出现</text>
+  </g>
+
+  <text x="32" y="216" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11" fill="#667082">状态不会自己变新：每个徽标旁永远有「上次检查 X 前」，刷新是显式动作。</text>
+</svg>

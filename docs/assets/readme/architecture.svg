@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 512" width="1280" height="512" role="img" aria-labelledby="archTitle archDesc">
+  <title id="archTitle">驿传系统结构</title>
+  <desc id="archDesc">从左到右四段：本机 APP（GUI、服务内核、本地端口、凭据与索引）与 yic CLI；OneDrive AppFolder 的 in/ 与 out/；GitHub Actions 上的替身；目标 GitHub 仓库。数据流为上传任务包、dispatch、取包、回传结果，替身对目标仓库执行 push 与 fetch。</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="512" rx="16" fill="#f7f9fc"/>
+  <rect x="0.5" y="0.5" width="1279" height="511" rx="15.5" fill="none" stroke="#e3e6ec"/>
+
+  <!-- header -->
+  <circle cx="40" cy="31" r="5" fill="#2563eb"/>
+  <text x="56" y="37" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="15" font-weight="600" fill="#1c2330">系统结构</text>
+  <text x="1240" y="37" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12" fill="#667082" text-anchor="end">本机 → OneDrive → 替身 → 目标仓库</text>
+
+  <!-- dispatch route -->
+  <path d="M185 110 V52 H851 V62" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+  <text x="518" y="44" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#5a6474" text-anchor="middle">workflow_dispatch · task 承载整份 manifest（JSON）</text>
+
+  <!-- zone 1: local machine -->
+  <rect x="32" y="68" width="306" height="344" rx="14" fill="#ffffff" stroke="#dbe2ec" stroke-dasharray="5 6"/>
+  <text x="48" y="94" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#5a6474">本机</text>
+
+  <rect x="48" y="110" width="274" height="214" rx="10" fill="#eff6ff" stroke="#c7dcfb"/>
+  <text x="64" y="138" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="13.5" font-weight="600" fill="#1d4ed8">APP · Electron</text>
+
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11" fill="#334155">
+    <rect x="64" y="152" width="242" height="32" rx="8" fill="#ffffff" stroke="#d8e6fb"/>
+    <text x="78" y="173">GUI · 本地库 / 任务中心 / 设置</text>
+    <rect x="64" y="192" width="242" height="32" rx="8" fill="#ffffff" stroke="#d8e6fb"/>
+    <text x="78" y="213">服务内核 · 唯一状态源</text>
+    <rect x="64" y="232" width="242" height="32" rx="8" fill="#ffffff" stroke="#d8e6fb"/>
+    <text x="78" y="253">本地端口 · 127.0.0.1 + 令牌</text>
+    <rect x="64" y="272" width="242" height="32" rx="8" fill="#ffffff" stroke="#d8e6fb"/>
+    <text x="78" y="293">凭据 safeStorage · 索引 SQLite</text>
+  </g>
+
+  <path d="M185 338 V327" fill="none" stroke="#5a6474" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="198" y="337" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="9" fill="#667082">端口不通时唤起并重试</text>
+  <rect x="48" y="340" width="274" height="48" rx="8" fill="#f8fafc" stroke="#dbe2ec" stroke-dasharray="4 4"/>
+  <text x="64" y="369" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11.5" fill="#5a6474">yic CLI（P2）· 不碰凭据</text>
+
+  <!-- zone 2: OneDrive -->
+  <rect x="386" y="68" width="272" height="344" rx="14" fill="#ffffff" stroke="#dbe2ec" stroke-dasharray="5 6"/>
+  <text x="402" y="94" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#5a6474">OneDrive AppFolder</text>
+  <text x="402" y="112" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#667082">云 · 纯文件管道，不解析内容</text>
+
+  <rect x="402" y="140" width="240" height="76" rx="10" fill="#eff6ff" stroke="#c7dcfb"/>
+  <text x="418" y="166" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#1d4ed8">in/</text>
+  <text x="418" y="188" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#334155">任务包（tar · manifest + payload）</text>
+  <text x="418" y="205" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10" fill="#667082">APP 写 · 替身读</text>
+
+  <rect x="402" y="236" width="240" height="76" rx="10" fill="#f1faf4" stroke="#c9e6d2"/>
+  <text x="418" y="262" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#15803d">out/</text>
+  <text x="418" y="284" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#334155">结果包（status.json + 内容物）</text>
+  <text x="418" y="301" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10" fill="#667082">替身写 · APP 读</text>
+
+  <text x="402" y="344" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#5a6474">每个任务只有一次 OD 传输</text>
+
+  <!-- zone 3: relay -->
+  <rect x="706" y="68" width="290" height="344" rx="14" fill="#ffffff" stroke="#dbe2ec" stroke-dasharray="5 6"/>
+  <text x="722" y="94" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#5a6474">替身 · GitHub Actions</text>
+  <text x="722" y="112" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#667082">云 · 被动，无记忆，无队列</text>
+
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11" fill="#334155">
+    <rect x="722" y="132" width="258" height="36" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-dasharray="4 4"/>
+    <text x="736" y="155" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#1d4ed8">workflow_dispatch · 唯一入口</text>
+    <rect x="722" y="176" width="258" height="36" rx="8" fill="#f8fafc" stroke="#dbe2ec"/>
+    <text x="736" y="199">校验包哈希 · 解包 · 解封凭据</text>
+    <rect x="722" y="220" width="258" height="36" rx="8" fill="#f8fafc" stroke="#dbe2ec"/>
+    <text x="736" y="243" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="10">git push --force-with-lease / fetch</text>
+    <rect x="722" y="264" width="258" height="36" rx="8" fill="#f8fafc" stroke="#dbe2ec"/>
+    <text x="736" y="287" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="10.5">写出 status.json · log.txt</text>
+  </g>
+
+  <text x="722" y="344" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#b45309">只持 YIC_KEY + 当次短期凭据</text>
+
+  <!-- zone 4: target repo -->
+  <rect x="1044" y="68" width="204" height="344" rx="14" fill="#ffffff" stroke="#dbe2ec" stroke-dasharray="5 6"/>
+  <text x="1060" y="94" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#5a6474">目标 GitHub 仓库</text>
+
+  <rect x="1060" y="126" width="172" height="142" rx="10" fill="#f8fafc" stroke="#dbe2ec"/>
+  <text x="1076" y="154" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="12" fill="#1c2330">owner/repo</text>
+  <text x="1076" y="176" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10" fill="#5a6474">公开或私有 · 任意账户</text>
+  <text x="1076" y="200" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="10" fill="#1d4ed8">refs/heads/main</text>
+  <text x="1076" y="222" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="9.5" fill="#5a6474">最近提交 9f2c1a7</text>
+  <text x="1076" y="242" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="9.5" fill="#5a6474">force-with-lease 保护基点</text>
+  <text x="1076" y="260" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="9.5" fill="#5a6474">远端 ref 即结果</text>
+
+  <text x="1060" y="298" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#667082">任意 GitHub 仓库</text>
+  <text x="1060" y="316" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10.5" fill="#667082">本人或他人皆可</text>
+
+  <rect x="1060" y="344" width="172" height="46" rx="8" fill="#f8fafc" stroke="#e3e6ec" stroke-dasharray="4 4"/>
+  <text x="1074" y="365" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10" fill="#5a6474">probe 走 GitHub API</text>
+  <text x="1074" y="381" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10" fill="#5a6474">不经过替身</text>
+
+  <!-- flows between zones -->
+  <g stroke="#2563eb" stroke-width="1.6" fill="none">
+    <path d="M342 178 H378" marker-end="url(#arrow)"/>
+    <path d="M380 274 H344" marker-end="url(#arrow)"/>
+    <path d="M662 178 H698" marker-end="url(#arrow)"/>
+    <path d="M698 274 H662" marker-end="url(#arrow)"/>
+    <path d="M1000 178 H1038" marker-end="url(#arrow)"/>
+    <path d="M1038 252 H1000" marker-end="url(#arrow)"/>
+  </g>
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="10" fill="#1d4ed8" text-anchor="middle">
+    <text x="360" y="169">上传</text>
+    <text x="362" y="265">取回</text>
+    <text x="680" y="169">取包</text>
+    <text x="680" y="265">回传</text>
+  </g>
+  <g font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="9.5" fill="#5a6474" text-anchor="middle">
+    <text x="1019" y="169">push</text>
+    <text x="1019" y="243">fetch</text>
+  </g>
+
+  <!-- footer -->
+  <text x="32" y="444" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11.5" fill="#5a6474">每个任务只有一次 OneDrive 传输：上行走任务包，下行只传结果包。</text>
+  <text x="32" y="470" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11.5" fill="#667082">长期凭据只在 APP（safeStorage）；替身只有 YIC_KEY、当次短期 OD 凭据与目标仓库凭据，爆炸半径限制在单次任务与单个仓库。</text>
+</svg>

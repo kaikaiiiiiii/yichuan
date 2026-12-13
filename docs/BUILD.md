@@ -151,7 +151,7 @@ Yichuan/
 | 2 | `workflow_dispatch` 返回 run id 依赖 API 版本头 | M2 时先手动验证一次 |
 | 3 | **Windows 上 `yic` 没有 stdout**（GUI 子系统程序） | P2 再解决；P1 不出 `yic`，全部走 GUI |
 | 4 | 区间 bundle 需要基点，`depth` 浅取未验证 | 先实现；失败时降级为全量 clone |
-| 5 | electron-builder 在当前 Windows 打包卡住 | 暂不产出安装包，用 `yichuan.bat` 运行未打包版本；后续单独排查 |
+| 5 | electron-builder 在当前 Windows 打包卡住 | 暂不产出安装包，用 `yichuan.bat run` 运行未打包版本；后续单独排查 |
 
 第 3 条是推迟 `yic` 的真正原因：Electron 是 GUI 子系统，从 cmd 启动拿不到 stdout。要么给 `yic` 单独做一个可执行文件，要么想办法 attach 控制台——这本身是 P2 的一个设计题，不该拖进 P1。
 

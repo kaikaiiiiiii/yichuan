@@ -36,17 +36,19 @@ GitHub 令牌与权限事实：[TOKENS.md](TOKENS.md)。
 
 ## 快速开始（开发）
 
-最简单：双击仓库根目录的 `yichuan.bat`（或命令行运行它）。它会：
+最简单：双击仓库根目录的 `yichuan.bat`（或命令行运行它）。默认进入 **dev 开发模式**（Vite 热更新 + Electron）。它会：
 
 1. 首次自动 `npm install`（并补下载 Electron 二进制）；
 2. 清除可能干扰 GUI 的 `ELECTRON_RUN_AS_NODE` 环境变量；
-3. 构建未打包版本并启动窗口（无安装包、无 asar）。
+3. 启动 Vite dev server 与 Electron 窗口（改代码即时生效）。
 
 ```powershell
-yichuan.bat              # 构建 + 打开 GUI
-yichuan.bat --minimized  # 构建 + 最小化到托盘启动
+yichuan.bat              # 默认：dev 开发模式（Vite 热更新 + Electron）
+yichuan.bat dev          # 同上（显式写法）
+yichuan.bat run          # 构建未打包版本并打开 GUI（无安装包、无 asar）
+yichuan.bat run --minimized  # 构建 + 最小化到托盘启动
+yichuan.bat --minimized  # 等价于 run --minimized（dev 模式无法托盘启动）
 yichuan.bat debug        # 构建 + 前台启动（控制台可见主进程日志）
-yichuan.bat dev          # 开发模式：Vite 热更新 + Electron
 ```
 
 等价的纯 npm 流程：

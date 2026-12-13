@@ -112,7 +112,7 @@ the application '74658136-14ec-4630-ad9b-26e160ff0fc6' in that tenant.
 
 ### 3.1 普通用户：直接授权
 
-1. 启动 Yichuan（`yichuan.bat` 或 `cd app && npm run dev`）。
+1. 启动 Yichuan（`yichuan.bat` 默认即 dev 模式，或 `cd app && npm run dev`）。
 2. **设置 → OneDrive** → 直接点 **授权 OneDrive**（APP 已内置共享 client id，无需填写）。
 3. 系统浏览器打开 Microsoft 登录页：
    - 用**个人 Microsoft 账号**登录并同意权限（未验证应用会提示「此应用未经验证」，点继续即可）；
