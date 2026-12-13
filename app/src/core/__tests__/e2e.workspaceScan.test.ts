@@ -74,3 +74,41 @@ test('workspace roots: every existing root is scanned, missing roots are ignored
     await fs.rm(base, { recursive: true, force: true })
   }
 })
+
+test('workspace light scan: new dirs are registered, vanished libs are marked, deep refresh recovers', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-light-scan-'))
+  let h: Awaited<ReturnType<typeof createE2eHarness>> | null = null
+  try {
+    const lib = path.join(root, 'light-lib')
+    await fs.mkdir(lib, { recursive: true })
+    h = await createE2eHarness({ appWorkspaceRoot: root })
+
+    const first = await h.service.snapshot()
+    const object = first.objects.find((entry) => entry.name === 'light-lib')
+    assert.ok(object, 'the light scan registered the new directory')
+    assert.equal(object.missing, false)
+
+    // The directory disappears outside the app: the library is marked, not removed.
+    await fs.rm(lib, { recursive: true, force: true })
+    const scanned = await h.service.scanWorkspaceLightly()
+    assert.equal(scanned.missing, 1)
+    const after = await h.service.snapshot()
+    const marked = after.objects.find((entry) => entry.id === object.id)
+    assert.ok(marked, 'a vanished library stays in the index (D48)')
+    assert.equal(marked.missing, true, 'and is marked in the UI')
+
+    // Manual refresh (deep scan) marks it missing again and never deletes it.
+    const refreshed = await h.service.refreshWorkspace(root)
+    assert.equal(refreshed.missing, 1)
+    assert.equal(refreshed.added, 0)
+
+    // Recreating the directory clears the mark on the next light scan.
+    await fs.mkdir(lib, { recursive: true })
+    await h.service.scanWorkspaceLightly()
+    const recovered = (await h.service.snapshot()).objects.find((entry) => entry.id === object.id)
+    assert.equal(recovered?.missing, false)
+  } finally {
+    await h?.cleanup()
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})

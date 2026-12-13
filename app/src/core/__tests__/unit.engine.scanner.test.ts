@@ -84,3 +84,46 @@ test('scanner: multiple roots are scanned together and missing roots are ignored
     await fs.rm(base, { recursive: true, force: true })
   }
 })
+
+test('scanner: a nested workspace root is not a library of its parent root (D99)', async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-scan-nested-'))
+  const parent = path.join(base, 'parent')
+  const nested = path.join(parent, 'nested-root')
+  try {
+    await fs.mkdir(path.join(parent, 'parent-lib'), { recursive: true })
+    await fs.mkdir(path.join(nested, 'nested-lib'), { recursive: true })
+
+    const candidates = await scanWorkspace({
+      roots: [parent, nested],
+      runner: createCommandRunner(),
+      index: { findByPath: () => null, list: () => [] } as unknown as ObjectIndex,
+      clock: createClock()
+    })
+
+    assert.deepEqual(
+      candidates.map((candidate) => candidate.name),
+      ['nested-lib', 'parent-lib'],
+      'the nested root is skipped by the parent scan; its own children are scanned'
+    )
+    assert.equal(
+      candidates.some((candidate) => candidate.path === nested),
+      false,
+      'a workspace root itself never becomes a local library'
+    )
+
+    // Order independence: the child root scanned before the parent must not
+    // leak into the parent's candidates either.
+    const reversed = await scanWorkspace({
+      roots: [nested, parent],
+      runner: createCommandRunner(),
+      index: { findByPath: () => null, list: () => [] } as unknown as ObjectIndex,
+      clock: createClock()
+    })
+    assert.deepEqual(
+      reversed.map((candidate) => candidate.name),
+      ['nested-lib', 'parent-lib']
+    )
+  } finally {
+    await fs.rm(base, { recursive: true, force: true })
+  }
+})

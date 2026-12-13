@@ -270,11 +270,13 @@ export function ObjectsScreen() {
   const refreshingLibrary = app.busy.has('刷新本地库')
   const refreshLibrary = (): void => {
     void app.run('刷新本地库', async () => {
-      const result = await api.pruneMissingObjects()
+      // D104: the manual refresh is a deep scan of the workspace on screen.
+      const result = await api.refreshWorkspace(libraryScope.kind === 'workspace' ? libraryScope.root : null)
       const parts: string[] = []
-      if (result.removed.length > 0) parts.push(`已移除 ${result.removed.length} 个不存在的条目`)
-      if (result.failed.length > 0) parts.push(`${result.failed.length} 个路径无法检查`)
-      app.toast(parts.length > 0 ? `${parts.join('，')}。` : '本地库条目都存在。')
+      if (result.added > 0) parts.push(`新增 ${result.added} 个`)
+      if (result.updated > 0) parts.push(`更新 ${result.updated} 个`)
+      if (result.missing > 0) parts.push(`${result.missing} 个目录缺失`)
+      app.toast(parts.length > 0 ? `${parts.join('，')}。` : '已是最新。')
       await app.reload()
       return result
     })
@@ -585,6 +587,11 @@ function RepoFolder({
           <Badge tone="accent" title="自动扫描新增；点击打开后消失">
             新增
           </Badge>
+        ) : null}
+        {object.missing ? (
+          <span className="repo-folder-missing" title={`目录不存在：${object.path}`}>
+            本地缺失
+          </span>
         ) : null}
         <Badge
           tone={isPlainDirectory || isPublishDirectory ? 'neutral' : object.badge}

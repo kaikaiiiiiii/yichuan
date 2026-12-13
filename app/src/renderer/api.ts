@@ -136,6 +136,7 @@ export const api = {
   removeObject: (id: string) => invoke('removeObject', id),
   pruneMissingObjects: () => invoke('pruneMissingObjects'),
   scanWorkspace: () => invoke('scanWorkspace'),
+  refreshWorkspace: (root: string | null) => invoke('refreshWorkspace', root),
   setWorkspace: (roots: string[]) => invoke('setWorkspace', roots),
   probeObject: (id: string) => invoke('probeObject', id),
   inspectBranches: (id: string) => invoke('inspectBranches', id),

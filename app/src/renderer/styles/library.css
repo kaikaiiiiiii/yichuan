@@ -348,6 +348,17 @@
   font-weight: 600;
 }
 
+/* D104: the library's directory is gone — marked, not removed. */
+.repo-folder-missing {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red-weak);
+  color: var(--red);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 /* ---- header add button -------------------------------------------------- */
 
 .library-add {

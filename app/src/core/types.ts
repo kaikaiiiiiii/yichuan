@@ -802,6 +802,18 @@ export interface AppIdentity {
 export interface ObjectView extends ObjectRecord {
   badge: SyncBadge
   activeTaskIds: string[]
+  /**
+   * D104: the library's directory is gone right now. Marked instead of removed
+   * (D48); a light scan recomputes it.
+   */
+  missing: boolean
+}
+
+/** D104: outcome of a manual deep refresh (or the 其他-scope existence check). */
+export interface WorkspaceRefreshResult {
+  added: number
+  updated: number
+  missing: number
 }
 
 export interface AppSnapshot {

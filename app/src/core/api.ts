@@ -24,6 +24,7 @@ import type {
   RelaySummary,
   RemoteView,
   ScanCandidate,
+  WorkspaceRefreshResult,
   ServiceEvent,
   SettingsPatch,
   TaskRecord
@@ -258,6 +259,10 @@ export interface YichuanService {
   /** D82: remove index entries whose local path no longer exists. */
   pruneMissingObjects(): Promise<PruneMissingObjectsResult>
   scanWorkspace(): Promise<ScanCandidate[]>
+  /** D104: the automatic light scan (readdir only; new dirs get a deep scan). */
+  scanWorkspaceLightly(): Promise<{ added: number; missing: number }>
+  /** D104: manual refresh = deep scan of one workspace (or 其他 existence check). */
+  refreshWorkspace(root: string | null): Promise<WorkspaceRefreshResult>
   /** D99: replace the workspace directory list (missing paths are tolerated). */
   setWorkspace(roots: string[]): Promise<void>
   /** F23: manual probe (D46); also refreshes the object's cached bases. */

@@ -174,6 +174,8 @@ async function dispatch(service: YichuanService, method: unknown, args: unknown[
       return service.pruneMissingObjects()
     case 'scanWorkspace':
       return service.scanWorkspace()
+    case 'refreshWorkspace':
+      return service.refreshWorkspace((args[0] as string | null | undefined) ?? null)
     case 'setWorkspace':
       return service.setWorkspace(args[0] as string[])
     case 'probeObject':

@@ -141,10 +141,11 @@ test('e2e metadata: deleting .git demotes the object; .yic/publish owns the targ
         | undefined
       assert.ok(row?.data)
       const storedObject = JSON.parse(row.data) as Record<string, unknown>
-      assert.equal('kind' in storedObject, false)
-      assert.equal('name' in storedObject, false)
-      assert.equal('target' in storedObject, false)
-      assert.equal('remote' in storedObject, false)
+      // D105: basic attributes are cached in the index (kind/name/target/remote),
+      // so a restart can render them without touching the directory.
+      assert.equal(storedObject.kind, 'dir')
+      assert.equal(storedObject.name, 'owned-target')
+      assert.equal((storedObject.target as { ref?: string } | null)?.ref, 'refs/heads/gh-pages')
     } finally {
       probe.close()
     }

@@ -77,7 +77,8 @@ import type {
   ServiceEvent,
   SettingsPatch,
   TaskRecord,
-  RelaySelfCheckJob
+  RelaySelfCheckJob,
+  WorkspaceRefreshResult
 } from '../types'
 import {
   APP_VERSION,
@@ -110,7 +111,7 @@ import { createRelayDeployer, RELAY_REPO_NAME } from '../relaydeploy/deployer'
 import { defaultAccount } from '../config/defaults'
 import { createObjectIndex } from '../objects/store'
 import { openAppDatabase, withTransaction } from '../db/database'
-import { scanWorkspace } from '../objects/scanner'
+import { discoverWorkspaceEntries, scanWorkspace } from '../objects/scanner'
 import { computeBranchStatuses, deriveBadge, inspectRepo, refShortName, sanitizeRemoteUrl } from '../objects/inspector'
 import { readPublishFile, writePublishFile } from '../objects/publishFile'
 import { createProbeService } from '../objects/probe'
@@ -241,10 +242,12 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   let engine: ReturnType<typeof createTaskEngine> | null = null
   let httpServer: LocalHttpServer | null = null
   let autoRepoRefreshTimer: NodeJS.Timeout | null = null
-  let metadataWatchTimer: NodeJS.Timeout | null = null
   let workspaceScanTimer: NodeJS.Timeout | null = null
-  let metadataWatchBusy = false
-  let workspaceScanBusy = false
+  let lightScanBusy = false
+  /** D104: last light-scan result, so building a snapshot never stats a root. */
+  let workspaceRootsCache: { roots: string[]; valid: string[] } | null = null
+  /** D104: libraries whose directory is gone. Marked in the UI, never auto-removed (D48). */
+  const missingObjects = new Set<string>()
   let lastAutoRepoAttemptAt = 0
   let serviceFile: ServiceFile | null = null
   let deployerInstance: RelayDeployer | null = null
@@ -968,7 +971,12 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         const activeTaskIds = tasks
           .filter((task) => task.objectId === object.id && !isTerminalState(task.state))
           .map((task) => task.id)
-        return { ...object, badge: deriveBadge(object, undefined, activeTaskIds), activeTaskIds }
+        return {
+          ...object,
+          badge: deriveBadge(object, undefined, activeTaskIds),
+          activeTaskIds,
+          missing: missingObjects.has(object.id)
+        }
       })
 
     return {
@@ -1525,50 +1533,118 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     return roots
   }
 
-  /** Roots that exist as directories right now; missing ones are ignored. */
-  async function validWorkspaceRoots(): Promise<string[]> {
-    const valid: string[] = []
-    for (const root of config().workspace.roots) {
-      const stat = await fs.stat(root).catch(() => null)
-      if (stat?.isDirectory()) valid.push(root)
-    }
-    return valid
+  /** Case-insensitive identity on Windows, verbatim elsewhere. */
+  function localPathKey(target: string): string {
+    return process.platform === 'win32' ? target.toLowerCase() : target
   }
 
   /**
-   * D88: scan every first-level workspace directory and silently register the
-   * new ones. Runs once during startup and then on a timer; missing paths are
-   * left to the explicit local refresh (D82), and errors are logged per path.
+   * Roots that exist as directories right now; missing ones are ignored.
+   *
+   * D104: answers come from the last light scan. Snapshot building runs on every
+   * service event, so it must not touch the filesystem (a sleeping network share
+   * would stall the whole window). The first call before any scan falls back to
+   * a one-off stat and caches the result.
    */
-  async function autoScanWorkspace(): Promise<void> {
-    if (disposed || workspaceScanBusy) return
+  async function validWorkspaceRoots(): Promise<string[]> {
     const roots = config().workspace.roots
-    if (roots.length === 0) return
-    workspaceScanBusy = true
-    let added = 0
+    if (workspaceRootsCache && sameStringList(workspaceRootsCache.roots, roots)) {
+      return workspaceRootsCache.valid
+    }
+    const valid: string[] = []
+    for (const root of roots) {
+      const stat = await fs.stat(root).catch(() => null)
+      if (stat?.isDirectory()) valid.push(root)
+    }
+    workspaceRootsCache = { roots: [...roots], valid }
+    return valid
+  }
+
+  function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+    return left.length === right.length && left.every((value, index) => value === right[index])
+  }
+
+  /**
+   * D104: **light scan** — `readdir` each workspace root, register genuinely new
+   * first-level directories (deep scan on those only), and mark libraries whose
+   * directory disappeared. Existing libraries are never re-inspected here:
+   * their kind/remote/branch changes through Yichuan or through the manual
+   * refresh (which is a deep scan).
+   */
+  async function lightScanWorkspace(): Promise<{ added: number; missing: number }> {
+    if (disposed || lightScanBusy) return { added: 0, missing: missingObjects.size }
+    lightScanBusy = true
     try {
-      const candidates = await scanWorkspace({ roots, runner, index, clock })
-      for (const candidate of candidates) {
-        if (candidate.alreadyKnown) continue
+      const roots = config().workspace.roots
+      const discovered = await discoverWorkspaceEntries(roots)
+      workspaceRootsCache = { roots: [...roots], valid: discovered.roots }
+      const present = new Set(discovered.entries.map((entry) => localPathKey(entry.path)))
+
+      let added = 0
+      for (const entry of discovered.entries) {
+        if (index.findByPath(entry.path)) continue
         try {
-          await addLocalObjectAt(candidate.path, true)
+          await addLocalObjectAt(entry.path, true)
           added += 1
         } catch (error) {
           if (isYichuanError(error) && /已登记/u.test(error.message)) continue
           logger.warn('service', '自动扫描登记目录失败', {
-            path: candidate.path,
+            path: entry.path,
             error: describeErrorForLog(error)
           })
         }
       }
+
+      // A scanned entry is present by construction; everything else (manual
+      // adds deep inside a workspace, libraries outside every workspace) needs
+      // exactly one existence check.
+      const nextMissing = new Set<string>()
+      for (const record of index.list()) {
+        if (record.path.startsWith('remote://')) continue
+        if (present.has(localPathKey(record.path))) continue
+        const stat = await fs.stat(record.path).catch(() => null)
+        if (!stat?.isDirectory()) nextMissing.add(record.id)
+      }
+      const missingChanged =
+        nextMissing.size !== missingObjects.size || [...nextMissing].some((id) => !missingObjects.has(id))
+      missingObjects.clear()
+      for (const id of nextMissing) missingObjects.add(id)
+
       if (added > 0) {
         logger.info('service', '自动扫描新增本地库', { count: added, roots: roots.length })
-        emit({ type: 'snapshot-changed', reason: 'workspace-scan-added' })
       }
+      if (added > 0 || missingChanged) {
+        emit({ type: 'snapshot-changed', reason: 'workspace-scan' })
+      }
+      return { added, missing: nextMissing.size }
     } catch (error) {
-      logger.warn('service', '自动扫描工作目录失败', { error: describeErrorForLog(error) })
+      logger.warn('service', '轻度扫描工作区失败', { error: describeErrorForLog(error) })
+      return { added: 0, missing: missingObjects.size }
     } finally {
-      workspaceScanBusy = false
+      lightScanBusy = false
+    }
+  }
+
+  /** Is `target` inside `root` (inclusive of the root itself)? */
+  function isUnderPath(target: string, root: string): boolean {
+    const child = localPathKey(path.resolve(target))
+    const parent = localPathKey(path.resolve(root)).replace(/[\\/]+$/u, '')
+    return child === parent || child.startsWith(`${parent}${path.sep}`) || child.startsWith(`${parent}/`)
+  }
+
+  /** D105: true when at least one stored object predates the metadata cache. */
+  function objectRowsLackMetadata(): boolean {
+    try {
+      const rows = database.prepare('SELECT data FROM objects').all() as Array<{ data: string }>
+      return rows.some((row) => {
+        try {
+          return typeof (JSON.parse(row.data) as { kind?: unknown }).kind !== 'string'
+        } catch {
+          return false
+        }
+      })
+    } catch {
+      return false
     }
   }
 
@@ -1638,54 +1714,6 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         })
       }
     }
-  }
-
-  /**
-   * Legacy index records predate `remoteCount` (the field that lets the library
-   * show `多个远端`). Kept as a no-op compatibility hook; metadata refresh now
-   * covers every record at init and refresh.
-   */
-  /**
-   * Cheap watcher for the "directory changed on disk" case: stat `.git` only.
-   * Full git metadata refresh happens on manual refresh/probe/detail open.
-   */
-  async function watchObjectKinds(): Promise<void> {
-    if (metadataWatchBusy || disposed) return
-    metadataWatchBusy = true
-    try {
-      let changed = false
-      for (const record of index.list().slice()) {
-        if (record.path.startsWith('remote://')) continue
-        const stat = await fs.stat(record.path).catch(() => null)
-        let kind: ObjectRecord['kind'] = 'dir'
-        if (stat?.isDirectory()) {
-          const gitMarker = await fs.stat(path.join(record.path, '.git')).catch(() => null)
-          if (gitMarker) kind = 'repo'
-        }
-        const publishMarker = stat?.isDirectory()
-          ? await fs.stat(path.join(record.path, '.yic', 'publish')).catch(() => null)
-          : null
-        if (kind === record.kind && Boolean(publishMarker) === Boolean(record.target)) continue
-        const next = await refreshObjectMetadata(record)
-        const actuallyChanged =
-          next.kind !== record.kind ||
-          JSON.stringify(next.target) !== JSON.stringify(record.target) ||
-          JSON.stringify(next.remote) !== JSON.stringify(record.remote) ||
-          JSON.stringify(next.remotes) !== JSON.stringify(record.remotes)
-        if (!actuallyChanged) continue
-        await index.update(record.id, next)
-        changed = true
-      }
-      if (changed) emit({ type: 'snapshot-changed', reason: 'object-metadata-watch' })
-    } catch (error) {
-      logger.warn('service', '监听目录类型变化失败', { error: describeErrorForLog(error) })
-    } finally {
-      metadataWatchBusy = false
-    }
-  }
-
-  async function hydrateRemoteCounts(): Promise<void> {
-    await refreshAllObjectMetadata()
   }
 
   async function fetchRemoteReposCache(): Promise<GithubRepoCache> {
@@ -1944,9 +1972,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       await runLegacySecretMigration()
       await index.load()
       await migratePublishTargets()
-      // D88: startup scan adds every new first-level workspace directory.
-      await autoScanWorkspace()
-      await refreshAllObjectMetadata()
+      // D104: startup is a light scan only — one readdir per root plus the deep
+      // scan of genuinely new directories. Persisted metadata is shown as is;
+      // nothing re-inspects every library before the window can paint.
+      await lightScanWorkspace()
+      // D105 upgrade path: rows written before basic attributes were cached have
+      // no `kind`, so every card would say "plain directory". Rebuild them once,
+      // in the background, without blocking startup.
+      if (objectRowsLackMetadata()) {
+        void refreshAllObjectMetadata()
+          .then(() => index.save())
+          .catch((error) =>
+            logger.warn('service', '升级后重建库信息失败', { error: describeErrorForLog(error) })
+          )
+      }
       await index.save().catch(() => undefined)
       await taskStore.load()
       await taskStore.trim(config().advanced.completedTaskRetention).catch(() => undefined)
@@ -1981,11 +2020,9 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         httpUrl: localInfo.url
       }
 
-      // DECISIONS §4: startup reconciliation is asynchronous; the window may
-      // paint immediately.
-      void service
-        .refresh()
-        .catch((error) => logger.warn('service', '启动对账失败', { error: describeErrorForLog(error) }))
+      // D105: basic attributes (kind / remote / branch / publish target) are
+      // cached in SQLite, so startup never re-inspects every library. Remote refs
+      // are re-read on demand (probe, task, manual refresh).
       void migrateTransports().catch((error) =>
         logger.warn('service', '设置默认传输路径失败', { error: describeErrorForLog(error) })
       )
@@ -2001,12 +2038,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         void maybeAutoRefreshRemoteRepos()
       }, 60 * 60 * 1000)
       autoRepoRefreshTimer.unref?.()
-      metadataWatchTimer = setInterval(() => {
-        void watchObjectKinds()
-      }, 5_000)
-      metadataWatchTimer.unref?.()
       workspaceScanTimer = setInterval(() => {
-        void autoScanWorkspace()
+        void lightScanWorkspace()
       }, WORKSPACE_SCAN_INTERVAL_MS)
       workspaceScanTimer.unref?.()
       return identity
@@ -2018,10 +2051,6 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       if (autoRepoRefreshTimer !== null) {
         clearInterval(autoRepoRefreshTimer)
         autoRepoRefreshTimer = null
-      }
-      if (metadataWatchTimer !== null) {
-        clearInterval(metadataWatchTimer)
-        metadataWatchTimer = null
       }
       if (workspaceScanTimer !== null) {
         clearInterval(workspaceScanTimer)
@@ -2333,7 +2362,6 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
     // --- objects -----------------------------------------------------------
     async listObjects() {
-      await refreshAllObjectMetadata()
       return index
         .list()
         .slice()
@@ -2632,6 +2660,88 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       return scanWorkspace({ roots, runner, index, clock })
     },
 
+    /** D104: run the automatic light scan now (used by the 30s timer and tests). */
+    async scanWorkspaceLightly() {
+      return lightScanWorkspace()
+    },
+
+    /**
+     * D104: the manual refresh is always a **deep scan**. With a workspace root
+     * every first-level entry is re-classified and every known library in it is
+     * re-inspected; without one (the 其他 scope) libraries outside all
+     * workspaces only get an existence check. Missing entries are marked, never
+     * removed (D48).
+     */
+    async refreshWorkspace(root: string | null): Promise<WorkspaceRefreshResult> {
+      return withBusy('刷新本地库', async () => {
+        const result: WorkspaceRefreshResult = { added: 0, updated: 0, missing: 0 }
+        const configured = config().workspace.roots
+        const scoped = root !== null
+
+        if (scoped) {
+          const discovered = await discoverWorkspaceEntries([root])
+          const present = new Set(discovered.entries.map((entry) => localPathKey(entry.path)))
+          for (const entry of discovered.entries) {
+            const record = index.findByPath(entry.path)
+            if (!record) {
+              try {
+                await addLocalObjectAt(entry.path, false)
+                result.added += 1
+              } catch (error) {
+                if (isYichuanError(error) && /已登记/u.test(error.message)) continue
+                logger.warn('service', '深度扫描登记目录失败', {
+                  path: entry.path,
+                  error: describeErrorForLog(error)
+                })
+              }
+              continue
+            }
+            // A deep refresh re-derives kind/remote/branch from the directory.
+            const next = await refreshObjectMetadata(record)
+            const changed =
+              next.kind !== record.kind ||
+              next.currentBranch !== record.currentBranch ||
+              next.remoteKey !== record.remoteKey ||
+              JSON.stringify(next.remote) !== JSON.stringify(record.remote) ||
+              JSON.stringify(next.remotes) !== JSON.stringify(record.remotes) ||
+              JSON.stringify(next.target) !== JSON.stringify(record.target)
+            if (changed) await index.update(record.id, next)
+            missingObjects.delete(record.id)
+            result.updated += 1
+          }
+          for (const record of index.list()) {
+            if (record.path.startsWith('remote://')) continue
+            if (present.has(localPathKey(record.path))) continue
+            if (!isUnderPath(record.path, root)) continue
+            const stat = await fs.stat(record.path).catch(() => null)
+            if (stat?.isDirectory()) {
+              missingObjects.delete(record.id)
+              continue
+            }
+            missingObjects.add(record.id)
+            result.missing += 1
+          }
+        } else {
+          // 其他 scope: manually added / remote-only libraries, existence only.
+          for (const record of index.list()) {
+            if (record.path.startsWith('remote://')) continue
+            if (configured.some((item) => isUnderPath(record.path, item))) continue
+            const stat = await fs.stat(record.path).catch(() => null)
+            if (stat?.isDirectory()) {
+              missingObjects.delete(record.id)
+              continue
+            }
+            missingObjects.add(record.id)
+            result.missing += 1
+          }
+        }
+
+        workspaceRootsCache = null
+        emit({ type: 'snapshot-changed', reason: 'workspace-refresh' })
+        return result
+      })
+    },
+
     /** D74: `inherit` follows the global transport; `relay`/`git` override it. */
     async setObjectAccount(id: string, accountId: string): Promise<ObjectRecord> {
       const object = index.get(id)
@@ -2666,7 +2776,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       const next = normalizeWorkspaceRoots(roots)
       await configStore.update({ workspace: { roots: next } })
       // D48: changing the workspace never touches registered objects.
+      workspaceRootsCache = null
       emit({ type: 'snapshot-changed', reason: 'workspace' })
+      // D104: a newly added root is light-scanned right away so its sidebar row
+      // and its libraries show up without waiting for the 30s timer.
+      void lightScanWorkspace()
     },
 
     async probeObject(id: string): Promise<ProbeResponse> {
@@ -2953,6 +3067,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
     async refresh() {
       await withBusy('检查中', async () => {
+        // D104: the explicit "检查/对账" action is a deep pass over every
+        // library; the automatic path only does light scans.
         await refreshAllObjectMetadata()
         await requireEngine().refreshAll()
         lastRefreshAt = clock.now()

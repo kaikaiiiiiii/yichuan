@@ -171,6 +171,8 @@ export interface IpcMethodMap {
   removeObject: { params: [id: string]; result: void }
   pruneMissingObjects: { params: []; result: import('../core/api').PruneMissingObjectsResult }
   scanWorkspace: { params: []; result: ScanCandidate[] }
+  /** D104: manual refresh = deep scan of one workspace (null = 其他 existence check). */
+  refreshWorkspace: { params: [root: string | null]; result: import('../core/types').WorkspaceRefreshResult }
   setWorkspace: { params: [roots: string[]]; result: void }
   probeObject: { params: [id: string]; result: ProbeResponse }
   inspectBranches: { params: [id: string]; result: BranchStatus[] }
@@ -247,6 +249,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'removeObject',
   'pruneMissingObjects',
   'scanWorkspace',
+  'refreshWorkspace',
   'setWorkspace',
   'probeObject',
   'inspectBranches',

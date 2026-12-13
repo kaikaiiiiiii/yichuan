@@ -109,7 +109,9 @@ export function App() {
           return {
             ...prev,
             objects: prev.objects.map((item) =>
-              item.id === object.id ? { ...object, badge: item.badge, activeTaskIds: item.activeTaskIds } : item
+              item.id === object.id
+                ? { ...object, badge: item.badge, activeTaskIds: item.activeTaskIds, missing: item.missing }
+                : item
             )
           }
         })

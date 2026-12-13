@@ -26,14 +26,23 @@ interface IndexDocument {
 }
 
 /**
- * The index only records *which directories* are managed plus APP-owned data
- * (transport override, probe/base cache). Directory attributes (`kind`,
- * remotes, current branch, name) and publish targets are read from the
- * directory every time (`.git` / `.yic/publish`).
+ * The index records *which directories* are managed plus APP-owned data
+ * (transport override, probe/base cache) **and a cache of the directory's basic
+ * attributes** (`kind`, `name`, `remote`, `remotes`, `currentBranch`, publish
+ * target). Those change rarely, so persisting them lets a start-up show the real
+ * state without re-inspecting every library (D105); a deep scan — new entry or
+ * explicit refresh — rewrites them from disk.
  */
 interface StoredObjectRecord {
   id: string
   path: string
+  kind: ObjectRecord['kind']
+  name: string
+  remote: ObjectRecord['remote']
+  remoteCount?: number
+  remotes?: ObjectRecord['remotes']
+  currentBranch: string | null
+  target: ObjectRecord['target']
   transport?: ObjectRecord['transport']
   accountId?: string
   bases?: Record<string, string>
@@ -48,6 +57,13 @@ function toStored(record: ObjectRecord): StoredObjectRecord {
   return {
     id: record.id,
     path: record.path,
+    kind: record.kind,
+    name: record.name,
+    remote: record.remote,
+    ...(record.remoteCount !== undefined ? { remoteCount: record.remoteCount } : {}),
+    ...(record.remotes !== undefined ? { remotes: record.remotes } : {}),
+    currentBranch: record.currentBranch,
+    target: record.target,
     ...(record.transport !== undefined ? { transport: record.transport } : {}),
     ...(record.accountId !== undefined ? { accountId: record.accountId } : {}),
     bases: { ...record.bases },

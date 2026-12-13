@@ -99,7 +99,11 @@ test('object index: add / dedupe / find / persist / remove', async () => {
 
     const repoPath = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-repo-'))
     try {
-      const record = objectRecord({ path: repoPath })
+      const record = objectRecord({
+        path: repoPath,
+        remotes: [{ name: 'origin', url: 'https://github.com/me/proj.git', githubFullName: 'me/proj' }],
+        target: { owner: 'me', repo: 'site', url: 'https://github.com/me/site.git', ref: 'refs/heads/gh-pages' }
+      })
       await index.add(record)
       assert.equal(index.list().length, 1)
 
@@ -132,6 +136,15 @@ test('object index: add / dedupe / find / persist / remove', async () => {
       await reloaded.load()
       assert.equal(reloaded.list().length, 1)
       assert.equal(reloaded.get(record.id)?.bases['refs/heads/main'], 'a'.repeat(40))
+      // D105: basic attributes survive a restart, so start-up never has to
+      // re-inspect every library to show kind / remote / branch / target.
+      const restored = reloaded.get(record.id)
+      assert.equal(restored?.kind, 'repo')
+      assert.equal(restored?.name, 'renamed')
+      assert.equal(restored?.remote?.owner, 'me')
+      assert.equal(restored?.currentBranch, 'main')
+      assert.equal(restored?.remotes?.[0]?.githubFullName, 'me/proj')
+      assert.equal(restored?.target?.ref, 'refs/heads/gh-pages')
 
       await reloaded.touch(record.id, 42)
       assert.equal(reloaded.get(record.id)?.lastActivityAt, 42)
