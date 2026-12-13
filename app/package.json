@@ -15,7 +15,7 @@
     "test": "npm run test:build && node --test out-test/",
     "test:relay": "node --test ../relay/test/",
     "test:all": "npm run test && npm run test:relay",
-    "dist": "electron-vite build && electron-builder --win nsis --publish never"
+    "dist": "electron-vite build && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
@@ -32,6 +32,7 @@
   "build": {
     "appId": "app.yichuan.desktop",
     "productName": "Yichuan",
+    "artifactName": "Yichuan-${version}-win-x64.${ext}",
     "directories": {
       "output": "release",
       "buildResources": "resources"
