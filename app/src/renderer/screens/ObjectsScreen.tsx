@@ -76,6 +76,20 @@ export function ObjectsScreen() {
   const workspaceRoots = snapshot.workspace.validRoots
   const scopeKey = libraryScope.kind === 'workspace' ? libraryScope.root : 'other'
 
+  // D107: startup never traverses the workspace. The grid renders the cached
+  // libraries immediately and verifies them (readdir + existence) once the page
+  // is open; the scan reports changes through `snapshot-changed`.
+  const verifiedRef = useRef(false)
+  const reload = app.reload
+  useEffect(() => {
+    if (verifiedRef.current) return
+    verifiedRef.current = true
+    void api
+      .verifyWorkspace()
+      .then(() => reload())
+      .catch(() => undefined)
+  }, [reload])
+
   const selectedId = view.kind === 'object' ? view.id : null
 
   /**

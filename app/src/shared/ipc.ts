@@ -173,6 +173,8 @@ export interface IpcMethodMap {
   scanWorkspace: { params: []; result: ScanCandidate[] }
   /** D104: manual refresh = deep scan of one workspace (null = 其他 existence check). */
   refreshWorkspace: { params: [root: string | null]; result: import('../core/types').WorkspaceRefreshResult }
+  /** D107: the library page verifies the workspace (readdir + exists) when it opens. */
+  verifyWorkspace: { params: []; result: { added: number; missing: number } }
   setWorkspace: { params: [roots: string[]]; result: void }
   probeObject: { params: [id: string]; result: ProbeResponse }
   inspectBranches: { params: [id: string]; result: BranchStatus[] }
@@ -250,6 +252,7 @@ export const IPC_METHODS: readonly IpcMethod[] = [
   'pruneMissingObjects',
   'scanWorkspace',
   'refreshWorkspace',
+  'verifyWorkspace',
   'setWorkspace',
   'probeObject',
   'inspectBranches',

@@ -22,6 +22,9 @@ test('workspace auto-scan: adds new first-level dirs with a persistent 新增 fl
     )
 
     h = await createE2eHarness({ appWorkspaceRoot: root })
+    // D106: the startup light scan is scheduled after init returns, so the test
+    // joins/awaits it explicitly instead of assuming it finished during init.
+    await h.service.scanWorkspaceLightly()
     const snapshot = await h.service.snapshot()
     const plain = snapshot.objects.find((object) => object.name === 'plain-dir')
     const publish = snapshot.objects.find((object) => object.name === 'publish-dir')
@@ -58,6 +61,8 @@ test('workspace roots: every existing root is scanned, missing roots are ignored
     await fs.mkdir(path.join(rootB, 'second-lib'), { recursive: true })
 
     h = await createE2eHarness({ appWorkspaceRoots: [rootA, missing, rootB] })
+    // D107: startup does not traverse the workspace; the library page verifies.
+    await h.service.scanWorkspaceLightly()
     const snapshot = await h.service.snapshot()
     assert.ok(snapshot.objects.some((object) => object.name === 'first-lib'), 'root A was scanned')
     assert.ok(snapshot.objects.some((object) => object.name === 'second-lib'), 'root B was scanned')
@@ -66,12 +71,37 @@ test('workspace roots: every existing root is scanned, missing roots are ignored
 
     // Saving a new list replaces the old one; the missing path is tolerated.
     await h.service.setWorkspace([rootB, missing])
+    await h.service.scanWorkspaceLightly()
     const updated = await h.service.snapshot()
     assert.deepEqual(updated.workspace.roots, [rootB, missing])
     assert.deepEqual(updated.workspace.validRoots, [rootB])
   } finally {
     await h?.cleanup()
     await fs.rm(base, { recursive: true, force: true })
+  }
+})
+
+test('startup: the workspace is not traversed until the library page asks (D107)', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yichuan-lazy-start-'))
+  let h: Awaited<ReturnType<typeof createE2eHarness>> | null = null
+  try {
+    await fs.mkdir(path.join(root, 'lazy-lib'), { recursive: true })
+    h = await createE2eHarness({ appWorkspaceRoot: root })
+
+    // Right after init the snapshot renders the configured roots optimistically
+    // and the object list is whatever SQLite already had (empty here): no readdir.
+    const before = await h.service.snapshot()
+    assert.equal(before.objects.length, 0, 'startup must not traverse the workspace')
+    assert.deepEqual(before.workspace.validRoots, [root], 'configured roots are shown before verification')
+
+    // Opening the library page verifies with readdir + existence.
+    const verified = await h.service.scanWorkspaceLightly()
+    assert.equal(verified.added, 1)
+    const after = await h.service.snapshot()
+    assert.ok(after.objects.some((object) => object.name === 'lazy-lib'))
+  } finally {
+    await h?.cleanup()
+    await fs.rm(root, { recursive: true, force: true })
   }
 })
 
@@ -82,6 +112,8 @@ test('workspace light scan: new dirs are registered, vanished libs are marked, d
     const lib = path.join(root, 'light-lib')
     await fs.mkdir(lib, { recursive: true })
     h = await createE2eHarness({ appWorkspaceRoot: root })
+    // D107: startup does not traverse; the page-open verification does.
+    await h.service.scanWorkspaceLightly()
 
     const first = await h.service.snapshot()
     const object = first.objects.find((entry) => entry.name === 'light-lib')

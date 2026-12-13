@@ -1565,25 +1565,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   }
 
   /**
-   * Roots that exist as directories right now; missing ones are ignored.
+   * Roots to show in the sidebar. Answers come from the last verification scan.
    *
-   * D104: answers come from the last light scan. Snapshot building runs on every
-   * service event, so it must not touch the filesystem (a sleeping network share
-   * would stall the whole window). The first call before any scan falls back to
-   * a one-off stat and caches the result.
+   * D104/D107: snapshot building runs on every service event, so it must not
+   * touch the filesystem (a sleeping network share would stall the whole
+   * window). Before the first scan the configured roots are shown optimistically;
+   * the verification that runs when the library page opens replaces this list
+   * (and drops a root whose drive is gone).
    */
   async function validWorkspaceRoots(): Promise<string[]> {
     const roots = config().workspace.roots
     if (workspaceRootsCache && sameStringList(workspaceRootsCache.roots, roots)) {
       return workspaceRootsCache.valid
     }
-    const valid: string[] = []
-    for (const root of roots) {
-      const stat = await fs.stat(root).catch(() => null)
-      if (stat?.isDirectory()) valid.push(root)
-    }
-    workspaceRootsCache = { roots: [...roots], valid }
-    return valid
+    return roots
   }
 
   function sameStringList(left: readonly string[], right: readonly string[]): boolean {
@@ -2005,21 +2000,27 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       await migrateRepoCacheFromConfig()
       await runLegacySecretMigration()
       await index.load()
-      await migratePublishTargets()
-      // D104: startup is a light scan only — one readdir per root plus the deep
-      // scan of genuinely new directories. Persisted metadata is shown as is;
-      // nothing re-inspects every library before the window can paint.
-      await lightScanWorkspace()
-      // D105 upgrade path: rows written before basic attributes were cached have
-      // no `kind`, so every card would say "plain directory". Rebuild them once,
-      // in the background, without blocking startup.
-      if (objectRowsLackMetadata()) {
+      // D107: `.yic/publish` reads are disk work; the publish target is already
+      // cached in the index (D105), so this migration runs in the background.
+      setImmediate(() => {
+        if (disposed) return
+        void migratePublishTargets().catch((error) =>
+          logger.warn('service', '迁移发布目标到 .yic 失败', { error: describeErrorForLog(error) })
+        )
+      })
+      // D107: startup reads only the app config and the object list. No workspace
+      // traversal happens here — the library page verifies with readdir/exists
+      // when it opens, and the 30s timer keeps it fresh afterwards. The D105
+      // metadata upgrade check is a background task for the same reason.
+      setImmediate(() => {
+        if (disposed) return
+        if (!objectRowsLackMetadata()) return
         void refreshAllObjectMetadata()
           .then(() => index.save())
           .catch((error) =>
             logger.warn('service', '升级后重建库信息失败', { error: describeErrorForLog(error) })
           )
-      }
+      })
       await index.save().catch(() => undefined)
       await taskStore.load()
       await taskStore.trim(config().advanced.completedTaskRetention).catch(() => undefined)

@@ -7,7 +7,7 @@
  * events are patched locally first so long lists don't flicker.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppSnapshot, TaskRecord } from '../core/types'
 import type { RendererEvent } from '../shared/ipc'
 import { api, subscribeEvents, toRendererError, type RendererError } from './api'
@@ -15,11 +15,24 @@ import { AddObjectDialog } from './components/AddObjectDialog'
 import { ErrorBanner } from './components/ErrorBanner'
 import { Sidebar } from './components/Sidebar'
 import { ObjectsScreen } from './screens/ObjectsScreen'
-import { ObjectDetailScreen } from './screens/ObjectDetailScreen'
-import { GithubReposScreen } from './screens/GithubReposScreen'
-import { GithubRepoDetailScreen } from './screens/GithubRepoDetailScreen'
-import { SettingsScreen } from './screens/SettingsScreen'
-import { TaskCenterScreen } from './screens/TaskCenterScreen'
+
+// D107: only the first screen is in the initial chunk. Settings, the task
+// center, the GitHub screens and the property drawer load on first use.
+const ObjectDetailScreen = lazy(() =>
+  import('./screens/ObjectDetailScreen').then((module) => ({ default: module.ObjectDetailScreen }))
+)
+const GithubReposScreen = lazy(() =>
+  import('./screens/GithubReposScreen').then((module) => ({ default: module.GithubReposScreen }))
+)
+const GithubRepoDetailScreen = lazy(() =>
+  import('./screens/GithubRepoDetailScreen').then((module) => ({ default: module.GithubRepoDetailScreen }))
+)
+const SettingsScreen = lazy(() =>
+  import('./screens/SettingsScreen').then((module) => ({ default: module.SettingsScreen }))
+)
+const TaskCenterScreen = lazy(() =>
+  import('./screens/TaskCenterScreen').then((module) => ({ default: module.TaskCenterScreen }))
+)
 import { AppContext, type AppContextValue, type BatchSelection, type NotifyErrorOptions, type UiError, type View } from './state'
 import { BatchLocalDrawer } from './components/BatchLocalDrawer'
 import { BatchRemoteDrawer } from './components/BatchRemoteDrawer'
@@ -328,10 +341,11 @@ export function App() {
         <Sidebar />
         <main className="main">
           <ErrorBanner />
-          {fullScreen ? (
-            <div className="main-scroll">{fullScreen}</div>
-          ) : (
-            <div
+          <Suspense fallback={<p className="library-empty">加载中…</p>}>
+            {fullScreen ? (
+              <div className="main-scroll">{fullScreen}</div>
+            ) : (
+              <div
               className={`workspace${drawerOpen ? ' has-drawer' : ''}`}
               onClick={(event) => {
                 if (!drawerOpen) return
@@ -380,8 +394,9 @@ export function App() {
                   <BatchRemoteDrawer repos={batchRepos} />
                 </aside>
               ) : null}
-            </div>
-          )}
+              </div>
+            )}
+          </Suspense>
         </main>
       </div>
       {addObjectOpen ? (
