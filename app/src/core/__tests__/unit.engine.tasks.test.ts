@@ -503,6 +503,11 @@ test('push: run failure with unchanged remote is inferred as auth (D60)', async 
     assert.equal(settled.state, 'failed', JSON.stringify({ settled, events: harness.events.slice(-6) }))
     assert.equal(settled.error?.class, 'auth')
     assert.equal(settled.runId, 9)
+    assert.doesNotMatch(
+      settled.progress.note ?? '',
+      /等待/u,
+      'a terminal failure keeps no "waiting for the result package" note'
+    )
   } finally {
     await harness.dispose()
   }

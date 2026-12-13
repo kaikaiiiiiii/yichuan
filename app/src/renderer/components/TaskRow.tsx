@@ -212,7 +212,7 @@ export function TaskRow({ task, now }: { task: TaskRecord; now: number }) {
             <div>
               <dt>状态</dt>
               <dd>
-                {TASK_STATE_LABELS[task.state]} · {TASK_PHASE_LABELS[task.phase]}
+                {active ? `${TASK_STATE_LABELS[task.state]} · ${TASK_PHASE_LABELS[task.phase]}` : TASK_STATE_LABELS[task.state]}
               </dd>
             </div>
             <div>

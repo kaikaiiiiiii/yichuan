@@ -1107,7 +1107,11 @@ export function createTaskEngine(deps: TaskEngineDeps): TaskEngine {
       ...(objectId ? { objectId } : {}),
       ...(outcome.note !== undefined
         ? { progress: { ...task.progress, note: outcome.note ?? task.progress.note } }
-        : {})
+        : outcome.state === 'failed' || outcome.state === 'invalid'
+          ? // A terminal failure must not keep an in-flight note ("run 失败，
+            // 等待失败结果包"): the row would contradict its own state word.
+            { progress: { ...task.progress, note: '' } }
+          : {})
     }
     const updated = await patch(taskId, changes)
 
