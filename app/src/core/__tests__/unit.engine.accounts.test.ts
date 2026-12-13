@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createE2eHarness } from '../testing/harness'
+import { createE2eHarness, until } from '../testing/harness'
 import { SECRET_KEYS } from '../types'
 import type { AccountView } from '../types'
 import { createSecretStore } from '../credentials/secretStore'
@@ -62,8 +62,12 @@ test('accounts: PATs are namespaced per account and never leak across', async ()
 
     // Switching back restores the first identity and its probe result.
     await h.service.switchAccount(first.id)
-    const snapshot = await h.service.snapshot()
-    assert.equal(snapshot.github.user?.login, 'tester')
+    // D106: the first snapshot serves the persisted report; the live probe lands
+    // in the background, so wait for it instead of assuming a synchronous probe.
+    const snapshot = await until(async () => {
+      const current = await h.service.snapshot()
+      return current.github.user?.login === 'tester' ? current : null
+    })
     const restored = snapshot.github.accounts.find((account: AccountView) => account.id === first.id)
     assert.equal(restored?.hasPat, true)
   } finally {
@@ -146,7 +150,13 @@ test('accounts: the persisted last-check time does not change when switching awa
       }
     })
 
-    // Opening the active account runs/persists the live probe.
+    // Opening the active account schedules the live probe; the persisted value is
+    // served first (D106), so wait for the background probe to land.
+    await until(async () => {
+      const current = await h.service.snapshot()
+      const account = current.github.accounts.find((entry) => entry.id === first.id)
+      return (account?.lastCheckedAt ?? 0) > sixDaysAgo
+    })
     const firstSnapshot = await h.service.snapshot()
     const activeFirst = firstSnapshot.github.accounts.find((account) => account.id === first.id)
     assert.ok(activeFirst?.lastCheckedAt && activeFirst.lastCheckedAt > sixDaysAgo)

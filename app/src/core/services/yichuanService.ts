@@ -243,11 +243,13 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   let httpServer: LocalHttpServer | null = null
   let autoRepoRefreshTimer: NodeJS.Timeout | null = null
   let workspaceScanTimer: NodeJS.Timeout | null = null
-  let lightScanBusy = false
+  let lightScanPromise: Promise<{ added: number; missing: number }> | null = null
   /** D104: last light-scan result, so building a snapshot never stats a root. */
   let workspaceRootsCache: { roots: string[]; valid: string[] } | null = null
   /** D104: libraries whose directory is gone. Marked in the UI, never auto-removed (D48). */
   const missingObjects = new Set<string>()
+  /** D106: accounts whose PAT probe has already been scheduled this session. */
+  const permissionProbes = new Set<string>()
   let lastAutoRepoAttemptAt = 0
   let serviceFile: ServiceFile | null = null
   let deployerInstance: RelayDeployer | null = null
@@ -910,6 +912,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     }
   }
 
+  /**
+   * D106: the persisted PAT report of one account. The first snapshot renders
+   * this instead of waiting for a live probe; the probe then lands in the
+   * background and emits `snapshot-changed`.
+   */
+  function persistedPermissionReport(accountId: string | null): PermissionReport {
+    const account = accountId ? accountById(accountId) : null
+    return {
+      checkedAt: account?.lastCheckedAt ?? clock.now(),
+      states: account?.permissions ?? [],
+      user: account?.user ?? null
+    }
+  }
+
   async function onedriveCredentialStatus(): Promise<{
     authorized: boolean
     account: string | null
@@ -951,13 +967,23 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     const cfg = config()
     const tasks = taskStore.list()
     const objects = index.list()
-    // D97: pin the probe target before awaiting. `persistLivePermissionReport`
-    // must never infer the account from the currently-active one.
+    // D106: the first snapshot returns the **persisted** PAT report and probes
+    // in the background. Waiting here meant every cold start stalled on two to
+    // four GitHub requests (30s timeout each) before the UI could paint. The
+    // probe is pinned to this account id (D102) and starts at most once per
+    // account per session.
     const probedAccountId = activeAccount()?.id ?? null
-    const report = await permissionStatesFor(probedAccountId)
-    await persistLivePermissionReport(report, probedAccountId ?? undefined).catch((error) => {
-      logger.warn('service', '保存 PAT 检查时间失败', { error: describeErrorForLog(error) })
-    })
+    const report = persistedPermissionReport(probedAccountId)
+    if (probedAccountId !== null && !permissionProbes.has(probedAccountId)) {
+      permissionProbes.add(probedAccountId)
+      void permissionStatesFor(probedAccountId)
+        .then((live) => persistLivePermissionReport(live, probedAccountId))
+        .then(() => emit({ type: 'snapshot-changed', reason: 'permissions' }))
+        .catch((error) => {
+          permissionProbes.delete(probedAccountId)
+          logger.warn('service', '后台 PAT 检查失败', { error: describeErrorForLog(error) })
+        })
+    }
     const odStatus = await onedriveCredentialStatus()
     const active = activeAccount()
     const key = active ? await secretStore.get(SECRET_KEYS.relayKeyFor(active.id)).catch(() => null) : null
@@ -1570,10 +1596,20 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
    * directory disappeared. Existing libraries are never re-inspected here:
    * their kind/remote/branch changes through Yichuan or through the manual
    * refresh (which is a deep scan).
+   *
+   * D106: concurrent callers join the in-flight scan instead of returning an
+   * empty result, so `scanWorkspaceLightly()` is deterministic.
    */
   async function lightScanWorkspace(): Promise<{ added: number; missing: number }> {
-    if (disposed || lightScanBusy) return { added: 0, missing: missingObjects.size }
-    lightScanBusy = true
+    if (disposed) return { added: 0, missing: missingObjects.size }
+    if (lightScanPromise !== null) return lightScanPromise
+    lightScanPromise = runLightScan().finally(() => {
+      lightScanPromise = null
+    })
+    return lightScanPromise
+  }
+
+  async function runLightScan(): Promise<{ added: number; missing: number }> {
     try {
       const roots = config().workspace.roots
       const discovered = await discoverWorkspaceEntries(roots)
@@ -1620,8 +1656,6 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     } catch (error) {
       logger.warn('service', '轻度扫描工作区失败', { error: describeErrorForLog(error) })
       return { added: 0, missing: missingObjects.size }
-    } finally {
-      lightScanBusy = false
     }
   }
 
@@ -2169,6 +2203,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       relaySelfCheckJobs.delete(id)
       deployers.delete(id)
       patManagers.delete(id)
+      permissionProbes.delete(id)
       emit({ type: 'snapshot-changed', reason: 'account-removed' })
       return buildAccountViews()
     },

@@ -198,6 +198,34 @@ export function createObjectIndex(
   const db = options.database ?? openAppDatabase(paths.databaseFile)
   const ownsDatabase = options.database === undefined
   let objects: ObjectRecord[] = []
+  /**
+   * D106: normalized-path / id lookups.
+   *
+   * `normalizeLocalPath` calls `realpathSync.native` (~55µs on Windows). Doing
+   * that for every stored object inside `findByPath` turned a workspace scan into
+   * O(entries × objects) realpath syscalls (≈5s for 400 libraries). Build these
+   * maps once and keep them current instead; `findByPath` then costs one realpath
+   * for the input plus a Map lookup.
+   */
+  let byId: Map<string, ObjectRecord> | null = null
+  let byPath: Map<string, string> | null = null
+
+  function ensureLookups(): { byId: Map<string, ObjectRecord>; byPath: Map<string, string> } {
+    if (byId === null || byPath === null) {
+      byId = new Map()
+      byPath = new Map()
+      for (const record of objects) {
+        byId.set(record.id, record)
+        byPath.set(normalizeLocalPath(record.path), record.id)
+      }
+    }
+    return { byId, byPath }
+  }
+
+  function invalidateLookups(): void {
+    byId = null
+    byPath = null
+  }
 
   function rowsToObjects(): ObjectRecord[] {
     const rows = db.prepare('SELECT data FROM objects').all() as Array<{ data: string }>
@@ -256,6 +284,7 @@ export function createObjectIndex(
         await migrateLegacyJson()
         objects = rowsToObjects()
       }
+      invalidateLookups()
     },
 
     list(): ObjectRecord[] {
@@ -263,12 +292,13 @@ export function createObjectIndex(
     },
 
     get(id: string): ObjectRecord | undefined {
-      return objects.find((entry) => entry.id === id)
+      return ensureLookups().byId.get(id)
     },
 
     findByPath(input: string): ObjectRecord | undefined {
-      const wanted = normalizeLocalPath(input)
-      return objects.find((entry) => normalizeLocalPath(entry.path) === wanted)
+      const lookups = ensureLookups()
+      const id = lookups.byPath.get(normalizeLocalPath(input))
+      return id === undefined ? undefined : lookups.byId.get(id)
     },
 
     findByRemote(owner: string, repo: string): ObjectRecord | undefined {
@@ -308,6 +338,10 @@ export function createObjectIndex(
         JSON.stringify(toStored(next))
       )
       objects.push(next)
+      if (byId !== null && byPath !== null) {
+        byId.set(next.id, next)
+        byPath.set(normalizeLocalPath(next.path), next.id)
+      }
       return next
     },
 
@@ -324,6 +358,11 @@ export function createObjectIndex(
         id
       )
       objects[position] = next
+      if (byId !== null && byPath !== null) {
+        byId.set(id, next)
+        byPath.delete(normalizeLocalPath(current.path))
+        byPath.set(normalizeLocalPath(next.path), id)
+      }
       return next
     },
 
@@ -332,8 +371,13 @@ export function createObjectIndex(
       if (position < 0) {
         throw new YichuanError('invalid_request', '对象不存在或已被移除。', { detail: `id: ${id}` })
       }
+      const current = objects[position] as ObjectRecord
       db.prepare('DELETE FROM objects WHERE id = ?').run(id)
       objects.splice(position, 1)
+      if (byId !== null && byPath !== null) {
+        byId.delete(id)
+        byPath.delete(normalizeLocalPath(current.path))
+      }
     },
 
     async touch(id: string, at?: number): Promise<void> {

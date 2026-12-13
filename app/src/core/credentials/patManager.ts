@@ -203,28 +203,40 @@ export function createPatManager(options: PatManagerOptions): PatManager {
     return cache
   }
 
+  /** D106: concurrent cold/refresh probes share one round of GitHub requests. */
+  let reportInflight: Promise<PermissionReport> | null = null
+
+  const probeReport = async (): Promise<PermissionReport> => {
+    let pat = lastPat
+    if (pat === null) pat = await resolve('github.read')
+    if (pat !== null) {
+      try {
+        return await submit(pat)
+      } catch (err) {
+        if (!(err instanceof YichuanError) || err.errorClass !== 'auth') throw err
+        // Token no longer works: downgrade every row rather than reporting
+        // stale coverage.
+        const at = clock.now()
+        for (const permission of PERMISSION_ITEMS) {
+          const previous = states.get(permission) ?? emptyState(permission)
+          states.set(permission, { ...previous, covered: false, checkedAt: at, detail: INVALID_PAT_MESSAGE })
+        }
+        user = null
+        cache = { checkedAt: at, states: orderedStates(), user: null }
+        return cache
+      }
+    }
+    cache = { checkedAt: clock.now(), states: orderedStates(), user }
+    return cache
+  }
+
   const report = async (refresh?: boolean): Promise<PermissionReport> => {
     if (refresh === true || cache === null) {
-      let pat = lastPat
-      if (pat === null) pat = await resolve('github.read')
-      if (pat !== null) {
-        try {
-          return await submit(pat)
-        } catch (err) {
-          if (!(err instanceof YichuanError) || err.errorClass !== 'auth') throw err
-          // Token no longer works: downgrade every row rather than reporting
-          // stale coverage.
-          const at = clock.now()
-          for (const permission of PERMISSION_ITEMS) {
-            const previous = states.get(permission) ?? emptyState(permission)
-            states.set(permission, { ...previous, covered: false, checkedAt: at, detail: INVALID_PAT_MESSAGE })
-          }
-          user = null
-          cache = { checkedAt: at, states: orderedStates(), user: null }
-          return cache
-        }
-      }
-      cache = { checkedAt: clock.now(), states: orderedStates(), user }
+      if (reportInflight !== null) return reportInflight
+      reportInflight = probeReport().finally(() => {
+        reportInflight = null
+      })
+      return reportInflight
     }
     return cache
   }
