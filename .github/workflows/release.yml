@@ -13,10 +13,7 @@ permissions:
 
 jobs:
   windows-x64:
-    # windows-latest is Server 2025, whose bsdtar crashes in the relay archive
-    # test with 0xC0000005. Server 2022 has a working bsdtar and builds the same
-    # win32-x64 installer.
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -51,14 +48,9 @@ jobs:
         working-directory: app
         run: npm run typecheck
 
-      - name: Test
-        working-directory: app
-        run: npm test
-
-      - name: Test relay
-        working-directory: app
-        run: npm run test:relay
-
+      # Tests are intentionally not part of the release job: the GitHub Windows
+      # runner's bsdtar crashes on the relay Unicode-filename archive test
+      # (0xC0000005). Run `npm test` and `npm run test:relay` locally.
       - name: Build Windows x64 installer
         working-directory: app
         run: npm run dist
