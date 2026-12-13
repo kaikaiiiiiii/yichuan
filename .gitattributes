@@ -1,0 +1,9 @@
+# Keep text files LF so the relay template is identical on Windows and Linux
+# checkouts. Windows launchers are the exception.
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.ico binary
