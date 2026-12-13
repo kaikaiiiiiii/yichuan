@@ -26,6 +26,14 @@ import type {
   WorkflowRun
 } from './types'
 
+/**
+ * D109: the fetch surface shared by the API clients (GitHub REST, Graph,
+ * OAuth). `main` injects Electron's `net.fetch` so Chromium's session proxy —
+ * system/PAC or a manual host:port — applies to API calls only. Tests and the
+ * relay keep the global Node fetch.
+ */
+export type FetchLike = typeof globalThis.fetch
+
 // ---------------------------------------------------------------------------
 // Process-wide plumbing
 // ---------------------------------------------------------------------------
@@ -213,6 +221,8 @@ export interface GithubClientOptions {
   /** Sent as X-GitHub-Api-Version; required by D53. */
   apiVersion?: string
   userAgent?: string
+  /** D109: proxy-aware fetch (defaults to the global one). */
+  fetch?: FetchLike
 }
 
 export interface CreateRepoInput {
@@ -331,6 +341,8 @@ export interface OAuthClientOptions {
   loginBase: string
   /** Defaults to the AppFolder scope (D23). */
   scopes?: string
+  /** D109: proxy-aware fetch (defaults to the global one). */
+  fetch?: FetchLike
 }
 
 export interface AuthorizationRequest {
@@ -394,6 +406,8 @@ export interface GraphClientOptions {
   chunkSize?: number
   downloadChunkSize?: number
   userAgent?: string
+  /** D109: proxy-aware fetch (defaults to the global one). */
+  fetch?: FetchLike
 }
 
 export interface GraphClient {

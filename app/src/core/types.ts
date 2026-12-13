@@ -678,9 +678,22 @@ export interface AppConfig {
   schema: number
   github: GithubConfig
   onedrive: OnedriveConfig
+  /** D109: proxy for API traffic only (git push/pull never uses it). */
+  proxy: ProxyConfig
   workspace: WorkspaceConfig
   notifications: NotificationConfig
   advanced: AdvancedConfig
+}
+
+/** D109: how API requests pick a proxy. `system` follows Windows/PAC. */
+export type ProxyMode = 'system' | 'manual' | 'direct'
+
+export interface ProxyConfig {
+  mode: ProxyMode
+  /** Manual mode only: host or IP (no scheme). */
+  host: string
+  /** Manual mode only: 1–65535; 0 means "not configured". */
+  port: number
 }
 
 // ---------------------------------------------------------------------------
@@ -838,6 +851,8 @@ export interface AppSnapshot {
   relayDeployments: RelayDeployJob[]
   /** D91: all accounts' latest background self-check jobs. */
   relaySelfChecks: RelaySelfCheckJob[]
+  /** D109: the API proxy setting (settings screen reads it from here). */
+  proxy: ProxyConfig
   /**
    * D99: `roots` is what the user typed (kept even when a drive is missing so
    * a typo can be fixed); `validRoots` are the ones that exist right now and
@@ -888,6 +903,8 @@ export interface SettingsPatch {
   workspace?: { roots: string[] }
   notifications?: { enabled: boolean }
   advanced?: Partial<AdvancedConfig>
+  /** D109: API proxy; `manual` requires a host and a port. */
+  proxy?: Partial<ProxyConfig>
   /** Per-account switches; applied to the active account when present. */
   github?: { apiBase?: string; autoRefreshRepos?: boolean }
 }

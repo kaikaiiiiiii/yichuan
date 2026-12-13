@@ -1,8 +1,8 @@
 /**
  * Screen 5 — 设置 (GUI.md §6).
  *
- * Sections in this order: 账号 / Github 代码库 / OneDrive / 替身 / 任务并发 / 任务中心 /
- * 工作区 / 通知 / 诊断 / 危险区域. One-time configuration lives here (no wizard, D57);
+ * Sections in this order: 账号 / Github 代码库 / OneDrive / 代理 / 替身 / 任务并发 /
+ * 任务中心 / 工作区 / 通知 / 诊断 / 危险区域. One-time configuration lives here (no wizard, D57);
  * every failure is surfaced in the global error banner and points at the section
  * that owns it.
  *
@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react'
-import type { DoctorReport, PermissionItem, RelayDeployJob, SelfCheckResult } from '../../core/types'
+import type { DoctorReport, PermissionItem, ProxyMode, RelayDeployJob, SelfCheckResult } from '../../core/types'
 import { PERMISSION_INVALID_DETAIL, PERMISSION_META, PERMISSION_UNVERIFIED_DETAIL, RELAY_DEPLOY_STAGES } from '../../core/types'
 import { RELAY_DEPLOY_STAGE_LABELS } from '../../shared/labels'
 import { api, openExternal } from '../api'
@@ -48,6 +48,10 @@ export function SettingsScreen() {
   const [retentionError, setRetentionError] = useState<string | null>(null)
   const [clearCompletedOpen, setClearCompletedOpen] = useState(false)
   const [odMessage, setOdMessage] = useState<string | null>(null)
+  const [proxyMode, setProxyMode] = useState<ProxyMode>(snapshot.proxy.mode)
+  const [proxyHost, setProxyHost] = useState(snapshot.proxy.host)
+  const [proxyPort, setProxyPort] = useState(snapshot.proxy.port > 0 ? String(snapshot.proxy.port) : '')
+  const [proxyError, setProxyError] = useState<string | null>(null)
   const [selfCheck, setSelfCheck] = useState<SelfCheckResult | null>(relay.lastSelfCheck)
   const [doctor, setDoctor] = useState<DoctorReport | null>(null)
   const [clearInput, setClearInput] = useState('')
@@ -55,6 +59,12 @@ export function SettingsScreen() {
   const accounts = snapshot.github.accounts
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+
+  useEffect(() => {
+    setProxyMode(snapshot.proxy.mode)
+    setProxyHost(snapshot.proxy.host)
+    setProxyPort(snapshot.proxy.port > 0 ? String(snapshot.proxy.port) : '')
+  }, [snapshot.proxy.mode, snapshot.proxy.host, snapshot.proxy.port])
 
   useEffect(() => {
     setConcurrencyDraft(String(snapshot.taskConcurrency))
@@ -218,6 +228,32 @@ export function SettingsScreen() {
       await app.reload()
       app.toast(`已清空 ${removed} 条已完成任务记录。`)
     })
+  }
+
+  /** D109: radio changes apply system/direct immediately; manual needs save. */
+  const saveProxy = (): void => {
+    const port = proxyPort.trim().length > 0 ? Number.parseInt(proxyPort, 10) : 0
+    if (proxyMode === 'manual') {
+      if (proxyHost.trim().length === 0) {
+        setProxyError('请填写代理地址（IP 或域名）。')
+        return
+      }
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        setProxyError('端口必须是 1–65535 的整数。')
+        return
+      }
+    }
+    setProxyError(null)
+    void app
+      .run('保存代理', () =>
+        api.updateSettings({ proxy: { mode: proxyMode, host: proxyHost.trim(), port } })
+      )
+      .then((settings) => {
+        if (settings) {
+          app.toast('代理设置已保存。')
+          void app.reload()
+        }
+      })
   }
   /**
    * D100: workspaces are added and removed through the directory picker only —
@@ -612,6 +648,70 @@ export function SettingsScreen() {
           <p className="muted">尚未授权。授权后会打开浏览器完成 OAuth 回环授权。</p>
         )}
         {odMessage ? <p className="inline-error">{odMessage}</p> : null}
+      </SettingsSection>
+
+      {/* 代理 ------------------------------------------------------------- */}
+      <SettingsSection
+        title="代理"
+        desc="只有 API 请求（GitHub、OneDrive、OAuth）走代理；库的推送/拉取仍走直连或 OneDrive + 替身，不经过代理。"
+      >
+        <div className="form">
+          <label className="switch-row">
+            <input
+              type="radio"
+              name="proxy-mode"
+              checked={proxyMode === 'system'}
+              onChange={() => setProxyMode('system')}
+            />
+            <span>跟随系统（含 Clash 等工具写入的 PAC）</span>
+          </label>
+          <label className="switch-row">
+            <input
+              type="radio"
+              name="proxy-mode"
+              checked={proxyMode === 'manual'}
+              onChange={() => setProxyMode('manual')}
+            />
+            <span>手动输入地址和端口</span>
+          </label>
+          {proxyMode === 'manual' ? (
+            <div className="form-row">
+              <input
+                type="text"
+                className="input"
+                placeholder="127.0.0.1 或 proxy.local"
+                value={proxyHost}
+                spellCheck={false}
+                aria-label="代理地址"
+                onChange={(event) => setProxyHost(event.target.value)}
+              />
+              <input
+                type="text"
+                className="input proxy-port"
+                placeholder="7890"
+                value={proxyPort}
+                inputMode="numeric"
+                aria-label="代理端口"
+                onChange={(event) => setProxyPort(event.target.value)}
+              />
+            </div>
+          ) : null}
+          <label className="switch-row">
+            <input
+              type="radio"
+              name="proxy-mode"
+              checked={proxyMode === 'direct'}
+              onChange={() => setProxyMode('direct')}
+            />
+            <span>强制直连（忽略系统代理与 PAC）</span>
+          </label>
+          {proxyError ? <p className="form-error">{proxyError}</p> : null}
+          <div className="form-row">
+            <button type="button" className="btn btn-primary" onClick={saveProxy}>
+              保存代理设置
+            </button>
+          </div>
+        </div>
       </SettingsSection>
 
       {/* 任务并发 ---------------------------------------------------------- */}

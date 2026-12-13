@@ -532,3 +532,10 @@
   color: var(--text-3);
   font-size: 12.5px;
 }
+
+/* D109: proxy panel */
+.proxy-port {
+  width: 96px;
+  flex: 0 0 96px;
+}
+

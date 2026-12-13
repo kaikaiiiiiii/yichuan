@@ -235,6 +235,8 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
   const apiBase = options.apiBase.replace(/\/+$/, '')
   const apiVersion = options.apiVersion ?? DEFAULT_API_VERSION
   const userAgent = options.userAgent ?? DEFAULT_USER_AGENT
+  // D109: main injects Electron net.fetch so API calls obey the proxy setting.
+  const doFetch = options.fetch ?? fetch
 
   const buildHeaders = (extra?: { accept?: string; body?: boolean }): Record<string, string> => {
     const headers: Record<string, string> = {
@@ -298,7 +300,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
     let lastError: unknown = null
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
-        const response = await fetch(url, {
+        const response = await doFetch(url, {
           method,
           headers: buildHeaders({ accept: requestOptions.accept, body: requestOptions.body !== undefined }),
           body: requestOptions.body !== undefined ? JSON.stringify(requestOptions.body) : undefined,
@@ -355,7 +357,7 @@ export function createGithubClient(options: GithubClientOptions): GithubApi {
   const getTokenScopes = async (): Promise<TokenScopes> => {
     let response: Response
     try {
-      response = await fetch(`${apiBase}/user`, {
+      response = await doFetch(`${apiBase}/user`, {
         headers: buildHeaders(),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       })

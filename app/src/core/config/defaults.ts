@@ -8,7 +8,7 @@
  */
 
 import { CONFIG_SCHEMA } from '../types'
-import type { AppConfig, GithubAccount, RelayConfig } from '../types'
+import type { AppConfig, GithubAccount, ProxyConfig, RelayConfig } from '../types'
 import { BUILTIN_OD_CLIENT_ID } from './builtin'
 
 export interface DefaultConfigOverrides {
@@ -37,6 +37,9 @@ export const ONEDRIVE_DEFAULTS = {
   graphBase: 'https://graph.microsoft.com/v1.0',
   loginBase: 'https://login.microsoftonline.com'
 } as const
+
+/** D109: follow the Windows/PAC proxy until the user chooses otherwise. */
+export const PROXY_DEFAULTS: ProxyConfig = { mode: 'system', host: '', port: 0 }
 
 /** One relay state per account; the address itself is derived (D64/D66). */
 export function defaultRelayConfig(): RelayConfig {
@@ -86,6 +89,7 @@ export function defaultConfig(overrides: DefaultConfigOverrides = {}): AppConfig
       quota: null
     },
     workspace: { roots: [] },
+    proxy: { ...PROXY_DEFAULTS },
     notifications: { enabled: true },
     advanced: { ...ADVANCED_DEFAULTS }
   }

@@ -40,6 +40,8 @@ function asNumber(value: unknown): number | null {
 }
 
 export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
+  // D109: main injects Electron net.fetch so token calls obey the proxy setting.
+  const doFetch = options.fetch ?? fetch
   const loginBase = (options.loginBase || DEFAULT_LOGIN_BASE).replace(/\/+$/u, '')
   const tenant = options.tenant && options.tenant.length > 0 ? options.tenant : 'common'
   const scopes = options.scopes && options.scopes.length > 0 ? options.scopes : DEFAULT_OD_SCOPES
@@ -60,7 +62,7 @@ export function createOAuthClient(options: OAuthClientOptions): OAuthClient {
   const postToken = async (form: Record<string, string>): Promise<ODTokens> => {
     let response: Response
     try {
-      response = await fetch(tokenEndpoint, {
+      response = await doFetch(tokenEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',

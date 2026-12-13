@@ -87,6 +87,8 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
   const uploadChunkSize = alignChunk(options.chunkSize ?? DEFAULT_UPLOAD_CHUNK)
   const downloadChunkSize = Math.max(GRAPH_CHUNK_ALIGN, options.downloadChunkSize ?? DEFAULT_DOWNLOAD_CHUNK)
   const userAgent = options.userAgent ?? 'yichuan/0.1'
+  // D109: main injects Electron net.fetch so Graph calls obey the proxy setting.
+  const doFetch = options.fetch ?? fetch
   const approot = `${graphBase}/me/drive/special/approot`
 
   const headers = (extra?: Record<string, string>): Record<string, string> => ({
@@ -112,7 +114,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
   ): Promise<Response> => {
     let response: Response
     try {
-      response = await fetch(url, {
+      response = await doFetch(url, {
         method: init.method ?? 'GET',
         headers: init.headers ?? headers(),
         body: init.body as BodyInit | undefined,

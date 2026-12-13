@@ -39,6 +39,7 @@ import type {
   Clock,
   CommandRunner,
   ExternalOpener,
+  FetchLike,
   GitPort,
   GithubApi,
   GithubClientFactory,
@@ -68,6 +69,7 @@ import type {
   PermissionItem,
   PermissionReport,
   ProbeResult,
+  ProxyConfig,
   PublishTarget,
   RelayDeployJob,
   RelaySummary,
@@ -133,6 +135,14 @@ export interface ServiceDeps {
   secretBackend: SecretBackend
   openExternal: ExternalOpener
   appVersion: string
+  /**
+   * D109: fetch used by every API client. `main` passes Electron's `net.fetch`
+   * so Chromium's session proxy (system/PAC or manual) applies to API traffic
+   * only; git push/pull never goes through it.
+   */
+  fetch?: FetchLike
+  /** D109: apply the proxy setting to the browser session (main-process side). */
+  applyProxy?: (proxy: ProxyConfig) => void | Promise<void>
   /** Overrides `paths.relayTemplateDir` (dev repo `relay/`). */
   relayTemplateDir?: string
 }
@@ -160,7 +170,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   const git: GitPort = createGit(runner)
   const archive: ArchiveTool = createArchiveTool(runner)
 
-  const githubClientFactory: GithubClientFactory = (options) => createGithubClient(options)
+  const githubClientFactory: GithubClientFactory = (options) =>
+    createGithubClient({ ...options, ...(deps.fetch ? { fetch: deps.fetch } : {}) })
   const apiBase = (): string => configStore.get().github.apiBase
 
   /** Fine-grained probes need a real repo; use the first object with a remote. */
@@ -222,7 +233,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   }
 
   const githubAnonymous = (pat: string | null): GithubApi =>
-    createGithubClient({ token: pat ?? '', apiBase: apiBase() })
+    createGithubClient({
+      token: pat ?? '',
+      apiBase: apiBase(),
+      ...(deps.fetch ? { fetch: deps.fetch } : {})
+    })
 
   const probes = createProbeService({
     githubFactory: githubAnonymous,
@@ -384,7 +399,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       clientId: BUILTIN_OD_CLIENT_ID,
       tenant: od.tenant,
       loginBase: od.loginBase,
-      scopes: od.scope ?? undefined
+      scopes: od.scope ?? undefined,
+      ...(deps.fetch ? { fetch: deps.fetch } : {})
     })
   }
 
@@ -438,7 +454,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       accessToken,
       graphBase: od.graphBase,
       chunkSize: config().advanced.uploadChunkSize,
-      downloadChunkSize: config().advanced.downloadChunkSize
+      downloadChunkSize: config().advanced.downloadChunkSize,
+      ...(deps.fetch ? { fetch: deps.fetch } : {})
     })
   }
 
@@ -448,7 +465,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       accessToken,
       graphBase: od.graphBase,
       chunkSize: config().advanced.uploadChunkSize,
-      downloadChunkSize: config().advanced.downloadChunkSize
+      downloadChunkSize: config().advanced.downloadChunkSize,
+      ...(deps.fetch ? { fetch: deps.fetch } : {})
     })
   }
 
@@ -1057,6 +1075,7 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       relay: relaySummary(),
       relayDeployments: [...relayDeployJobs.values()].map((job) => ({ ...job })),
       relaySelfChecks: [...relaySelfCheckJobs.values()].map((job) => ({ ...job })),
+      proxy: { ...cfg.proxy },
       workspace: { roots: cfg.workspace.roots, validRoots },
       notifications: { enabled: cfg.notifications.enabled },
       taskConcurrency: cfg.advanced.maxConcurrentTasks,
@@ -1109,11 +1128,44 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
         repoUrl: relaySummary().repoUrl
       },
       workspace: { roots: cfg.workspace.roots, validRoots: await validWorkspaceRoots() },
+      proxy: { ...cfg.proxy },
       notifications: { enabled: cfg.notifications.enabled },
       advanced: cfg.advanced,
       dataDir: paths.dataDir,
       appVersion: deps.appVersion
     }
+  }
+
+  /** D109: push the proxy setting to the browser session (main-process side). */
+  async function applyProxySetting(): Promise<void> {
+    if (!deps.applyProxy) return
+    try {
+      await deps.applyProxy(config().proxy)
+    } catch (error) {
+      logger.warn('service', '应用代理设置失败', { error: describeErrorForLog(error) })
+    }
+  }
+
+  /** D109: validate/normalize a proxy patch before persisting it. */
+  function normalizeProxyPatch(current: ProxyConfig, patch: Partial<ProxyConfig>): ProxyConfig {
+    const mode = patch.mode ?? current.mode
+    if (mode !== 'system' && mode !== 'manual' && mode !== 'direct') {
+      throw new YichuanError('invalid_request', '代理模式不合法。', { action: 'none' })
+    }
+    const host = (patch.host ?? current.host).trim()
+    const port = patch.port ?? current.port
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      throw new YichuanError('invalid_request', '代理端口必须是 0–65535 的整数。', { action: 'none' })
+    }
+    if (mode === 'manual') {
+      if (host.length === 0) {
+        throw new YichuanError('invalid_request', '手动代理需要填写地址。', { action: 'none' })
+      }
+      if (port <= 0) {
+        throw new YichuanError('invalid_request', '手动代理需要填写端口。', { action: 'none' })
+      }
+    }
+    return { mode, host, port }
   }
 
   async function withBusy<T>(label: string, action: () => Promise<T>): Promise<T> {
@@ -2025,6 +2077,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
   const service: YichuanService = {
     async init() {
       await configStore.load()
+      // D109: apply the proxy before any API client is used.
+      await applyProxySetting()
       await migrateRepoCacheFromConfig()
       await runLegacySecretMigration()
       await index.load()
@@ -2244,9 +2298,14 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     async updateSettings(patch: SettingsPatch) {
       // `autoRefreshRepos` belongs to the active account (D66); everything else
       // is global. Split rather than teaching the config store about accounts.
-      const { github, ...globalPatch } = patch
+      const { github, proxy, ...globalPatch } = patch
       if (Object.keys(globalPatch).length > 0) {
         await configStore.update(globalPatch as Parameters<typeof configStore.update>[0])
+      }
+      if (proxy !== undefined) {
+        const next = normalizeProxyPatch(config().proxy, proxy)
+        await configStore.update({ proxy: next })
+        await applyProxySetting()
       }
       if (patch.advanced?.completedTaskRetention !== undefined) {
         await taskStore.trim(patch.advanced.completedTaskRetention)

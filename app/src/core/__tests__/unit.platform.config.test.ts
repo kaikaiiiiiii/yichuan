@@ -7,7 +7,8 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { test } from 'node:test'
-import { ADVANCED_DEFAULTS, defaultAccount, defaultConfig, ONEDRIVE_DEFAULTS } from '../config/defaults'
+import { ADVANCED_DEFAULTS, defaultAccount, defaultConfig, ONEDRIVE_DEFAULTS, PROXY_DEFAULTS } from '../config/defaults'
+import { chromiumProxyFor } from '../config/proxy'
 import { BUILTIN_OD_CLIENT_ID } from '../config/builtin'
 import { LEGACY_ACCOUNT_ID } from '../credentials/accountId'
 import { createConfigStore, validateConfig } from '../config/store'
@@ -225,4 +226,53 @@ test('config store: future schema is refused instead of rewritten', async () => 
     assert.equal(err.errorClass, 'unsupported')
     return true
   })
+})
+
+test('config defaults: proxy follows the system until the user chooses otherwise (D109)', () => {
+  const config = defaultConfig()
+  assert.deepEqual(config.proxy, PROXY_DEFAULTS)
+  assert.equal(config.proxy.mode, 'system')
+})
+
+test('config store: a config written before D109 loads with the default proxy', async () => {
+  const dir = await tempDir('bh-config-proxy-legacy')
+  const file = path.join(dir, 'config.json')
+  await fs.writeFile(file, JSON.stringify({ schema: 1, notifications: { enabled: false } }), 'utf8')
+  const store = createConfigStore({ configFile: file }, fixedClock(1))
+  const loaded = await store.load()
+  assert.deepEqual(loaded.proxy, PROXY_DEFAULTS)
+  assert.equal(loaded.notifications.enabled, false)
+})
+
+test('config validation: proxy mode and port are checked (D109)', () => {
+  const expectDetail = (action: () => void, pattern: RegExp): void => {
+    assert.throws(action, (err: unknown) => {
+      assert.ok(err instanceof YichuanError)
+      assert.match(String((err as YichuanError).detail), pattern)
+      return true
+    })
+  }
+  const bad = defaultConfig()
+  bad.proxy = { mode: 'pac' as never, host: '', port: 0 }
+  expectDetail(() => validateConfig(bad), /proxy\.mode/u)
+
+  const badPort = defaultConfig()
+  badPort.proxy = { mode: 'manual', host: '127.0.0.1', port: 70000 }
+  expectDetail(() => validateConfig(badPort), /proxy\.port/u)
+
+  const ok = defaultConfig()
+  ok.proxy = { mode: 'manual', host: '127.0.0.1', port: 7890 }
+  assert.doesNotThrow(() => validateConfig(ok))
+})
+
+test('proxy mapping: system / direct / manual, incomplete manual falls back to system (D109)', () => {
+  assert.deepEqual(chromiumProxyFor({ mode: 'system', host: '', port: 0 }), { mode: 'system' })
+  assert.deepEqual(chromiumProxyFor({ mode: 'direct', host: '', port: 0 }), { mode: 'direct' })
+  assert.deepEqual(chromiumProxyFor({ mode: 'manual', host: '127.0.0.1', port: 7890 }), {
+    mode: 'fixed_servers',
+    proxyRules: '127.0.0.1:7890'
+  })
+  assert.deepEqual(chromiumProxyFor({ mode: 'manual', host: '  ', port: 7890 }), { mode: 'system' })
+  assert.deepEqual(chromiumProxyFor({ mode: 'manual', host: 'proxy.local', port: 0 }), { mode: 'system' })
+  assert.deepEqual(chromiumProxyFor(undefined), { mode: 'system' })
 })

@@ -36,6 +36,8 @@ export type { AccountView } from './types'
 export interface SettingsView {
   github: { apiBase: string; user: string | null; autoRefreshRepos: boolean }
   onedrive: { tenant: string; account: string | null; authorizedAt: number | null }
+  /** D109: API proxy setting (git push/pull never uses it). */
+  proxy: import('./types').ProxyConfig
   relay: {
     owner: string | null
     repo: string | null

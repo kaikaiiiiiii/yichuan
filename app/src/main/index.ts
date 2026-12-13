@@ -15,10 +15,10 @@
  *  - `window-all-closed` does not quit: the app lives in the tray.
  */
 
-import { app, dialog, shell, BrowserWindow } from 'electron'
+import { app, dialog, net, shell, BrowserWindow } from 'electron'
 import * as path from 'node:path'
 import type { YichuanService } from '../core/api'
-import type { Logger } from '../core/ports'
+import type { FetchLike, Logger } from '../core/ports'
 import type { ServiceEvent, TaskRecord, TaskState } from '../core/types'
 import { createYichuanService } from '../core/services/yichuanService'
 import { createClock } from '../core/util/clock'
@@ -26,6 +26,7 @@ import { createCommandRunner } from '../core/util/exec'
 import { createLogger } from '../core/util/logger'
 import { registerIpc, type IpcRegistration } from './ipc'
 import { createNotifier, type AppNotifier } from './notifier'
+import { createProxyApplier } from './proxy'
 import {
   createAppPaths,
   ensureAppDirs,
@@ -178,6 +179,10 @@ async function bootstrap(): Promise<void> {
 
   const runner = createCommandRunner()
   const secretBackend = createSafeStorageBackend()
+  // D109: API clients use Chromium's network stack so the session proxy
+  // (system/PAC or manual) applies; git keeps its own separate routes.
+  const apiFetch: FetchLike = (input, init) =>
+    net.fetch(input as Parameters<typeof net.fetch>[0], init as Parameters<typeof net.fetch>[1])
 
   const currentService = await createYichuanService({
     paths,
@@ -186,7 +191,9 @@ async function bootstrap(): Promise<void> {
     runner,
     secretBackend,
     openExternal: { open: (url: string) => shell.openExternal(url) },
-    appVersion: app.getVersion()
+    appVersion: app.getVersion(),
+    fetch: apiFetch,
+    applyProxy: createProxyApplier()
   })
   service = currentService
   const identity = await currentService.init()

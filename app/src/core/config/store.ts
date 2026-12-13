@@ -230,6 +230,14 @@ export function validateConfig(config: AppConfig): void {
   for (const root of config.workspace.roots) {
     if (typeof root !== 'string' || root.trim().length === 0) fail('workspace.roots 只能包含非空字符串')
   }
+  if (config.proxy === null || typeof config.proxy !== 'object') fail('proxy 缺失')
+  if (config.proxy.mode !== 'system' && config.proxy.mode !== 'manual' && config.proxy.mode !== 'direct') {
+    fail('proxy.mode 不合法')
+  }
+  if (typeof config.proxy.host !== 'string') fail('proxy.host 必须是字符串')
+  if (!Number.isInteger(config.proxy.port) || config.proxy.port < 0 || config.proxy.port > 65535) {
+    fail('proxy.port 必须是 0–65535 的整数')
+  }
   const advanced = config.advanced
   for (const key of [
     'pollIntervalMs',

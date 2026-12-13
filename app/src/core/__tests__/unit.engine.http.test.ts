@@ -82,6 +82,7 @@ function fakeSnapshot(state: FakeServiceState): AppSnapshot {
     taskConcurrency: 10,
     taskHistoryLimit: 999,
     onedrive: { account: null, authorizedAt: null },
+    proxy: { mode: 'system', host: '', port: 0 },
     relay: {
       configured: false,
       owner: null,

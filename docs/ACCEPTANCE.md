@@ -444,3 +444,22 @@ npm run build              # electron-vite 三份构建（main/preload/renderer�
 | 恢复在途任务 | 上次有未结束任务 | 任务表加载后引擎照常调度（原有 D22/A7 行为不变） |
 | 关闭时序 | 启动后立即退出 | `dispose` 等惰性加载落定再关库，不产生半读状态 |
 | 自动化覆盖 | `npm test` | 168/168（任务相关 e2e 全部通过） |
+
+## 28. API 代理（D109）
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 默认 | 全新安装 / 旧配置升级 | `config.proxy = { mode: 'system', host: '', port: 0 }`，跟随系统；旧 `config.json` 缺该键时自动补默认 |
+| 跟随系统 | 设置 → 代理 → 跟随系统 | 会话代理设为 `system`（Chromium 读 Windows 设置/PAC，与浏览器一致）；API 请求经该系统代理 |
+| 手动 | 填 `127.0.0.1` + `7890` 并保存 | 会话代理设为 `fixed_servers`（`127.0.0.1:7890`）；保存后立即应用（关闭旧连接）；再查 `settings/snapshot` 与磁盘配置一致 |
+| 强制直连 | 选择强制直连并保存 | 会话代理设为 `direct`；系统代理与 PAC 被忽略 |
+| 校验 | 手动模式留空地址 / 端口 0 / 端口 70000 | 前端提示、内核拒绝（`invalid_request`），配置不变 |
+| 切换 | system → manual → direct | 已填的 host/port 保留，方便切回手动 |
+| git 不受影响 | 任意代理模式下推送/拉取 | `git` 子进程无 `HTTP(S)_PROXY` 注入；直连与 OD + 替身两条路径行为不变 |
+| 回环绕过 | 本地 HTTP 服务 / 开发服务器 | 本地回环请求不经代理 |
+| 自动化覆盖 | `npm test` | 175/175（新增：配置默认/旧配置/校验/映射/服务应用与校验/GitHub 客户端注入 fetch） |
+
+> Electron 网络栈冒烟（2026-12-13，Electron 45.4.1，headless main 进程）：
+> 1) `session.setProxy({ mode: 'fixed_servers', proxyRules: '127.0.0.1:<port>' })` 后 `net.fetch('http://proxy-smoke.invalid/ping')` 返回 200 `PROXIED`，本机代理记录到 `GET http://proxy-smoke.invalid/ping` —— **手动代理对 net.fetch 生效**；
+> 2) 切到 `{ mode: 'direct' }` 后访问本机 HTTP 服务返回 `LOCAL`，代理未再收到请求 —— **直连模式生效且回环绕过代理**。
+> 未做的部分：真实 Clash/PAC 环境下的「跟随系统」、以及带鉴权的代理（当前只支持无鉴权 host:port）。

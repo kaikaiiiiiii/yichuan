@@ -691,3 +691,22 @@ test('github client: replace mode sends no base_tree, so a bootstrap file cannot
   const tree = [...fake.state.trees.values()][0] as { base_tree?: string }
   assert.equal(tree.base_tree, undefined, 'replace mode rebuilds the tree from scratch (D64)')
 })
+test('github client: uses the injected fetch, so API calls can go through a proxy (D109)', async () => {
+  const calls: string[] = []
+  const fakeFetch = (async (input: string | URL | Request) => {
+    calls.push(String(input))
+    return new Response(JSON.stringify({ login: 'proxied-user', id: 7 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    })
+  }) as typeof fetch
+  const client = createGithubClient({
+    token: 't',
+    apiBase: 'https://api.github.com',
+    fetch: fakeFetch
+  })
+  const user = await client.getAuthenticatedUser()
+  assert.equal(user.login, 'proxied-user')
+  assert.equal(calls.length, 1)
+  assert.ok(calls[0]?.endsWith('/user'))
+})

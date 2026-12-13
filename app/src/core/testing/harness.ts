@@ -64,6 +64,8 @@ export interface E2eHarnessOptions {
   pat?: string
   /** Simulate GitHub returning 204/no run id for workflow_dispatch. */
   dispatchWithoutRunDetails?: boolean
+  /** D109: record proxy applications instead of touching a browser session. */
+  applyProxy?: (proxy: import('../types').ProxyConfig) => void | Promise<void>
 }
 
 /** A local git repo with a bare "remote" registered in the fake GitHub. */
@@ -273,6 +275,7 @@ export async function createE2eHarness(options: E2eHarnessOptions = {}): Promise
     secretBackend,
     openExternal,
     appVersion: APP_VERSION,
+    ...(options.applyProxy ? { applyProxy: options.applyProxy } : {}),
     relayTemplateDir: temp.paths.relayTemplateDir
   })
   await service.init()
