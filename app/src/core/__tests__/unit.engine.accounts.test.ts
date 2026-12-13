@@ -166,3 +166,41 @@ test('accounts: the persisted last-check time does not change when switching awa
     await h.cleanup()
   }
 })
+
+test('accounts: a snapshot racing with account creation never files the probe under the new account', async () => {
+  const h = await createE2eHarness()
+  try {
+    // A cold probe (the first snapshot of a PAT never probed in this process)
+    // awaits the network. Adding an account in that window used to make the
+    // service infer the target account from "who is active now".
+    const racingSnapshot = h.service.snapshot()
+    const adding = h.service.addAccount('second')
+    const [, views] = await Promise.all([racingSnapshot, adding])
+
+    const second = views.find((account) => account.label === 'second')
+    assert.ok(second !== undefined)
+    assert.equal(second.login, null, 'a fresh account must not inherit the other account login')
+    assert.equal(second.hasPat, false)
+    assert.equal(second.lastCheckedAt, null, 'a fresh account must not inherit the other account check time')
+    assert.equal(
+      second.permissions.some((state) => state.covered),
+      false,
+      'a fresh account must not inherit the other account permissions'
+    )
+
+    // The write must not have landed on disk either.
+    const stored = await h.configStore.load()
+    const storedSecond = stored.github.accounts.find((account) => account.id === second.id)
+    assert.ok(storedSecond !== undefined)
+    assert.equal(storedSecond.user, null)
+    assert.equal(storedSecond.lastCheckedAt, null)
+    assert.equal(storedSecond.permissions.some((state) => state.covered), false)
+
+    // The active account still has no identity, so the sidebar stays honest.
+    const after = await h.service.snapshot()
+    assert.equal(after.github.user, null)
+    assert.equal(after.configured.github, false)
+  } finally {
+    await h.cleanup()
+  }
+})

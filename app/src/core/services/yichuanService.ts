@@ -889,9 +889,19 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
 
   // --- Snapshot / settings -------------------------------------------------
 
-  async function permissionStates(): Promise<PermissionReport> {
+  /**
+   * Live PAT probe for one **explicit** account.
+   *
+   * The caller resolves the account before any await: probing through the
+   * implicit "active account" let a concurrent switch/add file the result under
+   * whatever account was active when the probe returned.
+   */
+  async function permissionStatesFor(accountId: string | null): Promise<PermissionReport> {
+    if (!accountId || accountById(accountId) === null) {
+      return { checkedAt: clock.now(), states: [], user: null }
+    }
     try {
-      return await patManager.report(false)
+      return await patManagerFor(accountId).report(false)
     } catch {
       return { checkedAt: clock.now(), states: [], user: null }
     }
@@ -938,8 +948,11 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
     const cfg = config()
     const tasks = taskStore.list()
     const objects = index.list()
-    const report = await permissionStates()
-    await persistLivePermissionReport(report).catch((error) => {
+    // D97: pin the probe target before awaiting. `persistLivePermissionReport`
+    // must never infer the account from the currently-active one.
+    const probedAccountId = activeAccount()?.id ?? null
+    const report = await permissionStatesFor(probedAccountId)
+    await persistLivePermissionReport(report, probedAccountId ?? undefined).catch((error) => {
       logger.warn('service', '保存 PAT 检查时间失败', { error: describeErrorForLog(error) })
     })
     const odStatus = await onedriveCredentialStatus()
@@ -2104,8 +2117,8 @@ export async function createYichuanService(deps: ServiceDeps): Promise<YichuanSe
       // otherwise its tab would jump back to the last stored timestamp.
       const previous = activeAccount()
       if (previous) {
-        const report = await permissionStates().catch(() => null)
-        if (report) await persistLivePermissionReport(report, previous.id).catch(() => undefined)
+        const report = await permissionStatesFor(previous.id)
+        await persistLivePermissionReport(report, previous.id).catch(() => undefined)
       }
       await configStore.update({ github: { activeAccountId: id } })
       emit({ type: 'snapshot-changed', reason: 'account-switched' })
