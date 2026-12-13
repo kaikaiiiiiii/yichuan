@@ -12,7 +12,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test:build": "tsc -p tsconfig.test.json",
-    "test": "npm run test:build && node --test out-test/",
+    "test": "npm run test:build && node --test \"out-test/**/*.test.js\"",
     "test:relay": "node --test ../relay/test/",
     "test:all": "npm run test && npm run test:relay",
     "dist": "electron-vite build && electron-builder --win nsis --x64 --publish never"
