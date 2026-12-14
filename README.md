@@ -5,7 +5,7 @@
 <h1 align="center">驿传 · Yichuan</h1>
 
 <p align="center">
-  批量管理多个仓库，把推送和拉取变成可续传的文件，经 OneDrive 中转，由 GitHub Actions 执行；也支持本机 git 直连。
+  批量管理多个仓库，把推送和拉取打包成文件，经 OneDrive 中转，由 GitHub Actions 执行；也支持本机 git 直连。
 </p>
 
 <p align="center">
@@ -24,15 +24,15 @@
 
 ## 它是怎么工作的
 
-![一次推送怎么走：本机 APP 预检、打包、上传并派发；OneDrive 存任务包和结果包；GitHub Actions 上的替身取包、校验、解封凭据并执行；目标仓库的远端 ref 前进。控制走 GitHub API，数据走 OneDrive](docs/assets/readme/flow.svg)
+![四列角色、流程自上而下：本机 APP 预检、打包、上传、派发；OneDrive 本机侧经 Microsoft 服务器同步到替身侧；替身取包、校验、解封、执行 git；目标仓库 ref 前进，APP 用 run 结论和远端 ref 对账](docs/assets/readme/flow.svg)
 
-你点一下「推」或「拉」，本机 APP 先预检远端，再把增量打包成任务包上传到 OneDrive，并派发 GitHub Actions。替身取包、校验、解封凭据后执行真正的 git 操作；上行不写结果包，APP 用 run 结论和远端 ref 对账。一次操作几分钟是正常的。
+你点一下「推」或「拉」，本机 APP 先预检远端，再把增量打包成任务包写进 OneDrive，并派发 GitHub Actions。OneDrive 把任务包同步到替身可见的一侧（图里拆成本机侧 / Microsoft 服务器 / 替身侧）；替身取包、校验、解封凭据后执行真正的 git 操作。上行不写结果包，APP 用 run 结论和远端 ref 对账。一次操作几分钟是正常的。
 
-多个库可以并发，同一个库串行；只要 OneDrive 还能连上，网络抖动只会让任务停在断点，恢复后接着传。
+本地只负责传任务包，git 操作在云端执行；本地 git 断了，云端任务照常完成。多个库可以并发，同一个库串行。
 
 ## 能做什么
 
-- **弱网续传**：只要 OneDrive 还能连上，clone / push / pull 就能从断点接着传。
+- **git 中断也能完成**：任务打包后经 OneDrive 转发，clone / push / pull 由 GitHub Actions 上的替身执行；本地 git 断了，云端任务照常完成。
 - **多库批量**：多个库、多个账号一起更新；不同库并发，同一库串行。
 - **Pages 当 CDN**：把网页或普通文件夹发布到 GitHub Pages 使用的仓库/分支。
 - **多账号统一管理**：多个 GitHub 账号在一个窗口切换；非 GitHub 仓库可走本机 git 直连。
@@ -52,12 +52,6 @@
 3. **部署替身**：打开「设置 → 替身」，点「部署」，等进度走完。替身会创建在你自己的 GitHub 账号下。
 4. **选择工作区**：打开「设置 → 工作区」，选一个文件夹。驿传会扫描它下面的仓库和目录。
 5. **开始使用**：在「本地库」点「＋ 添加库/目录」，选中一个库，点「探测」看状态，再点「推」。
-
-## 看懂状态
-
-![六个状态词：一致、领先 N、远端有更新、分叉、未知、同步中](docs/assets/readme/states.svg)
-
-对象卡片上只有六个状态：一致、领先 N、远端有更新、分叉、未知、同步中。它们显示的是上次检查的结果，点「探测」才会更新。
 
 ## 常见问题
 

@@ -59,7 +59,7 @@
   <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="9.5" fill="#667082" text-anchor="middle">
     <text x="124" y="202">输入与标识</text>
     <text x="260" y="202">bundle + manifest</text>
-    <text x="396" y="202">上传会话 · 可续传</text>
+    <text x="396" y="202">上传会话 · 分块</text>
     <text x="532" y="202">run id 一一对应</text>
     <text x="668" y="202">轮询 run 与 OD</text>
     <text x="804" y="202">conclusion</text>

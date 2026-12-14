@@ -2,7 +2,7 @@
 
 > 英文标识 `yichuan` · 命令行 `yic`
 
-**面向不稳定网络的 git 传输中继。** 把不可续传的 git 数据流降级成可续传的文件，经 OneDrive 中转，由 GitHub Actions 上的「替身」代为执行真实的 git 操作。
+**面向不稳定网络的 git 传输中继。** 把 git 数据流打包成可校验的文件，经 OneDrive 中转，由 GitHub Actions 上的「替身」代为执行真实的 git 操作。
 
 > 用 OneDrive 中转的 GitHub 库管员。
 
@@ -16,7 +16,7 @@
 │  GUI ──▶ APP（服务内核 + 本地端口）   │
 │         (Electron)                   │
 └─────────────────────────────────────┘
-        │ 任务包（tar，可续传/校验）
+        │ 任务包（tar，可校验）
         ▼
    OneDrive AppFolder ──▶ 替身（GitHub Actions，被动执行）──▶ 目标 GitHub 仓库
 ```
