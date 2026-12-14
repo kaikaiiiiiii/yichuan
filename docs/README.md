@@ -4,7 +4,7 @@
 
 **面向不稳定网络的 git 传输中继。** 把不可续传的 git 数据流降级成可续传的文件，经 OneDrive 中转，由 GitHub Actions 上的「替身」代为执行真实的 git 操作。
 
-> 慢可以接受，重来不可以。——DESIGN.md §1.2
+> 多库批量，断网也能推。
 
 ---
 
@@ -27,7 +27,7 @@
 
 **功能与操作标准**：[`OPERATIONS.md`](OPERATIONS.md)（库/目录操作、批量操作、任务并发、替身契约）。GUI 只是操作的组织方式，不得改变该文档定义的操作可用性与语义。
 
-设计文档：[DECISIONS](DECISIONS.md)（决策参考） · [DESIGN](DESIGN.md) · [FUNCTIONS](FUNCTIONS.md) · [GUI](GUI.md) · [OPERATIONS](OPERATIONS.md) · [BUILD](BUILD.md)。
+设计文档：[DECISIONS](DECISIONS.md)（决策参考） · [DESIGN](DESIGN.md) · [ARCHITECTURE](ARCHITECTURE.md) · [FUNCTIONS](FUNCTIONS.md) · [GUI](GUI.md) · [OPERATIONS](OPERATIONS.md) · [BUILD](BUILD.md)。
 实现裁决与模块地图：[IMPLEMENTATION.md](IMPLEMENTATION.md)。验收方式：[ACCEPTANCE.md](ACCEPTANCE.md)。
 GitHub 令牌与权限事实：[TOKENS.md](TOKENS.md)。
 开发/代理约定（工程约束、命令、门禁）：[AGENTS.md](../AGENTS.md)。

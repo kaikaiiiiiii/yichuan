@@ -1,12 +1,11 @@
 <p align="center">
-  <img src="docs/assets/readme/hero.svg" width="100%" alt="驿传：网络不稳也能把代码推上去。数据包经 OneDrive 中转，由 GitHub Actions 上的替身完成推送。">
+  <img src="docs/assets/readme/hero.svg" width="100%" alt="驿传：多库批量，断网也能推。任务包经 OneDrive 中转，由 GitHub Actions 上的替身完成推送。">
 </p>
 
 <h1 align="center">驿传 · Yichuan</h1>
 
 <p align="center">
-  <b>网络不稳，也能把代码推上去。</b><br>
-  把 git 推送变成可以断点续传的文件，经 OneDrive 中转，由 GitHub Actions 替你完成。
+    批量管理多个仓库，把推送和拉取变成可续传的文件，经 OneDrive 中转，由 GitHub Actions 执行；也支持本机 git 直连。
 </p>
 
 <p align="center">
@@ -17,32 +16,26 @@
   <img alt="版本 0.1.0" src="https://img.shields.io/badge/version-0.1.0-2563eb">
 </p>
 
-驿传是一个 Windows 桌面应用。你照常点「推送」或「拉取」，它会把要传的内容打包成可以续传的文件，经你的 OneDrive 中转，再由 GitHub Actions 上的一个「替身」完成真正的 git 操作。网络断了，接着传就行。
-
-代码最终仍然在你的 GitHub 仓库和本地磁盘上；传输过程中，任务包会短暂放在你的 OneDrive。驿传没有自己的服务器，长期凭据加密保存在本机，替身运行在你自己的 GitHub 账号下。
+驿传是一个 Windows 桌面应用。代码最终仍然在你的 GitHub 仓库和本地磁盘上；任务包会短暂经过你的 OneDrive，长期凭据加密保存在本机。
 
 > 当前是早期版本（0.1.0），功能和界面还会调整。
 
-**适合**：网络不稳定、推送经常中断、仓库比较大，或者经常需要发布网页和文件夹的人。<br>
-**不适合**：必须秒级完成、依赖 LFS 或子模块、使用 GitLab / Gitee 的人。
-
 ---
-
-## 能做什么
-
-- **断点续传**：一次推送被拆成文件，网络断了接着传，不用从头开始。
-- **大仓库慢慢推**：可以最小化到托盘，让它在后台继续。
-- **发布网页和文件夹**：把普通文件夹发布到 GitHub 仓库或分支，支持覆盖和追加。
-- **拉取远端更新**：同步、拉取、克隆都在一个窗口里完成。
-- **多个库、多个账号**：不同仓库可以并行，同一个库不会互相打架。
-- **状态一眼看懂**：一致、领先、远端有更新、分叉、未知、同步中。
-- **自己的账号和仓库**：替身部署在你自己的账号下，代码不经过驿传的服务器。
 
 ## 它是怎么工作的
 
-![数据怎么走：本机 APP 打包上传，OneDrive 中转，GitHub Actions 上的替身执行，最后到达目标 GitHub 仓库](docs/assets/readme/flow.svg)
+![一次推送怎么走：本机 APP 预检、打包、上传并派发；OneDrive 存任务包和结果包；GitHub Actions 上的替身取包、校验、解封凭据并执行；目标仓库的远端 ref 前进。控制走 GitHub API，数据走 OneDrive](docs/assets/readme/flow.svg)
 
-你只需要点「推」或「拉」。打包、上传、检查都由 APP 完成；GitHub Actions 上的替身只负责执行这一次操作，跑完即走。
+你点一下「推」或「拉」，本机 APP 先预检远端，再把增量打包成任务包上传到 OneDrive，并派发 GitHub Actions。替身取包、校验、解封凭据后执行真正的 git 操作；上行不写结果包，APP 用 run 结论和远端 ref 对账。一次操作几分钟是正常的。
+
+多个库可以并发，同一个库串行；网络断了，任务包可以续传。
+
+## 能做什么
+
+- **批量管理**：多个库、多个账号一起处理；不同库并发，同一库串行。
+- **断网也能推**：任务包可续传、可校验，网络恢复后接着传。
+- **发布网页和文件夹**：普通文件夹发布到 GitHub 仓库或分支，支持覆盖和追加。
+- **拉取、克隆、直连**：同步、拉取、克隆一个窗口完成；非 GitHub 仓库走本机 git 直连。
 
 ## 安装
 
@@ -67,10 +60,6 @@
 对象卡片上只有六个状态：一致、领先 N、远端有更新、分叉、未知、同步中。它们显示的是上次检查的结果，点「探测」才会更新。
 
 ## 常见问题
-
-**推送为什么要等几分钟？**
-
-一次推送要经过打包、上传 OneDrive、排队、GitHub Actions 执行和检查，几分钟是正常的。长任务会在任务中心显示进度。
 
 **代码安全吗？**
 
@@ -97,7 +86,6 @@
 - [操作标准](docs/OPERATIONS.md)：每个按钮做什么，失败了怎么办。
 - [OneDrive 授权](docs/ONEDRIVE_SETUP.md)：个人账号与 AppFolder。
 - [GitHub 令牌](docs/TOKENS.md)：需要哪些权限。
-- [设计文档](docs/DESIGN.md)：系统结构与一次 push 的完整流程。
 
 遇到问题或有建议，欢迎在 [Issues](https://github.com/kaikaiiiiiii/yichuan/issues) 反馈。
 
@@ -107,6 +95,8 @@
 
 ---
 
+**技术实现原理**：想了解系统结构、一次 push 的完整时序、失败与对账，见 [技术实现原理（第一版 README 归档）](docs/ARCHITECTURE.md)。
+
 <p align="center">
-  <sub>驿传 · Yichuan — 慢可以接受，重来不可以。</sub>
+  <sub>驿传 · Yichuan — 多库批量，断网也能推。</sub>
 </p>

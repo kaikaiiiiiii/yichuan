@@ -43,7 +43,8 @@ Yichuan 是一个**面向不稳定网络的 git 传输中继**：把 git 的传�
 |---|---|
 | [`docs/README.md`](docs/README.md) | 项目介绍、快速开始、目录 |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | 产品决策讨论记录（D1–D99），**参考，不是功能标准** |
-| [`docs/DESIGN.md`](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
+| [docs/DESIGN.md](docs/DESIGN.md) | 系统结构、数据、流程、失败模式 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术实现原理（README 第一版归档）：系统结构、一次 push 时序、失败与对账 |
 | [`docs/FUNCTIONS.md`](docs/FUNCTIONS.md) | 功能清单（F01–F41）与失败时用户动作 |
 | [`docs/GUI.md`](docs/GUI.md) | 界面信息架构、状态词汇（六词）、不变量 |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | **库/目录操作标准**：远程库、本地 repo、普通目录、发布目录、批量操作、任务并发，以及并入的替身契约与错误分类 |

@@ -1,60 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 280" width="1280" height="280" role="img" aria-labelledby="flowTitle flowDesc">
-  <title id="flowTitle">驿传的数据路径</title>
-  <desc id="flowDesc">从左到右四步：本机 APP 打包上传，OneDrive 中转任务包与结果包，GitHub Actions 上的替身执行，最后到达目标 GitHub 仓库。全程由 APP 调度，替身跑完即走。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="flowTitle flowDesc">
+  <title id="flowTitle">一次推送怎么走</title>
+  <desc id="flowDesc">四段结构：本机 APP 预检、打包、上传并派发；OneDrive AppFolder 存 in/ 任务包和 out/ 结果包；GitHub Actions 上的替身取包、校验、解封凭据并执行 push 或 fetch；目标 GitHub 仓库的远端 ref 前进。控制走 GitHub API，数据走 OneDrive；上行不写结果包，APP 用 run 结论和远端 ref 对账。</desc>
 
   <defs>
     <marker id="flowArrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/>
     </marker>
+    <marker id="flowArrowGrey" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#5a6474"/>
+    </marker>
   </defs>
 
-  <rect width="1280" height="280" rx="16" fill="#f7f9fc"/>
-  <rect x="0.5" y="0.5" width="1279" height="279" rx="15.5" fill="none" stroke="#e3e6ec"/>
+  <rect width="1280" height="420" rx="16" fill="#f7f9fc"/>
+  <rect x="0.5" y="0.5" width="1279" height="419" rx="15.5" fill="none" stroke="#e3e6ec"/>
 
   <circle cx="40" cy="32" r="5" fill="#2563eb"/>
-  <text x="56" y="38" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="16" font-weight="600" fill="#1c2330">数据怎么走</text>
+  <text x="56" y="38" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="16" font-weight="600" fill="#1c2330">一次推送怎么走</text>
+  <text x="1240" y="38" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12" fill="#667082" text-anchor="end">控制走 GitHub API，数据走 OneDrive</text>
 
+  <!-- dispatch route: APP -> relay -->
+  <path d="M175 86 V62 H795 V80" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#flowArrow)"/>
+  <text x="485" y="54" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="12" fill="#1d4ed8" text-anchor="middle">workflow_dispatch · manifest JSON</text>
+
+  <!-- cards -->
   <g stroke-width="1.2">
-    <rect x="60" y="84" width="230" height="100" rx="12" fill="#eff6ff" stroke="#c7dcfb"/>
-    <rect x="370" y="84" width="230" height="100" rx="12" fill="#f1faf4" stroke="#c9e6d2"/>
-    <rect x="680" y="84" width="230" height="100" rx="12" fill="#eff6ff" stroke="#c7dcfb"/>
-    <rect x="990" y="84" width="230" height="100" rx="12" fill="#f8fafc" stroke="#dbe2ec"/>
+    <rect x="55" y="86" width="240" height="170" rx="12" fill="#eff6ff" stroke="#c7dcfb"/>
+    <rect x="365" y="86" width="240" height="170" rx="12" fill="#f1faf4" stroke="#c9e6d2"/>
+    <rect x="675" y="86" width="240" height="170" rx="12" fill="#eff6ff" stroke="#c7dcfb"/>
+    <rect x="985" y="86" width="240" height="170" rx="12" fill="#f8fafc" stroke="#dbe2ec"/>
   </g>
 
   <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif">
-    <circle cx="80" cy="108" r="12" fill="#2563eb"/>
-    <text x="80" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
-    <text x="102" y="116" font-size="18" font-weight="600" fill="#1c2330">本机 APP</text>
-    <text x="102" y="144" font-size="14" fill="#5a6474">打包 · 上传 · 检查</text>
+    <circle cx="80" cy="110" r="12" fill="#2563eb"/>
+    <text x="80" y="114" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+    <text x="102" y="118" font-size="20" font-weight="600" fill="#1c2330">本机 APP</text>
+    <text x="78" y="152" font-size="14" fill="#334155">预检远端 ref</text>
+    <text x="78" y="178" font-size="14" fill="#334155">打包 bundle + manifest</text>
+    <text x="78" y="204" font-size="14" fill="#334155">上传 · 派发 · 对账</text>
 
-    <circle cx="390" cy="108" r="12" fill="#2563eb"/>
-    <text x="390" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
-    <text x="412" y="116" font-size="18" font-weight="600" fill="#1c2330">OneDrive</text>
-    <text x="412" y="144" font-size="14" fill="#5a6474">AppFolder · 中转</text>
+    <circle cx="390" cy="110" r="12" fill="#2563eb"/>
+    <text x="390" y="114" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+    <text x="412" y="118" font-size="20" font-weight="600" fill="#1c2330">OneDrive</text>
+    <text x="412" y="136" font-size="11.5" fill="#5a6474">AppFolder</text>
+    <text x="388" y="160" font-size="14" fill="#334155">in/ 任务包（tar）</text>
+    <text x="388" y="184" font-size="14" fill="#334155">out/ 结果包（下行）</text>
+    <text x="388" y="208" font-size="14" fill="#334155">断点续传 · sha256</text>
 
-    <circle cx="700" cy="108" r="12" fill="#2563eb"/>
-    <text x="700" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
-    <text x="722" y="116" font-size="18" font-weight="600" fill="#1c2330">替身</text>
-    <text x="722" y="144" font-size="14" fill="#5a6474">GitHub Actions</text>
+    <circle cx="700" cy="110" r="12" fill="#2563eb"/>
+    <text x="700" y="114" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+    <text x="722" y="118" font-size="20" font-weight="600" fill="#1c2330">替身</text>
+    <text x="722" y="136" font-size="11.5" fill="#5a6474">GitHub Actions</text>
+    <text x="698" y="160" font-size="14" fill="#334155">取包 · 校验 · 解封</text>
+    <text x="698" y="184" font-size="14" fill="#334155">git push / fetch</text>
+    <text x="698" y="208" font-size="14" fill="#334155">跑完即走</text>
 
-    <circle cx="1010" cy="108" r="12" fill="#2563eb"/>
-    <text x="1010" y="112" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
-    <text x="1032" y="116" font-size="18" font-weight="600" fill="#1c2330">GitHub 仓库</text>
-    <text x="1032" y="144" font-size="14" fill="#5a6474">你的代码</text>
+    <circle cx="1010" cy="110" r="12" fill="#2563eb"/>
+    <text x="1010" y="114" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+    <text x="1032" y="118" font-size="20" font-weight="600" fill="#1c2330">GitHub 仓库</text>
+    <text x="1032" y="136" font-size="11.5" fill="#5a6474">目标仓库</text>
+    <text x="1008" y="160" font-size="14" fill="#334155">远端 ref 前进</text>
+    <text x="1008" y="184" font-size="14" fill="#334155">结果就是 ref</text>
+    <text x="1008" y="208" font-size="14" fill="#334155">APP 只读 ref 对账</text>
   </g>
 
+  <!-- data arrows -->
   <g stroke="#2563eb" stroke-width="1.8" fill="none">
-    <path d="M291 134 H358" marker-end="url(#flowArrow)"/>
-    <path d="M601 134 H668" marker-end="url(#flowArrow)"/>
-    <path d="M911 134 H978" marker-end="url(#flowArrow)"/>
+    <path d="M295 171 H358" marker-end="url(#flowArrow)"/>
+    <path d="M605 171 H668" marker-end="url(#flowArrow)"/>
+    <path d="M915 171 H978" marker-end="url(#flowArrow)"/>
+  </g>
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12" fill="#1d4ed8" text-anchor="middle">
+    <text x="327" y="160">任务包</text>
+    <text x="637" y="160">取包</text>
+    <text x="947" y="160">push / fetch</text>
   </g>
 
-  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="13.5" fill="#1d4ed8" text-anchor="middle">
-    <text x="325" y="124">任务包</text>
-    <text x="635" y="124">替身取包</text>
-    <text x="945" y="124">推送 / 拉取</text>
+  <!-- feedback path -->
+  <path d="M795 256 V286 H175 V262" fill="none" stroke="#5a6474" stroke-width="1.4" stroke-dasharray="5 5" marker-end="url(#flowArrowGrey)"/>
+  <text x="485" y="280" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12" fill="#5a6474" text-anchor="middle">run 结论 + 远端 ref → 对账</text>
+
+  <!-- uplink / downlink summary -->
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="13">
+    <rect x="55" y="310" width="560" height="40" rx="9" fill="#eef4ff" stroke="#cddffb"/>
+    <text x="335" y="335" fill="#1d4ed8" text-anchor="middle">上行：in/ 任务包 → 替身执行 → 远端 ref</text>
+    <rect x="665" y="310" width="560" height="40" rx="9" fill="#f1faf4" stroke="#c9e6d2"/>
+    <text x="945" y="335" fill="#15803d" text-anchor="middle">下行：替身 → out/ 结果包 → APP 取回应用</text>
   </g>
 
-  <line x1="60" y1="214" x2="1220" y2="214" stroke="#e3e6ec" stroke-width="1"/>
-  <text x="640" y="246" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="13.5" fill="#5a6474" text-anchor="middle">任务包和结果包都走你的 OneDrive；替身是你自己的 GitHub 仓库，跑完即走。</text>
+  <text x="640" y="390" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="13" fill="#5a6474" text-anchor="middle">状态不是记出来的：每次从 OD 文件、远端 ref、run 状态重新推导；多个库可并发，同一库串行。</text>
 </svg>
