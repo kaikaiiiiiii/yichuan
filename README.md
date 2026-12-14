@@ -24,6 +24,17 @@
 
 ## 它是怎么工作的
 
+先认识四个角色：
+
+| 角色 | 做什么 |
+|---|---|
+| **本机 APP** | 你桌面上的驿传：预检、打包、上传、派发、对账 |
+| **OneDrive** | 中转站：存放任务包和结果包 |
+| **替身** | 你自己 GitHub 账号下的 GitHub Actions 执行器：取包、校验、执行 git，跑完即走 |
+| **目标仓库** | 真正被 clone / push / pull 的 GitHub 仓库 |
+
+**「替身」是什么？** 它不是驿传的服务器，也不是一台常驻机器。部署时，驿传会在你自己的 GitHub 账号下建一个 `yichuan-relay` 仓库；这个仓库里的 GitHub Actions（GitHub 的云端执行环境）只在 APP 发起任务时被唤起，完成一次 clone / push / pull 后退出。它替你的本机做那次 git 操作，所以叫「替身」。
+
 ![四列角色、流程自上而下：本机 APP 预检、打包、上传、派发；OneDrive 本机侧经 Microsoft 服务器同步到替身侧；替身取包、校验、解封、执行 git；目标仓库 ref 前进，APP 用 run 结论和远端 ref 对账](docs/assets/readme/flow.svg)
 
 你点一下「推」或「拉」，本机 APP 先预检远端，再把增量打包成任务包写进 OneDrive，并派发 GitHub Actions。OneDrive 把任务包同步到替身可见的一侧（图里拆成本机侧 / Microsoft 服务器 / 替身侧）；替身取包、校验、解封凭据后执行真正的 git 操作。上行不写结果包，APP 用 run 结论和远端 ref 对账。一次操作几分钟是正常的。
@@ -32,9 +43,9 @@
 
 ## 能做什么
 
-- **git 中断也能完成**：任务打包后经 OneDrive 转发，clone / push / pull 由 GitHub Actions 上的替身执行；本地 git 断了，云端任务照常完成。
+- **git clone 不再中断**：任务打包后经 OneDrive 转发，clone / push / pull 由 GitHub Actions 上的替身执行；本地 git 断了，云端任务照常完成。
 - **多库批量**：多个库、多个账号一起更新；不同库并发，同一库串行。
-- **Pages 当 CDN**：把网页或普通文件夹发布到 GitHub Pages 使用的仓库/分支。
+- **快速发布 GitHub Pages**：把网页或普通文件夹发布到 GitHub Pages 使用的仓库/分支。
 - **多账号统一管理**：多个 GitHub 账号在一个窗口切换；非 GitHub 仓库可走本机 git 直连。
 
 ## 安装

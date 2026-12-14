@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="heroTitle heroDesc">
   <title id="heroTitle">驿传 Yichuan · 用 OneDrive 中转的 GitHub 库管员</title>
-  <desc id="heroDesc">暗色横幅。左侧是品牌、口号「用 OneDrive 中转的 GitHub 库管员」和四个卖点：git 中断也能完成、多库批量更新、GitHub Pages 当 CDN、多账号统一管理。右侧是断桥与渡船：本机 APP 和 GitHub 仓库隔着一道断桥，一艘写着 OneDrive 的船在桥下搬运带校验标记的任务箱。</desc>
+  <desc id="heroDesc">暗色横幅。左侧是品牌、口号「用 OneDrive 中转的 GitHub 库管员」和四个卖点：git clone 不再中断、多库批量更新、快速发布 GitHub Pages、多账号统一管理。右侧是断桥与渡船：本机 APP 和 GitHub 仓库隔着一道断桥，一艘写着 OneDrive 的船在桥下搬运带校验标记的任务箱。</desc>
 
   <defs>
     <linearGradient id="heroBg" x1="0" y1="0" x2="1" y2="1">
@@ -54,12 +54,12 @@
   <!-- four pain points / selling points -->
   <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="16.5" fill="#dbeafe">
     <circle cx="70" cy="253" r="3.5" fill="#60a5fa"/>
-    <text x="84" y="259">git 中断也能完成</text>
+    <text x="84" y="259">git clone 不再中断</text>
     <circle cx="336" cy="253" r="3.5" fill="#60a5fa"/>
     <text x="350" y="259">多库批量更新</text>
 
     <circle cx="70" cy="295" r="3.5" fill="#60a5fa"/>
-    <text x="84" y="301">GitHub Pages 当 CDN</text>
+    <text x="84" y="301">快速发布 GitHub Pages</text>
     <circle cx="336" cy="295" r="3.5" fill="#60a5fa"/>
     <text x="350" y="301">多账号统一管理</text>
   </g>
