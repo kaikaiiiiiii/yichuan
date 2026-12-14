@@ -4,7 +4,7 @@
 
 **面向不稳定网络的 git 传输中继。** 把不可续传的 git 数据流降级成可续传的文件，经 OneDrive 中转，由 GitHub Actions 上的「替身」代为执行真实的 git 操作。
 
-> 多库批量，断网也能推。
+> 用 OneDrive 中转的 GitHub 库管员。
 
 ---
 

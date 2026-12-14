@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/assets/readme/hero.svg" width="100%" alt="驿传：多库批量，断网也能推。任务包经 OneDrive 中转，由 GitHub Actions 上的替身完成推送。">
+  <img src="docs/assets/readme/hero.svg" width="100%" alt="驿传：用 OneDrive 中转的 GitHub 库管员。断桥下，一艘船载着任务箱，经 OneDrive 把代码送到 GitHub 仓库。">
 </p>
 
 <h1 align="center">驿传 · Yichuan</h1>
 
 <p align="center">
-    批量管理多个仓库，把推送和拉取变成可续传的文件，经 OneDrive 中转，由 GitHub Actions 执行；也支持本机 git 直连。
+  批量管理多个仓库，把推送和拉取变成可续传的文件，经 OneDrive 中转，由 GitHub Actions 执行；也支持本机 git 直连。
 </p>
 
 <p align="center">
@@ -28,14 +28,14 @@
 
 你点一下「推」或「拉」，本机 APP 先预检远端，再把增量打包成任务包上传到 OneDrive，并派发 GitHub Actions。替身取包、校验、解封凭据后执行真正的 git 操作；上行不写结果包，APP 用 run 结论和远端 ref 对账。一次操作几分钟是正常的。
 
-多个库可以并发，同一个库串行；网络断了，任务包可以续传。
+多个库可以并发，同一个库串行；只要 OneDrive 还能连上，网络抖动只会让任务停在断点，恢复后接着传。
 
 ## 能做什么
 
-- **批量管理**：多个库、多个账号一起处理；不同库并发，同一库串行。
-- **断网也能推**：任务包可续传、可校验，网络恢复后接着传。
-- **发布网页和文件夹**：普通文件夹发布到 GitHub 仓库或分支，支持覆盖和追加。
-- **拉取、克隆、直连**：同步、拉取、克隆一个窗口完成；非 GitHub 仓库走本机 git 直连。
+- **弱网续传**：只要 OneDrive 还能连上，clone / push / pull 就能从断点接着传。
+- **多库批量**：多个库、多个账号一起更新；不同库并发，同一库串行。
+- **Pages 当 CDN**：把网页或普通文件夹发布到 GitHub Pages 使用的仓库/分支。
+- **多账号统一管理**：多个 GitHub 账号在一个窗口切换；非 GitHub 仓库可走本机 git 直连。
 
 ## 安装
 
@@ -98,5 +98,5 @@
 **技术实现原理**：想了解系统结构、一次 push 的完整时序、失败与对账，见 [技术实现原理（第一版 README 归档）](docs/ARCHITECTURE.md)。
 
 <p align="center">
-  <sub>驿传 · Yichuan — 多库批量，断网也能推。</sub>
+  <sub>驿传 · Yichuan — 用 OneDrive 中转的 GitHub 库管员</sub>
 </p>

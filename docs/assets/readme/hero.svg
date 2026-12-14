@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 380" width="1280" height="380" role="img" aria-labelledby="heroTitle heroDesc">
-  <title id="heroTitle">驿传 Yichuan · 多库批量，断网也能推</title>
-  <desc id="heroDesc">暗色横幅。左侧是品牌、口号「多库批量，断网也能推」和关键词云：批量、中转、并发、替身、断点续传、直连、多账号、可校验。右侧是放大的中继示意图：本机 APP 与 GitHub 仓库之间，带校验标记的任务包经 OneDrive 桥面跨过断点，由 GitHub Actions 上的替身送达。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">驿传 Yichuan · 用 OneDrive 中转的 GitHub 库管员</title>
+  <desc id="heroDesc">暗色横幅。左侧是品牌、口号「用 OneDrive 中转的 GitHub 库管员」和四个场景：网络差同步慢又断、多库批量更新、GitHub Pages 当 CDN、多账号统一管理。右侧是断桥与渡船：本机 APP 和 GitHub 仓库隔着一道断桥，一艘写着 OneDrive 的船在桥下搬运带校验标记的任务箱。</desc>
 
   <defs>
     <linearGradient id="heroBg" x1="0" y1="0" x2="1" y2="1">
@@ -21,89 +21,116 @@
       <circle cx="1.6" cy="1.6" r="1.3" fill="#8fb4ff" fill-opacity="0.16"/>
     </pattern>
     <clipPath id="heroClip">
-      <rect x="0" y="0" width="1280" height="380" rx="16"/>
+      <rect x="0" y="0" width="1280" height="420" rx="16"/>
     </clipPath>
   </defs>
 
   <g clip-path="url(#heroClip)">
-    <rect width="1280" height="380" fill="url(#heroBg)"/>
-    <rect x="590" y="0" width="690" height="380" fill="url(#heroDots)"/>
-    <ellipse cx="1000" cy="196" rx="380" ry="240" fill="url(#heroGlow)"/>
+    <rect width="1280" height="420" fill="url(#heroBg)"/>
+    <rect x="590" y="0" width="690" height="420" fill="url(#heroDots)"/>
+    <ellipse cx="1000" cy="190" rx="380" ry="240" fill="url(#heroGlow)"/>
     <circle cx="1128" cy="26" r="252" fill="none" stroke="#2f4a72" stroke-opacity="0.45" stroke-width="1.2"/>
     <circle cx="1128" cy="26" r="304" fill="none" stroke="#2f4a72" stroke-opacity="0.26" stroke-width="1.2"/>
   </g>
-  <rect x="0.5" y="0.5" width="1279" height="379" rx="15.5" fill="none" stroke="#25344f"/>
+  <rect x="0.5" y="0.5" width="1279" height="419" rx="15.5" fill="none" stroke="#25344f"/>
 
   <!-- brand lockup -->
   <g>
-    <rect x="64" y="48" width="46" height="46" rx="12" fill="url(#markGrad)"/>
-    <path d="M75 78 L87 65 L99 78" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M75 90 L87 77 L99 90" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M87 79 V98" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round"/>
-    <text x="124" y="84" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="28" font-weight="700" fill="#f4f8ff" letter-spacing="1">驿传</text>
-    <text x="200" y="82" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#8db4ef" letter-spacing="3">YICHUAN</text>
+    <rect x="64" y="44" width="46" height="46" rx="12" fill="url(#markGrad)"/>
+    <path d="M75 74 L87 61 L99 74" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M75 86 L87 73 L99 86" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M87 75 V94" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round"/>
+    <text x="124" y="80" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="28" font-weight="700" fill="#f4f8ff" letter-spacing="1">驿传</text>
+    <text x="200" y="78" font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#8db4ef" letter-spacing="3">YICHUAN</text>
   </g>
 
   <!-- slogan -->
-  <text x="64" y="172" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="42" font-weight="700" fill="#f4f8ff" letter-spacing="0.5">多库批量，断网也能推。</text>
-  <path d="M64 194 H132" stroke="#60a5fa" stroke-width="3" stroke-linecap="round"/>
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" fill="#f4f8ff">
+    <text x="64" y="150" font-size="34" font-weight="500" letter-spacing="0.5">用 OneDrive 中转的</text>
+    <text x="64" y="194" font-size="40" font-weight="700" letter-spacing="0.5">GitHub 库管员</text>
+  </g>
+  <path d="M64 214 H132" stroke="#60a5fa" stroke-width="3" stroke-linecap="round"/>
 
-  <!-- keyword cloud -->
-  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif">
-    <text x="64" y="262" font-size="40" font-weight="700" fill="#f4f8ff" transform="rotate(-5 64 262)">批量</text>
-    <text x="180" y="248" font-size="30" font-weight="700" fill="#60a5fa" transform="rotate(4 180 248)">中转</text>
-    <text x="300" y="254" font-size="26" font-weight="600" fill="#bfdbfe" transform="rotate(-7 300 254)">并发</text>
-    <text x="410" y="248" font-size="24" font-weight="600" fill="#fbbf24" transform="rotate(6 410 248)">替身</text>
+  <!-- four pain points / selling points -->
+  <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="16.5" fill="#dbeafe">
+    <circle cx="70" cy="253" r="3.5" fill="#60a5fa"/>
+    <text x="84" y="259">网络差，同步慢又断</text>
+    <circle cx="336" cy="253" r="3.5" fill="#60a5fa"/>
+    <text x="350" y="259">多库批量更新</text>
 
-    <text x="64" y="330" font-size="20" font-weight="500" fill="#b9c7de" transform="rotate(2 64 330)">断点续传</text>
-    <text x="220" y="326" font-size="18" font-weight="500" fill="#8db4ef" transform="rotate(-4 220 326)">直连</text>
-    <text x="320" y="330" font-size="18" font-weight="500" fill="#b9c7de" transform="rotate(3 320 330)">多账号</text>
-    <text x="430" y="322" font-size="18" font-weight="500" fill="#8db4ef" transform="rotate(-2 430 322)">可校验</text>
+    <circle cx="70" cy="295" r="3.5" fill="#60a5fa"/>
+    <text x="84" y="301">GitHub Pages 当 CDN</text>
+    <circle cx="336" cy="295" r="3.5" fill="#60a5fa"/>
+    <text x="350" y="301">多账号统一管理</text>
   </g>
 
   <!-- divider -->
-  <line x1="596" y1="66" x2="596" y2="356" stroke="#2f4a71" stroke-opacity="0.45" stroke-width="1"/>
+  <line x1="596" y1="56" x2="596" y2="356" stroke="#2f4a71" stroke-opacity="0.45" stroke-width="1"/>
 
-  <!-- enlarged relay illustration -->
+  <!-- broken bridge + ferry -->
   <g>
-    <!-- route hint -->
-    <path d="M628 146 C760 86 930 86 1002 146" fill="none" stroke="#60a5fa" stroke-opacity="0.26" stroke-width="1.5" stroke-dasharray="2 8" stroke-linecap="round"/>
+    <!-- ferry route hint -->
+    <path d="M800 162 C820 238 860 258 900 258 C940 258 980 238 1000 162" fill="none" stroke="#60a5fa" stroke-opacity="0.24" stroke-width="1.6" stroke-dasharray="2 8" stroke-linecap="round"/>
 
     <!-- endpoints -->
-    <rect x="620" y="170" width="180" height="80" rx="14" fill="#182437" stroke="#33507a"/>
-    <rect x="1000" y="170" width="200" height="80" rx="14" fill="#182437" stroke="#33507a"/>
+    <rect x="620" y="90" width="180" height="72" rx="14" fill="#182437" stroke="#33507a"/>
+    <rect x="1000" y="90" width="200" height="72" rx="14" fill="#182437" stroke="#33507a"/>
     <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" text-anchor="middle">
-      <text x="710" y="204" font-size="19" font-weight="600" fill="#e8effb">本机 APP</text>
-      <text x="710" y="230" font-size="13" fill="#90a6c6">批量 · 打包 · 对账</text>
-      <text x="1100" y="204" font-size="19" font-weight="600" fill="#e8effb">GitHub 仓库</text>
-      <text x="1100" y="230" font-size="13" fill="#90a6c6">替身 + 目标仓库</text>
+      <text x="710" y="122" font-size="19" font-weight="600" fill="#e8effb">本机 APP</text>
+      <text x="710" y="147" font-size="13" fill="#90a6c6">批量 · 打包 · 对账</text>
+      <text x="1100" y="122" font-size="19" font-weight="600" fill="#e8effb">GitHub 仓库</text>
+      <text x="1100" y="147" font-size="13" fill="#90a6c6">替身 + 目标仓库</text>
     </g>
 
-    <!-- bridge deck (OneDrive) -->
-    <path d="M800 250 H880" fill="none" stroke="#3a557f" stroke-width="3.5" stroke-linecap="round"/>
-    <path d="M880 250 H930" fill="none" stroke="#f0b34a" stroke-opacity="0.95" stroke-width="3.5" stroke-dasharray="4 7" stroke-linecap="round"/>
-    <path d="M930 250 H1000" fill="none" stroke="#3a557f" stroke-width="3.5" stroke-linecap="round"/>
+    <!-- bridge piers -->
+    <line x1="820" y1="162" x2="820" y2="306" stroke="#2f4a71" stroke-width="6" stroke-linecap="round"/>
+    <line x1="980" y1="162" x2="980" y2="306" stroke="#2f4a71" stroke-width="6" stroke-linecap="round"/>
 
-    <!-- resume arc over the break -->
-    <path d="M874 246 C896 204 924 204 946 246" fill="none" stroke="#bfdbfe" stroke-width="2.2" stroke-dasharray="5 5" stroke-linecap="round"/>
+    <!-- bridge railings -->
+    <g stroke="#2f4a71" stroke-width="2.2" stroke-linecap="round">
+      <path d="M800 148 H854"/>
+      <path d="M946 148 H1000"/>
+      <path d="M810 148 V162"/>
+      <path d="M830 148 V162"/>
+      <path d="M850 148 V162"/>
+      <path d="M950 148 V162"/>
+      <path d="M970 148 V162"/>
+      <path d="M990 148 V162"/>
+    </g>
 
-    <!-- task packets (batch) -->
+    <!-- broken deck: left and right stubs with jagged ends -->
+    <path d="M800 162 H854 l8 -8 l-4 -8" fill="none" stroke="#3a557f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1000 162 H946 l-8 -8 l4 -8" fill="none" stroke="#3a557f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M864 150 l6 8 l-4 8" fill="none" stroke="#f0b34a" stroke-width="2" stroke-opacity="0.8" stroke-linecap="round"/>
+    <path d="M936 150 l-6 8 l4 8" fill="none" stroke="#f0b34a" stroke-width="2" stroke-opacity="0.8" stroke-linecap="round"/>
+
+    <!-- water -->
+    <rect x="620" y="300" width="600" height="66" fill="#0a1626" fill-opacity="0.75"/>
+    <g fill="none" stroke="#2f4a71" stroke-width="1.4" stroke-opacity="0.7" stroke-linecap="round">
+      <path d="M620 318 Q640 311 660 318 T700 318 T740 318 T780 318 T820 318 T860 318 T900 318 T940 318 T980 318 T1020 318 T1060 318 T1100 318 T1140 318 T1180 318 T1220 318"/>
+      <path d="M620 334 Q640 327 660 334 T700 334 T740 334 T780 334 T820 334 T860 334 T900 334 T940 334 T980 334 T1020 334 T1060 334 T1100 334 T1140 334 T1180 334 T1220 334"/>
+      <path d="M620 350 Q640 343 660 350 T700 350 T740 350 T780 350 T820 350 T860 350 T900 350 T940 350 T980 350 T1020 350 T1060 350 T1100 350 T1140 350 T1180 350 T1220 350"/>
+    </g>
+
+    <!-- boat -->
+    <g transform="translate(900 288) scale(1.15) translate(-900 -288)">
+    <path d="M856 284 H944 L930 306 Q900 316 870 306 Z" fill="#182437" stroke="#33507a" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- cargo boxes -->
     <g>
-      <rect x="806" y="230" width="20" height="20" rx="5" fill="#3b82f6"/>
-      <path d="M814 240 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="832" y="230" width="20" height="20" rx="5" fill="#2563eb"/>
-      <path d="M842 240 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="858" y="230" width="20" height="20" rx="5" fill="#1d4ed8"/>
-      <path d="M870 240 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="934" y="230" width="20" height="20" rx="5" fill="#1d4ed8"/>
-      <path d="M948 240 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="956" y="230" width="20" height="20" rx="5" fill="#2563eb"/>
-      <path d="M976 240 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="978" y="230" width="20" height="20" rx="5" fill="#3b82f6"/>
-      <path d="M1004 240 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="872" y="264" width="20" height="20" rx="5" fill="#3b82f6"/>
+      <path d="M876 274 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="896" y="264" width="20" height="20" rx="5" fill="#2563eb"/>
+      <path d="M900 274 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="920" y="264" width="20" height="20" rx="5" fill="#1d4ed8"/>
+      <path d="M924 274 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="884" y="244" width="20" height="20" rx="5" fill="#60a5fa"/>
+      <path d="M888 254 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="908" y="244" width="20" height="20" rx="5" fill="#3b82f6"/>
+      <path d="M912 254 l4 4 l8 -9" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
     </g>
 
-    <text x="900" y="296" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="14" font-weight="600" fill="#60a5fa" text-anchor="middle">OneDrive 中转</text>
-    <text x="900" y="320" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="12" fill="#f0b34a" text-anchor="middle">断点续传 · 重试安全</text>
+    <text x="900" y="374" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="14" font-weight="600" fill="#60a5fa" text-anchor="middle">OneDrive 中转</text>
+    <text x="900" y="394" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" font-size="11.5" fill="#f0b34a" text-anchor="middle">弱网续传 · 恢复后接着走</text>
   </g>
 </svg>
