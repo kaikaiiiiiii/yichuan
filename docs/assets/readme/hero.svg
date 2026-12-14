@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="heroTitle heroDesc">
   <title id="heroTitle">驿传 Yichuan · 用 OneDrive 中转的 GitHub 库管员</title>
-  <desc id="heroDesc">暗色横幅。左侧是品牌、口号「用 OneDrive 中转的 GitHub 库管员」和四个卖点：git clone 不再中断、多库批量更新、快速发布 GitHub Pages、多账号统一管理。右侧是断桥与渡船：本机 APP 和 GitHub 仓库隔着一道断桥，一艘写着 OneDrive 的船在桥下搬运带校验标记的任务箱。</desc>
+  <desc id="heroDesc">暗色横幅。左侧是品牌、口号「用 OneDrive 中转的 GitHub 库管员」和四个卖点：git clone 不再中断、多库批量更新、快速发布 GitHub Pages、多账号统一管理。右侧是断桥与渡船：本机 git 仓库和 GitHub 仓库隔着一道断桥，一艘写着 OneDrive 的船在桥下搬运带校验标记的任务箱。</desc>
 
   <defs>
     <linearGradient id="heroBg" x1="0" y1="0" x2="1" y2="1">
@@ -76,8 +76,8 @@
     <rect x="620" y="90" width="180" height="72" rx="14" fill="#182437" stroke="#33507a"/>
     <rect x="1000" y="90" width="200" height="72" rx="14" fill="#182437" stroke="#33507a"/>
     <g font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, system-ui, sans-serif" text-anchor="middle">
-      <text x="710" y="122" font-size="19" font-weight="600" fill="#e8effb">本机 APP</text>
-      <text x="710" y="147" font-size="13" fill="#90a6c6">批量 · 打包 · 对账</text>
+      <text x="710" y="122" font-size="19" font-weight="600" fill="#e8effb">本机 git 仓库</text>
+      <text x="710" y="147" font-size="13" fill="#90a6c6">本地仓库 / 目录</text>
       <text x="1100" y="122" font-size="19" font-weight="600" fill="#e8effb">GitHub 仓库</text>
       <text x="1100" y="147" font-size="13" fill="#90a6c6">替身 + 目标仓库</text>
     </g>
